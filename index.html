@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>探索世界</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #fbeedd; color: #4a3b32;
+      font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    canvas { display: block; }
+    .hidden { display: none !important; }
+
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 20px; letter-spacing: 3px; color: #b08a66;
+    }
+
+    .overlay {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(255, 244, 226, 0.35); backdrop-filter: blur(3px);
+    }
+    .card {
+      width: min(540px, 92vw); padding: 34px 38px 26px; border-radius: 28px; text-align: center;
+      background: rgba(255, 252, 245, 0.93); border: 3px solid #ffd9a8;
+      box-shadow: 0 18px 50px rgba(160, 110, 60, 0.25);
+    }
+    h1 { font-size: 44px; letter-spacing: 6px; color: #f2703f; }
+    .sub { margin: 10px 0 22px; font-size: 16px; color: #8a6f5d; }
+    .keys { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 24px; text-align: left; }
+    .keys li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+    kbd {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0 8px;
+      border-radius: 10px; background: #fff; border: 2px solid #ffc98a; border-bottom-width: 4px;
+      font-family: inherit; font-size: 16px; font-weight: 700; color: #e0673a;
+    }
+    #startBtn {
+      padding: 13px 44px; border: 0; border-radius: 999px; cursor: pointer; font-family: inherit;
+      font-size: 20px; font-weight: 700; letter-spacing: 4px; color: #fff;
+      background: linear-gradient(180deg, #ff9a52, #f2703f); box-shadow: 0 6px 0 #c9542a, 0 12px 24px rgba(242, 112, 63, 0.35);
+    }
+    #startBtn:hover { filter: brightness(1.06); }
+    #startBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #c9542a; }
+    .tip { margin-top: 18px; font-size: 13px; color: #a58c79; }
+    .pick { display: flex; gap: 14px; justify-content: center; margin-bottom: 22px; }
+    .pick button {
+      flex: 1; padding: 12px 6px; border-radius: 18px; cursor: pointer; font-family: inherit;
+      font-size: 16px; font-weight: 700; color: #8a6f5d; background: #fff; border: 3px solid #ffd9a8;
+    }
+    .pick button.on { color: #fff; background: linear-gradient(180deg, #ffb36b, #f58a4b); border-color: #f2703f; }
+    .pick button:hover { filter: brightness(1.04); }
+
+    #hud { position: fixed; inset: 0; pointer-events: none; }
+    #map {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 16px 18px 12px;
+      border-radius: 26px; text-align: center; pointer-events: none;
+      background: rgba(255, 252, 245, 0.95); border: 3px solid #ffd9a8; box-shadow: 0 18px 50px rgba(160, 110, 60, 0.3);
+    }
+    #map h2 { font-size: 20px; letter-spacing: 4px; color: #f2703f; margin-bottom: 10px; }
+    #map .mapcv { display: block; width: min(720px, 76vh); height: min(720px, 76vh); border-radius: 16px; border: 2px solid #ffd9a8; }
+    #map p { margin-top: 8px; font-size: 13px; color: #a58c79; }
+    #mini {
+      position: fixed; right: 18px; top: 16px; z-index: 4; width: 190px; height: 190px; border-radius: 50%; overflow: hidden;
+      pointer-events: none; background: #2a6fa8; border: 4px solid #ffd9a8; box-shadow: 0 6px 20px rgba(120, 90, 50, 0.28);
+    }
+    #mini canvas { display: block; width: 100%; height: 100%; }
+    #bag {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; padding: 22px 26px 16px;
+      width: min(560px, 92vw); border-radius: 26px; text-align: center;
+      background: rgba(255, 252, 245, 0.96); border: 3px solid #ffd9a8; box-shadow: 0 18px 50px rgba(160, 110, 60, 0.3);
+    }
+    #bag h2 { font-size: 22px; letter-spacing: 5px; color: #f2703f; margin-bottom: 14px; }
+    .bag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .bag-item {
+      display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 10px; cursor: pointer;
+      border-radius: 18px; border: 2px solid #ffd9a8; background: #fff; font-family: inherit; color: #5b4638;
+      transition: transform 0.12s, background 0.12s;
+    }
+    .bag-item:hover { background: #fff4e0; transform: translateY(-2px); }
+    .bag-item .ico { font-size: 34px; line-height: 1.1; }
+    .bag-item b { font-size: 17px; letter-spacing: 2px; }
+    .bag-item i { font-style: normal; font-size: 12px; color: #a58c79; }
+    .bag-confirm { margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+    .bag-confirm span { font-size: 15px; color: #5b4638; }
+    .bag-confirm button {
+      padding: 7px 18px; border: 0; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 700;
+      color: #fff; background: linear-gradient(180deg, #ff9a52, #f2703f); box-shadow: 0 3px 0 #c9542a;
+    }
+    .bag-confirm button + button { color: #8a6f5d; background: #fff; box-shadow: 0 3px 0 #e8cfa8; }
+    #bag p { margin-top: 12px; font-size: 13px; color: #a58c79; }
+    .stats { position: absolute; left: 18px; top: 16px; display: flex; gap: 12px; }
+    .stats div {
+      min-width: 88px; padding: 8px 16px; border-radius: 16px; text-align: center;
+      background: rgba(255, 252, 245, 0.84); box-shadow: 0 4px 14px rgba(120, 90, 50, 0.15);
+    }
+    .stats b { display: block; font-size: 24px; line-height: 1.15; color: #ef6a3a; }
+    .stats span { font-size: 12px; color: #9a8170; }
+    #region {
+      position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 24px; border-radius: 999px;
+      background: rgba(255, 252, 245, 0.86); box-shadow: 0 4px 14px rgba(120, 90, 50, 0.15);
+      font-size: 18px; font-weight: 700; letter-spacing: 3px; color: #5b4638; white-space: nowrap;
+    }
+    #region.pop { animation: pop 0.5s ease; }
+    @keyframes pop {
+      0% { transform: translateX(-50%) scale(0.8); background: #ffe2b0; }
+      60% { transform: translateX(-50%) scale(1.12); }
+      100% { transform: translateX(-50%) scale(1); }
+    }
+    #toast, #edge {
+      position: absolute; left: 50%; transform: translateX(-50%); padding: 10px 22px; border-radius: 14px;
+      background: rgba(74, 59, 50, 0.8); color: #fff; font-size: 16px; white-space: nowrap;
+      opacity: 0; transition: opacity 0.4s;
+    }
+    #toast { top: 74px; }
+    #edge { bottom: 70px; }
+    #toast.show, #edge.show { opacity: 1; }
+    .hint {
+      position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 8px 20px; border-radius: 999px;
+      background: rgba(255, 252, 245, 0.8); font-size: 14px; color: #7a6555; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">正在生成世界…</div>
+
+  <div id="start" class="overlay hidden">
+    <div class="card">
+      <h1>探索世界</h1>
+      <p class="sub">在机场出生，走到载具旁按 F 驾驶；按 B 打开物品栏可把载具加载到身边</p>
+      <ul class="keys">
+        <li><kbd>↑</kbd><span>前进</span></li>
+        <li><kbd>↓</kbd><span>后退</span></li>
+        <li><kbd>←</kbd><span>向左转</span></li>
+        <li><kbd>→</kbd><span>向右转</span></li>
+        <li><kbd>Shift</kbd><span>跑步</span></li>
+        <li><kbd>F</kbd><span>上下载具</span></li>
+        <li><kbd>B</kbd><span>物品栏</span></li>
+        <li><kbd>M</kbd><span>全岛地图</span></li>
+        <li><kbd>E</kbd><span>让火山喷发</span></li>
+      </ul>
+      <button id="startBtn">开始游戏</button>
+      <p class="tip">也可以按任意键开始 · 飞机在跑道上，汽车、摩托车、直升机和马在跑道东侧，轮船在港口码头</p>
+    </div>
+  </div>
+
+  <div id="mini"></div>
+
+  <div id="bag" class="hidden">
+    <h2>我的物品</h2>
+    <div class="bag-grid" id="bagGrid"></div>
+    <div class="bag-confirm hidden" id="bagConfirm">
+      <span id="bagAsk"></span>
+      <button id="bagYes">加载到身边</button>
+      <button id="bagNo">取消</button>
+    </div>
+    <p>点击物品可将它立刻加载到自己身边 · 按 B 关闭</p>
+  </div>
+
+  <div id="map" class="hidden">
+    <h2>海岛全景地图</h2>
+    <p>游戏已暂停 · 按 M 关闭 · 红色箭头是当前载具的位置与朝向</p>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div class="stats">
+      <div><b id="speed">0</b><span>km/h</span></div>
+      <div><b id="alt">0</b><span>高度 米</span></div>
+      <div><b id="clock">09:00</b><span id="daynight">白天</span></div>
+    </div>
+    <div id="region">机场</div>
+    <div id="toast"></div>
+    <div id="edge">已到世界边缘，正在自动返航</div>
+    <div class="hint" id="hint">↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　E 火山喷发　M 地图</div>
+  </div>
+
+  <script>
+    window.addEventListener('error', function (e) {
+      var l = document.getElementById('loading');
+      if (l && !l.classList.contains('hidden')) l.textContent = '加载失败：' + (e.message || '未知错误');
+    });
+  </script>
+  <script src="three.min.js"></script>
+  <script src="world_v1.0.js"></script>
+  <script src="scene_v1.0.js"></script>
+  <script src="buildings_a_v1.0.js"></script>
+  <script src="buildings_b_v1.0.js"></script>
+  <script src="buildings_c_v1.0.js"></script>
+  <script src="buildings_d_v1.0.js"></script>
+  <script src="plane_v1.0.js"></script>
+  <script src="car_v1.0.js"></script>
+  <script src="walker_v1.0.js"></script>
+  <script src="ship_v1.0.js"></script>
+  <script src="heli_v1.0.js"></script>
+  <script src="horse_v1.0.js"></script>
+  <script src="map_v1.0.js"></script>
+  <script src="game_v1.0.js"></script>
+</body>
+</html>
