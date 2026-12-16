@@ -18,10 +18,39 @@ function buildFarm(b, s) {
   const rng = mulberry32(605);
   const y = s.h - 0.3;
   b.at(s.x - 50, y, s.z - 10, 0.25);                               // 谷仓
-  b.box(16, 9, 26, 0, 0, 0, P.wallRed); b.gable(17.4, 8, 27.4, 0, 9, 0, P.roofGray);
-  b.box(6, 6, 0.5, 0, 0, 13.1, P.wallWhite); b.box(6.5, 0.6, 0.6, 0, 6, 13.1, P.wallWhite);
+  // 折线坡谷仓，陡下坡为干草阁楼留出空间。
+  const barn = col(0x9e392d), metal = col(0x475563);
+  b.box(16,8.6,26,0,0,0,barn);
+  b.add(frustumGeo(16,26,10,26,5.3),barn,b.xf(0,8.6,0));
+  b.gable(10,2.8,26,0,13.9,0,barn);
+  for (const sign of [-1,1]) {
+    for (const [x1,y1,x2,y2] of [[8.52,8.32,5.12,14.12],[5.12,14.12,0,17]]) {
+      beam(b,[sign*x1,y1,0],[sign*x2,y2,0],27.6,metal,0.36);
+      for (const sz of [-1,1]) beam(b,[sign*x1,y1,sz*13.85],[sign*x2,y2,sz*13.85],0.22,P.wallWhite,0.52);
+    }
+    const side = b.detail(0,0,0,sign*Math.PI/2);
+    for (let i = -6; i <= 6; i++) {
+      side.box(0.15,8.55,0.18,i*2,0,8,barn.clone().multiplyScalar(0.68));
+      if (i%2) casement(side,i*2,4.2,8.1,2.15,2.2,P.wallWhite,2);
+    }
+    const face = b.detail(0,0,0,sign>0 ? 0 : Math.PI);
+    face.box(16.4,0.38,0.32,0,8.15,13.1,P.wallWhite);
+    face.box(7.52,6.86,0.26,0,0,13.16,P.wallWhite);
+    for (const s of [-1,1]) {
+      face.box(3.28,6.21,0.24,s*1.77,0.3,13.35,barn);
+      for (const j of [-1,1]) beam(face,[s*1.77-j*1.58,0.4,13.52],[s*1.77+j*1.58,6.39,13.52],0.2,P.wallWhite,0.21);
+      face.box(0.38,8.4,0.44,s*7.86,0,13,P.wallWhite);
+      casement(face,s*5.68,3.7,13,1.85,2.36,P.wallWhite);
+    }
+    casement(face,0,9.5,13.05,3.4,3.2,P.wallWhite,3);
+  }
+  b.box(3.5,3.5,3.5,0,15.5,0,P.wallWhite);
+  b.cone(3.1,2.5,0,19,0,metal,4,Math.PI/4);
   b.at(s.x - 26, y, s.z - 22, 0);                                  // 筒仓
   b.cyl(4.2, 4.2, 15, 0, 0, 0, P.stoneL, 12); b.cone(4.6, 4.5, 0, 15, 0, P.roofGray, 12);
+  for (let i = 0; i < 8; i++) b.cyl(4.29,4.29,0.15,0,0.65+i*2,0,metal,12);
+  for (const x of [-0.52,0.52]) b.box(0.12,16,0.12,x,0,4.45,metal);
+  for (let i = 1; i <= 23; i++) b.detail().box(1.15,0.09,0.1,0,i*0.68,4.45,metal);
   house(b, s.x - 8, s.z + 14, 12, 10, 7.5, 5.5, P.wallWhite, P.roofRed, 0.4);   // 农舍
   for (const [hx, hz] of [[-30, 8], [-35, 14], [-27, 17]]) { b.at(s.x + hx, y, s.z + hz, 0); b.cyl(2.2, 2.2, 2.6, 0, 0, 0, P.hay, 10); }
   const crops = [col(0x7cc24a), col(0xf2c94c), col(0xf2994a)];
@@ -55,10 +84,23 @@ function buildWindmills(b, s, scene) {
     b.cyl(3.5, 3.5, 0.5, 0, 9, 0, P.woodD, 10);
     b.cone(3.3, 4.5, 0, 17, 0, P.roofBrown, 10);
     b.box(1.6, 3, 0.4, 0, 0, 4.1, P.woodD); b.glowBox(1.2, 1.4, 0.4, 0, 11, 2.9, P.glass);
+    b.cyl(4.2,4.42,1.35,0,0,0,P.stoneD,10);
+    b.cyl(3.24,3.24,0.46,0,16.6,0,P.woodD,10);
+    for (let k = 0; k < 10; k++) {
+      const f = b.detail(0,0,0,k*Math.PI/5);
+      f.box(0.14,1.33,0.14,0,9.5,3.46,P.woodD);
+      beam(f,[0,10.8,3.46],[2.03,10.8,2.8],0.14,P.woodD);
+      if (k%2) casement(f,0,5.1,3.62,0.94,1.6,P.wood);
+    }
     const blades = new GeoBuilder().at(0, 0, 0);
     for (let k = 0; k < 4; k++) {
       const r = k * Math.PI / 2, bx = -6.2 * Math.sin(r), by = 6.2 * Math.cos(r);
-      blades.add(new THREE.BoxGeometry(2.4, 11, 0.25), P.wallCream, blades.xf(bx, by, 0, 0, 0, r));
+      blades.add(new THREE.BoxGeometry(1.85,8.4,0.09),P.wallCream,
+        blades.xf(-7.4*Math.sin(r)+0.8*Math.cos(r),7.4*Math.cos(r)+0.8*Math.sin(r),0,0,0,r));
+      for (let i = 3; i <= 11; i++) {
+        blades.add(new THREE.BoxGeometry(2.23,0.12,0.22),P.woodD,
+          blades.xf(-i*Math.sin(r)+0.8*Math.cos(r),i*Math.cos(r)+0.8*Math.sin(r),0,0,0,r));
+      }
       blades.add(new THREE.BoxGeometry(0.3, 11, 0.3), P.wood, blades.xf(bx, by, 0.05, 0, 0, r));
     }
     blades.add(new THREE.CylinderGeometry(0.9, 0.9, 1.4, 8), P.woodD, blades.xf(0, 0, 0, 0, Math.PI / 2));
@@ -71,27 +113,67 @@ function buildWindmills(b, s, scene) {
   return list;
 }
 
+// 码头库房：砖墩划分装卸跨，卷帘门上方是连续采光窗。
+function warehouse(b, x, z, w, d, brick, roof) {
+  b.at(x,getHeight(x,z)-0.46,z);
+  b.box(w+0.55,1.6,d+0.55,0,-0.6,0,P.stoneD);
+  b.box(w,9.4,d,0,0.9,0,brick);
+  b.gable(d,3.9,w,0,10.3,0,brick,Math.PI/2);
+  for (const s of [-1,1]) {
+    beam(b,[0,14.44,0],[0,10.14,s*(d/2+0.94)],w+1.5,roof,0.42);
+    const face = b.detail(0,0,0,s > 0 ? 0 : Math.PI);
+    const pitch = w/3;
+    for (let i = -1; i <= 1; i++) {
+      const u = i*pitch;
+      casement(face,u,7.48,d/2,pitch-1.3,1.8,P.wallCream,5);
+      face.box(5.86,5.66,0.23,u,0.88,d/2+0.08,P.run);
+      face.box(5.32,5.28,0.19,u,0.91,d/2+0.24,P.roofGray);
+      for (let j = 0; j < 7; j++) face.box(5.35,0.075,0.12,u,1.42+j*0.71,d/2+0.31,P.run);
+    }
+    for (let i = 0; i <= 3; i++) face.box(0.61,9.44,0.66,pitch*(i-1.5),0.88,d/2,P.stoneD);
+    face.box(w+0.38,0.28,2.6,0,6.62,d/2+1.23,roof);
+    face.box(w+0.36,0.59,2.84,0,0.36,d/2+1.34,P.stoneD);
+    const side = b.detail(0,0,0,s*Math.PI/2);
+    for (const u of [-5,0,5]) casement(side,u,4.4,w/2,3.25,3.85,P.stoneL,2);
+    casement(side,0,10.52,w/2,3,1.6,P.woodD,4,false);
+  }
+  b.box(w+1.7,0.39,0.64,0,14.38,0,roof);
+}
+
 // ---------- 港口 ----------
 function buildHarbor(b, s) {
   const rng = mulberry32(808);
   b.at(s.x, 0, s.z, s.ang);                                        // 局部 +Z 朝海
+  b.deck(170,18,0,3.5,60);
   b.box(170, 6, 18, 0, -3, 60, P.stoneD);                          // 石砌码头
   b.box(170, 0.5, 18, 0, 3, 60, P.pave);
   for (const px of [-50, 0, 50]) {                                 // 三座栈桥
+    b.deck(7,70,px,2.8,104);
     b.box(7, 0.6, 70, px, 2.2, 104, P.wood);
     for (let k = 0; k < 5; k++) for (const sx of [-3, 3]) b.cyl(0.45, 0.45, 9, px + sx, -6, 76 + k * 15, P.woodD, 6);
   }
   // 仓库
-  house(b, s.x - 50, s.z + 18, 30, 18, 11, 6, P.wallCream, P.roofBlue, 0);
-  house(b, s.x, s.z + 12, 26, 16, 10, 6, P.wallYellow, P.roofBlue, 0);
-  house(b, s.x + 48, s.z + 20, 24, 16, 10, 6, P.wallPeach, P.roofRed, 0);
+  warehouse(b,s.x-50,s.z+18,30,18,col(0xb56c50),col(0x3c5561));
+  warehouse(b,s.x,s.z+12,26,16,col(0xd1ac7c),col(0x556a76));
+  warehouse(b,s.x+48,s.z+20,24,16,col(0xad6247),col(0x554e48));
   // 港务楼
   b.at(s.x + 80, getHeight(s.x + 80, s.z + 5) - 0.4, s.z + 5, 0);
   b.box(10, 8, 10, 0, 0, 0, P.wallWhite); b.box(4, 17, 4, 3, 0, 3, P.wallWhite);
   b.box(5, 3, 5, 3, 17, 3, P.glass); b.cone(4, 3.5, 3, 20, 3, P.roofRed, 4, Math.PI / 4);
+  b.add(frustumGeo(11.6,11.6,5,5,2.66),P.roofRed,b.xf(0,8,0));
+  b.box(5.8,0.4,5.8,3,16.7,3,P.run);
+  for (const s of [-1,1]) {
+    const f = b.detail(0,0,0,s*Math.PI/2);
+    for (const x of [-2.44,2.44]) for (const y of [1.48,5.15]) casement(f,x,y,5,1.87,1.88,P.roofTeal);
+  }
+  b.box(1.84,3.35,0.35,0,0.4,5.04,P.woodD);
+  casement(b.detail(),-2.9,4.78,5,2.04,2.05,P.roofTeal);
   // 码头上的货箱与木桶
   for (let i = 0; i < 12; i++) {
-    b.at(s.x + (rng() * 2 - 1) * 78, 3.5, s.z + 54 + rng() * 10, rng() * 1.5);
+    let offset=(rng()*2-1)*78;
+    // 保持三条栈桥的入口畅通。
+    for(const pier of [-50,0,50]) if(Math.abs(offset-pier)<6) offset=pier+(offset<pier?-7:7);
+    b.at(s.x+offset,3.5,s.z+54+rng()*10,rng()*1.5);
     if (i % 3 === 0) b.cyl(1, 1, 2.2, 0, 0, 0, P.wood, 10);
     else { b.box(2.4, 2.4, 2.4, 0, 0, 0, i % 2 ? P.woodL : P.wood); if (i % 4 === 1) b.box(2, 2, 2, 0.2, 2.4, 0.1, P.woodD, 0.5); }
   }
@@ -125,8 +207,9 @@ function buildBeach(b, s) {
     palmTree(b, x, getHeight(x, z) - 0.3, z, rng() * 6.283, 7 + rng() * 3);
   }
   b.at(s.x, 0, s.z, s.ang);                                         // 伸向海里的栈桥
-  b.box(7, 0.6, 110, 30, 2.2, 205, P.wood);
-  for (let k = 0; k < 8; k++) for (const sx of [-3, 3]) b.cyl(0.45, 0.45, 12, 30 + sx, -9, 158 + k * 14, P.woodD, 6);
+  b.deck(7,124,30,2.8,198);
+  b.box(7, 0.6, 124, 30, 2.2, 198, P.wood);
+  for (let k = 0; k < 9; k++) for (const sx of [-3, 3]) b.cyl(0.45, 0.45, 12, 30 + sx, -9, 144 + k * 14, P.woodD, 6);
 }
 
 // ---------- 灯塔 ----------
@@ -141,12 +224,24 @@ function buildLighthouse(b, s) {
   }
   b.cyl(5.0, 5.0, 0.8, 0, y, 0, P.dark, 12);                        // 瞭望台
   b.cyl(2.8, 2.8, 4.2, 0, y + 0.8, 0, P.lamp, 10);                  // 灯室
-  GLOW.at(s.x, y - 0.5, s.z, 0).cyl(3.0, 3.0, 4.4, 0, y + 0.7, 0, P.white, 10);   // 夜里灯室发亮
+  GLOW.at(s.x, s.h - 0.5, s.z, 0).cyl(3.0, 3.0, 4.4, 0, y + 0.7, 0, P.white, 10);   // 夜里灯室发亮
+  for (let i = 0; i < 16; i++) {
+    const a = i*Math.PI/8;
+    b.cyl(0.09, 0.09, 1.35, 4.7*Math.sin(a), y+0.8, 4.7*Math.cos(a), P.dark, 5);
+    if (i%2 === 0) b.cyl(0.14, 0.14, 4.2, 3.08*Math.sin(a), y+0.8, 3.08*Math.cos(a), P.dark, 6);
+  }
+  b.add(new THREE.TorusGeometry(4.7, 0.11, 5, 16), P.dark, b.xf(0, y+2.15, 0, 0, Math.PI/2));
   b.cone(3.8, 4, 0, y + 5, 0, P.roofRed, 10);
   b.ball(0.6, 0, y + 9.2, 0, P.gold);
+  for (let i = 0; i < 5; i++) {
+    const face = b.detail(0,0,0,i*1.57);
+    archedWindow(face,0,3.35+i*6.5,5.52-i*0.36,1.31,2.9,P.stoneD,P.run);
+  }
   const hx = s.x + Math.cos(s.ang) * 15, hz = s.z - Math.sin(s.ang) * 15;   // 守塔人小屋
   b.at(hx, getHeight(hx, hz) - 0.4, hz, s.ang + 0.3);
   b.box(9, 6, 7, 0, 0, 0, P.wallWhite); b.gable(10.2, 4, 8.2, 0, 6, 0, P.roofRed);
+  for (const s of [-1,1]) casement(b.detail(0,0,0,s*Math.PI/2),0,2.08,4.5,2.4,2.26,P.roofTeal);
+  b.box(0.94,5,1.12,2.2,5.4,-1.44,P.stoneD);
   b.box(1.5, 2.6, 0.3, -2, 0, 3.6, P.woodD); b.box(1.4, 1.4, 0.3, 2, 2.6, 3.6, P.glass);
 }
 
@@ -156,14 +251,74 @@ function buildRunway(b, s) {
   b.box(26, 0.5, 210, 0, -0.1, 0, P.run);                           // 跑道
   for (let z = -90; z <= 90; z += 20) b.box(1.6, 0.56, 9, 0, -0.1, z, P.line);
   for (const x of [-9, -5, 5, 9]) for (const z of [-98, 98]) b.box(2, 0.56, 8, x, -0.1, z, P.line);
+  // 停机坪与跑道边灯
+  b.cyl(10, 10, 0.26, 40, -0.16, 60, P.run, 48);
+  b.add(new THREE.RingGeometry(8, 8.55, 48), P.gold, b.xf(40, 0.13, 60, 0, -Math.PI/2));
+  b.box(5, 0.04, 1.15, 40, 0.1, 60, P.line);
+  for (const sign of [-1, 1]) {
+    b.box(1.15, 0.04, 8, 40+sign*2.8, 0.1, 60, P.line);
+    b.box(0.32, 0.05, 206, sign*11.85, 0.4, 0, P.line);
+    for (let z = -100; z <= 100; z += 10) {
+      b.cyl(0.29, 0.46, 0.35, sign*13.6, -0.05, z, P.run, 8);
+      b.glowBox(0.44, 0.23, 0.44, sign*13.6, 0.3, z, Math.abs(z) === 100 ? P.roofRed : P.glass);
+    }
+  }
   b.at(s.x - 34, s.h - 0.3, s.z + 40, Math.PI / 2);                 // 机库（门朝跑道）
-  b.box(26, 10, 20, 0, 0, 0, P.wallBlue);
-  b.add(new THREE.CylinderGeometry(13, 13, 20, 12, 1, false, 0, Math.PI), P.roofGray, b.xf(0, 10, 0, Math.PI / 2, 0, Math.PI / 2));
+  // 低矢高拱形钢屋架，两端封板沿拱线裁切。
+  const steel = col(0x354960), clad = col(0xbcc7cd), glass = col(0x345871);
+  b.box(26,10,20,0,0,0,clad);
+  const vault = (i,z) => [13.35*Math.cos(i*Math.PI/20),10+5.4*Math.sin(i*Math.PI/20),z];
+  for (let i = 0; i < 20; i++) {
+    panel(b,vault(i,-10.55),vault(i,10.55),vault(i+1,10.55),vault(i+1,-10.55),
+      i%4 ? steel : col(0x43576b));
+    for (const s of [-1,1]) b.tri([0,10,s*10],vault(i,s*10),vault(i+1,s*10),clad);
+    for (const z of [-10.55,-5,0,5,10.55]) beam(b.detail(),vault(i,z),vault(i+1,z),0.22,steel,0.27);
+  }
+  for (const s of [-1,1]) {
+    const side = b.detail(0,0,0,s*Math.PI/2);
+    side.box(20.3,1.55,0.36,0,0,13,steel);
+    for (let i = -2; i <= 2; i++) {
+      side.box(0.23,10,0.4,i*4.95,0,13,steel);
+      if (i < 2) casement(side,i*4.95+2.45,5.28,13,4.2,2.3,steel,3);
+    }
+    const face = b.detail(0,0,0,s>0 ? 0 : Math.PI);
+    for (let i = -2; i <= 2; i++) casement(face,i*3.55,10.45,10,3.01,1.71,steel,2);
+    for (const x of [-12.72,-8.47,8.47,12.72]) face.box(0.32,10,0.44,x,0,10,steel);
+  }
+  b.box(2,3.66,0.25,-10.45,0,10.14,steel);
+  b.glowBox(1.45,1.14,0.23,-10.45,2,10.27,glass);
+  b.box(1.44,1.44,0.19,10.56,5.16,10.12,steel);
+  b.box(0.27,1.02,0.17,10.56,5.36,10.24,P.white);
   b.box(16, 8, 0.4, 0, 0, 10.1, P.dark);
-  b.at(s.x - 34, s.h - 0.3, s.z - 20, 0);                           // 塔台
-  b.box(8, 16, 8, 0, 0, 0, P.wallWhite); b.box(10, 4.5, 10, 0, 16, 0, P.glass);
-  b.box(11, 0.8, 11, 0, 20.5, 0, P.roofRed); b.cone(3, 3, 0, 21.3, 0, P.roofRed, 4, Math.PI / 4);
-  b.box(0.3, 5, 0.3, 0, 24, 0, P.dark); b.ball(0.6, 0, 29.2, 0, P.roofRed);
+  for (let i = -3; i <= 3; i++) {
+    b.box(2.19, 7.7, 0.18, i*2.26, 0.15, 10.36, P.roofGray);
+    b.glowBox(1.84, 1.38, 0.18, i*2.26, 5.25, 10.5, P.glass);
+  }
+  b.box(26.3, 0.45, 20.5, 0, 8.32, 0, P.roofOrange);
+  b.box(18.5, 0.28, 1.6, 0, 8.01, 10.65, P.run);
+  b.at(s.x-34,s.h-0.3,s.z-20);
+  b.box(8,16,8,0,0,0,P.wallWhite);
+  b.add(frustumGeo(8.2,8.2,12,12,2.25),steel,b.xf(0,13.64,0));
+  b.box(12.5,0.52,12.5,0,15.68,0,steel);
+  b.add(frustumGeo(9,9,11,11,4.3),glass,b.xf(0,16.2,0));
+  b.box(12.2,0.72,12.2,0,20.5,0,P.roofRed);
+  b.box(7.6,1.4,7.6,0,21.2,0,clad);
+  b.cyl(0.22,0.4,3,0,22.56,0,steel,8);
+  b.box(4.4,0.8,0.9,0,25.56,0,P.wallWhite);
+  for (let i = 0; i < 4; i++) {
+    const f = b.detail(0,0,0,i*Math.PI/2);
+    for (let k = -3; k <= 3; k++) {
+      beam(f,[k*1.5,16.19,4.55],[k*1.84,20.52,5.55],0.16,steel);
+      f.box(0.1,1.23,0.1,k*2,16.19,6,steel);
+    }
+    f.box(12.17,0.12,0.13,0,17.39,6,steel);
+    f.box(1.84,3.65,0.21,0,0,4.14,steel);
+    for (let level = 0; level < 3; level++) casement(f,0,4.87+level*4,4,1.82,1.49,steel);
+  }
+  for (let i = 0; i < 3; i++) {
+    b.box(8.15, 0.28, 8.15, 0, 4+i*4, 0, P.roofRed);
+  }
+  b.cyl(0.085,0.14,6,2,22.6,2,steel,6); b.ball(0.29,2,28.66,2,P.roofRed);
   b.at(s.x + 22, s.h - 0.3, s.z + 60, 0);                           // 风向袋
   b.cyl(0.2, 0.2, 8, 0, 0, 0, P.white, 6);
   b.add(new THREE.ConeGeometry(0.9, 4, 8), P.roofOrange, b.xf(0, 7.6, 2, 0, Math.PI / 2));
@@ -178,7 +333,7 @@ function buildBoats(scene) {
     sailboat(b, 0, 0, 0, hulls[i], BRIGHT[(i * 2) % BRIGHT.length]);
     const mesh = b.mesh(MAT);
     scene.add(mesh);
-    boats.push({ mesh, r: 1900 + i * 150, a: i * 1.7 + 0.4, w: 0.011 - i * 0.0015, phase: i * 2.1 });
+    boats.push({ mesh, r: 2840 + i * 55, a: i * 1.7 + 0.4, w: 0.007 - i * 0.0008, phase: i * 2.1 });
   }
   return {
     update(t) {

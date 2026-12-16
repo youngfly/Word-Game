@@ -23,9 +23,15 @@ function buildShipModel(scene) {
     b.box(0.18, 0.5, 10.6, sx * 2.62, 1.6, -1.5, HULL);                  // 舷墙
     for (let k = 0; k < 6; k++) b.cyl(0.07, 0.07, 0.8, sx * 2.62, 2.1, -6.3 + k * 1.9, RAIL, 5);   // 栏杆柱
     b.box(0.1, 0.1, 10.4, sx * 2.62, 2.85, -1.5, RAIL);                  // 栏杆扶手
-    b.cyl(0.55, 0.55, 0.3, sx * 2.75, 1.0, -4.6, GOLD, 10);              // 救生圈
+    for (let i = 0; i < 8; i++) {
+      const ring = new THREE.TorusGeometry(0.45, 0.13, 8, 5, Math.PI/4).rotateZ(i*Math.PI/4);
+      b.add(ring, i%2 ? P.white : P.roofOrange, b.xf(sx*2.81, 2.32, -4.6, Math.PI/2));
+    }
     b.cyl(0.3, 0.3, 0.34, sx * 2.76, 1.05, -4.6, col(0xfffaf0), 10);
-    for (const pz of [-5.2, -3.6, -2.0, -0.4, 1.2, 2.8]) b.ball(0.22, sx * 2.84, 0.55, pz, col(0xfffaf0), 1, 1, 1, 0);   // 舷窗
+    for (const pz of [-5.2, -3.6, -2.0, -0.4, 1.2, 2.8]) {
+      b.add(new THREE.TorusGeometry(0.21, 0.055, 6, 14), GOLD, b.xf(sx*2.86, 0.86, pz, Math.PI/2));
+      b.ball(0.2, sx*2.85, 0.86, pz, col(0x285679), 0.33, 1, 1);
+    }
     b.box(0.12, 1.5, 0.12, sx * 1.9, 2.0, 3.2, RAIL);                    // 船头栏杆柱
     b.box(0.12, 1.5, 0.12, sx * 1.2, 2.0, 4.4, RAIL);
   }
@@ -90,10 +96,16 @@ function createShip(scene, grid, start) {
   function canFloat(x, z, yaw) {
     if (Math.hypot(x, z) > LIMIT - 40) return false;                     // 世界边缘
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;      // 前方与右方
-    for (const [lf, ls] of [[HL, 0], [-HL, 0], [HL * 0.6, HW], [HL * 0.6, -HW], [-HL * 0.6, HW], [-HL * 0.6, -HW], [0, HW], [0, -HW]]) {
+    for (const [lf, ls] of [[0,0], [HL, 0], [-HL, 0], [HL * 0.6, HW], [HL * 0.6, -HW], [-HL * 0.6, HW], [-HL * 0.6, -HW], [0, HW], [0, -HW]]) {
       const px = x + fx * lf + rx * ls, pz = z + fz * lf + rz * ls;
       if (waterSurfaceAt(px, pz) - getHeight(px, pz) < 1.2) return false;   // 水太浅，会搁浅
-      if (grid.solid(px, pz)) return false;                              // 码头、栈桥、礁石
+      if (grid.deckAt(px,pz)>-Infinity) return false;                              // 码头、栈桥、礁石
+    }
+    // 中央船体也不能穿过窄桥墩；首尾逐渐收窄。
+    for(let i=-3;i<=3;i++) {
+      const d=i*(HL-0.75)/3, r=Math.min(HW,HL-Math.abs(d));
+      const u=x+fx*d, v=z+fz*d;
+      if(grid.top(u,v,r,waterSurfaceAt(u,v)-1.2)>-Infinity) return false;
     }
     return true;
   }
@@ -109,7 +121,8 @@ function createShip(scene, grid, start) {
 
     const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
     s.steer = lerp(s.steer, steerIn, 1 - Math.exp(-dt * 3));
-    s.yaw += s.steer * SHIP_DIMS.turn * clamp(Math.abs(s.speed) / 8, 0, 1) * (s.speed < 0 ? -1 : 1) * dt;
+    const nextYaw=s.yaw+s.steer * SHIP_DIMS.turn * clamp(Math.abs(s.speed) / 8, 0, 1) * (s.speed < 0 ? -1 : 1) * dt;
+    if(nextYaw!==s.yaw && canFloat(s.pos.x,s.pos.z,nextYaw)) s.yaw=nextYaw;
 
     // 前进拆成小步走，撞上浅滩或码头就沿着它滑
     const dist = s.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 1.2));
@@ -118,9 +131,9 @@ function createShip(scene, grid, start) {
     for (let i = 0; i < steps; i++) {
       const sx = (fx * dist) / steps, sz = (fz * dist) / steps;
       if (canFloat(s.pos.x + sx, s.pos.z + sz, s.yaw)) { s.pos.x += sx; s.pos.z += sz; stuck = false; }
-      else if (canFloat(s.pos.x + sx, s.pos.z, s.yaw)) { s.pos.x += sx; hit = true; stuck = false; }
-      else if (canFloat(s.pos.x, s.pos.z + sz, s.yaw)) { s.pos.z += sz; hit = true; stuck = false; }
-      else break;
+      else if (Math.abs(sx)>1e-7 && canFloat(s.pos.x + sx, s.pos.z, s.yaw)) { s.pos.x += sx; hit = true; stuck = false; }
+      else if (Math.abs(sz)>1e-7 && canFloat(s.pos.x, s.pos.z + sz, s.yaw)) { s.pos.z += sz; hit = true; stuck = false; }
+      else { hit=true; break; }
     }
     if (stuck && Math.abs(s.speed) > 0.5) { s.speed *= -0.2; hit = true; }
     else if (hit) s.speed *= Math.exp(-dt * 4);

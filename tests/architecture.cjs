@@ -1,0 +1,159 @@
+// 在 Node 中用项目自带的 Three.js 验证场景与碰撞，无需浏览器或 npm 依赖。
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = file => fs.readFileSync(path.resolve(__dirname,'..',file),'utf8');
+const files = [...read('index.html').matchAll(/<script src="([^"]+_v1\.0\.js)"/g)]
+  .map(match => match[1]).filter(name => name !== 'js/core/game_v1.0.js');
+const run = new Function('THREE','assert',files.map(read).join('\n')+'\n'+verify.toString()+'\nverify();');
+run(require('../js/lib/three.min.js'),assert);
+
+function verify() {
+  THREE.ColorManagement.legacyMode = false;
+  assert.equal(WORLD,10000);
+  assert.equal(CELL,15.625);
+  assert.ok(H.every(Number.isFinite));
+  // 与扩建前相同的 5 米网格。海岸线内面积与扣除湖河的陆地分别比较。
+  let main=0, isle=0, dry=0, rapa=0;
+  for (let z=-HALF; z<HALF; z+=5) for (let x=-HALF; x<HALF; x+=5) {
+    const h=getHeight(x,z);
+    if (h<=0) continue;
+    if (Math.hypot(x-RAPA.x,z-RAPA.z)<460) { rapa+=25; continue; }
+    if (Math.hypot(x-VOLCANO.x,z-VOLCANO.z)<VOLCANO.isle) isle+=25;
+    else main+=25;
+    if (h>waterLevelAt(x,z)) dry+=25;
+  }
+  for (const [area,old] of [[main,4846675],[isle,567575],[dry,5069925]]) {
+    assert.ok(Math.abs(area/(4*old)-1)<0.005,'面积偏离四倍目标 '+area);
+  }
+  assert.ok(rapa>75000 && rapa<280000,'摩艾岛面积异常');
+  console.log('主岛、火山岛、摩艾岛、净陆地面积（平方米）',main,isle,rapa,dry+rapa);
+  const zones = {
+    欧洲: ['castle','town','village','windmill','rome','lakeVillage'],
+    亚洲: ['machu','garden','japan','pagoda','haiyan'],
+    美洲: ['moai','maya','mesa','farm','runway','harbor','lighthouse'],
+    非洲: ['desert','karnak','luxor','simbel','mosque','savanna','beach']
+  };
+  for (const [zone,ids] of Object.entries(zones)) for (const id of ids) {
+    const {x,z}=SITE[id];
+    assert.equal(districtAt(x,z).name,zone,id);
+    assert.ok(getHeight(x,z)>waterLevelAt(x,z),id+' 中心被淹');
+  }
+  RIVER.forEach(({x,z,s},i)=>{
+    if (i) assert.ok(s<=RIVER[i-1].s,'河面逆坡 '+i);
+    if (i) assert.ok(RIVER[i-1].s-s<=RIVER_MAX_DROP+1e-6,'局部落差过大 '+i);
+    assert.ok(waterLevelAt(x,z)-getHeight(x,z)>3,'河床过浅 '+i);
+  });
+  const scene = new THREE.Scene();
+  buildTerrain(scene);
+  buildWater(scene);
+  buildLakes(scene);
+  buildRiver(scene);
+  const trees = buildTrees(scene);
+  for (const {x,h,z} of SITES) trees.update(new THREE.Vector3(x,h+10,z));
+  const {places, mills, buildingDetails, waterClock} = buildLandmarks(scene);
+  const court=SITE.haiyan;
+  assert.equal(ZODIAC.map(v=>v.name).join(''),'鼠牛虎兔龙蛇马羊猴鸡狗猪');
+  assert.equal(waterClock.jets.length,12);
+  const spraying=hour=>{
+    waterClock.update(hour,0.5,court);
+    return waterClock.jets.flatMap(({stream},i)=>stream.visible?[i]:[]);
+  };
+  for (let i=0;i<12;i++) {
+    assert.deepEqual(spraying((23+i*2)%24),[i]);
+    const {x,z,yaw}=ZODIAC[i];
+    const {stream}=waterClock.jets[i];
+    const start=stream.geometry.parameters.path.v0;
+    assert.ok(Math.abs(start.x-x-1.14*Math.sin(yaw))<1e-5);
+    assert.ok(Math.abs(start.z-z-1.14*Math.cos(yaw))<1e-5);
+    const end=stream.geometry.parameters.path.v2;
+    assert.ok(Math.abs(end.x)<7.5+(end.z-6)*9.5/26 && end.z<38 && end.z>6);
+  }
+  assert.deepEqual(spraying(0),[0]);
+  assert.equal(spraying(12).length,12);
+  assert.equal(spraying(12.24).length,12);
+  assert.deepEqual(spraying(12.25),[6]);
+  assert.equal(mills.length,3);
+  assert.ok(buildingDetails.length);
+  assert.ok(GLOW.p.every(Number.isFinite));
+  scene.traverse(obj => {
+    if (!obj.geometry) return;
+    for (const attr of Object.values(obj.geometry.attributes)) assert.ok(attr.array.every(Number.isFinite));
+    if (obj.instanceMatrix) assert.ok(obj.instanceMatrix.array.every(Number.isFinite));
+  });
+
+  const grid = buildObstacleGrid(places,trees.obstacles);
+  const lion=scene.getObjectByName('吉萨 · 狮身人面像');
+  assert.ok(lion);
+  const size=new THREE.Box3().setFromObject(lion).getSize(new THREE.Vector3());
+  assert.ok(size.x>size.y*3.4 && size.x<56 && size.z<16,'卧狮比例或朝向错误');
+  assert.ok(grid.solid(SPHINX.x,SPHINX.z),'卧狮缺少碰撞');
+  assert.ok(grid.solid(SPHINX.x+20,SPHINX.z+4),'前爪缺少碰撞');
+  assert.ok(!grid.solid(SPHINX.x+20,SPHINX.z),'两爪之间应可步行');
+  const blocked = (id,x,z) => grid.solid(SITE[id].x+x,SITE[id].z+z);
+  for (let z=SITE.garden.z+64;z<=court.z-52;z++)
+    assert.ok(!grid.solid(SITE.garden.x,z),'月洞门至海晏堂受阻 '+z);
+  for (let z=court.z-52;z<=court.z+52;z++)
+    assert.ok(!grid.solid(court.x-45,z),'池前步道受阻 '+z);
+  assert.ok(grid.solid(court.x-23,court.z),'前池缺少碰撞');
+  assert.ok(grid.solid(court.x+15,court.z),'海晏堂缺少碰撞');
+  console.log('海晏堂入口、池前步道、生肖轮换与正午齐喷检查通过');
+  const dock = {x:SITE.harbor.x+10,z:SITE.harbor.z+131,yaw:0};
+  const ship = createShip(scene,grid,dock);
+  for (let m=0;m<=300;m++) assert.ok(ship.canFloat(dock.x,dock.z+m,0),'出港受阻 '+m);
+  // 复用汽车的车身尺寸、坡度、水深和碰撞判断，忽略临时停放的其他载具。
+  const car = createVehicle(scene,grid,SITE.runway,{},CAR_DIMS,[]);
+  // 以胡夫为原点，对照实测的西向、南向距离（米）。三座塔各自的四角都应贴地。
+  assert.equal(GIZA.length,3);
+  for (const [i,[west,south]] of [[0,0],[334.41,353.86],[574.45,739.19]].entries()) {
+    const p=GIZA[i];
+    assert.ok(Math.abs((GIZA[0].x-p.x)/GIZA_SCALE-west)<0.02);
+    assert.ok(Math.abs((p.z-GIZA[0].z)/GIZA_SCALE-south)<0.02);
+    assert.equal(landformAt(p.x,p.z),p.name);
+    assert.ok(grid.solid(p.x,p.z));
+    for (const u of [-1,1]) for (const v of [-1,1]) {
+      assert.ok(Math.abs(getHeight(p.x+p.base*u/2,p.z+p.base*v/2)-SITE.desert.h)<0.01);
+    }
+  }
+  assert.equal(KARNAK_HALL.length,134);
+  assert.equal(KARNAK_HALL.filter(p=>p.open).length,12);
+  assert.equal(new Set(KARNAK_HALL.map(p=>[p.x,p.z].join())).size,134);
+  assert.equal(SITE.luxor.x,SITE.karnak.x);
+  for (let z=SITE.karnak.z-77;z<=SITE.luxor.z+69;z++)
+    assert.ok(car.canStand(SITE.karnak.x,z,0),'神庙中轴线受阻 '+z);
+  for (let dx=-25;dx<=40;dx++) assert.ok(!blocked('simbel',dx,0),'阿布辛贝门道受阻 '+dx);
+  assert.ok(blocked('simbel',6,13) && blocked('simbel',6,-13));
+  const facade=scene.getObjectByName('阿布辛贝大神庙');
+  const sculpture=scene.getObjectByName('岩窟近景石刻');
+  assert.ok(facade && sculpture);
+  facade.geometry.computeBoundingBox();
+  assert.ok(facade.geometry.boundingBox.max.y < SITE.simbel.clear);
+  assert.ok(facade.position.distanceTo(new THREE.Vector3(SITE.simbel.x,SITE.simbel.h,SITE.simbel.z))<0.01);
+  assert.ok(blocked('simbel',20,15),'落地头冠缺少碰撞');
+  console.log('吉萨三塔位置、柱厅、狮身像大道和岩窟入口检查通过');
+  for (const [i,road] of ROADS.entries()) {
+    for (let j=1;j<road.length;j++) {
+      const [ax,az]=road[j-1], [bx,bz]=road[j];
+      const steps=Math.ceil(Math.hypot(bx-ax,bz-az));
+      const yaw=Math.atan2(bx-ax,bz-az);
+      for (let k=0;k<=steps;k++) {
+        const x=lerp(ax,bx,k/steps), z=lerp(az,bz,k/steps);
+        assert.ok(car.canStand(x,z,yaw),'道路 '+i+' 中心受阻 '+[x,z]);
+      }
+    }
+  }
+  console.log(SITES.length+' 个地点、'+ROADS.length+' 条道路中心线、河道和出港航线检查通过');
+  for (const [x,z] of [[20,6],[26,40],[36,40],[40,60],[22,22],[0,85]]) {
+    assert.ok(!blocked('runway',x,z),'机场出生点受阻 '+[x,z]);
+  }
+  for (let d = -6; d <= 6; d++) {
+    assert.ok(!blocked('rome',0,50+d),'凯旋门受阻');
+    assert.ok(!blocked('rome',-74+d,0),'水道桥下受阻');
+    assert.ok(!blocked('garden',0,64+d),'月洞门受阻');
+    assert.ok(!blocked('mosque',0,59+d),'清真寺外门受阻');
+  }
+  assert.ok(blocked('garden',12,64),'月洞门旁缺少院墙碰撞');
+  assert.ok(blocked('rome',-74,7),'水道桥缺少桥墩碰撞');
+  assert.ok(blocked('runway',-34,40),'机库缺少碰撞');
+  console.log('建筑网格、机场出生点、通道及实体碰撞检查通过');
+}

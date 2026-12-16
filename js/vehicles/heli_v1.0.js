@@ -48,6 +48,14 @@ function buildHeliModel(scene) {
   b.ball(0.16, 0, 1.25, 3.0, col(0xfff6d8), 1, 1, 1, 0);
   b.cyl(0.03, 0.03, 0.8, 0, 3.9, -2.0, DARK, 5);                    // 天线
   b.box(0.5, 0.3, 0.1, 0, 2.6, -3.2, ORANGE);                       // 机身编号牌
+  for (const s of [-1, 1]) {
+    b.bevel(0.68, 0.74, 2.1, s*0.86, 3.65, -0.95, BODY_L);
+    for (const [radius, z, c] of [[0.29,-2,METAL],[0.21,-2.02,DARK]]) {
+      b.add(new THREE.CylinderGeometry(radius, radius, 0.32, 16), c, b.xf(s*0.86, 4, z, 0, Math.PI/2));
+    }
+    for (let i = 0; i < 5; i++) b.box(0.08, 0.32, 0.09, s*1.2, 3.86, -1.56+i*0.22, DARK);
+  }
+  for (let i = 0; i < 3; i++) b.box(0.63, 0.69, 0.21, 0, 2.23, -5.7+i*0.44, P.gold);
   group.add(b.mesh(MAT));
   // 主旋翼与尾桨单独成网格，需要转动
   const rb = new GeoBuilder().at(0, 0, 0, 0);
@@ -77,20 +85,16 @@ function createHeli(scene, grid, start) {
 
   // 脚下这块地能不能停：不能有水、不能太陡、不能压到建筑或树
   function canLand(x, z) {
-    if (Math.hypot(x, z) > LIMIT - 60) return false;
-    for (const [ox, oz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]]) {
-      if (getHeight(x + ox, z + oz) < waterLevelAt(x + ox, z + oz) + 1.0) return false;
-      if (getSlope(x + ox, z + oz) > 0.25) return false;
-      if (grid.solid(x + ox, z + oz)) return false;
-    }
-    return true;
+    return grid.clearPad(x,z,6,0.25);
   }
   h.canLand = canLand;
 
-  // 最低能飞多低：地面/水面 + 建筑群净空；脚下有建筑或树时再抬高 12 米
+  // 只按旋翼覆盖范围内的楼顶、树冠与地表留出净空。
   function minHeight(x, z) {
     const ground = Math.max(getHeight(x, z), waterLevelAt(x, z));
-    return { ground, minY: ground + obstacleClearance(x, z) + (grid.solid(x, z) ? 12 : 0) };
+    const top=grid.top(x,z,6,ground+1.28);
+    const minY=Math.max(ground,top+1,grid.dry(x,z)?ground:ground+2);
+    return {ground,minY};
   }
   h.minHeight = minHeight;
 
@@ -115,7 +119,7 @@ function createHeli(scene, grid, start) {
     h.pos.y += h.vy * dt;
     if (h.pos.y <= minY) { h.pos.y = minY; if (h.vy < 0) h.vy = 0; }
     if (h.pos.y > 600) { h.pos.y = 600; if (h.vy > 0) h.vy = 0; }
-    h.landed = h.pos.y - ground < 0.3 && Math.abs(h.speed) < 1.5;
+    h.landed = h.pos.y - ground < 0.3 && Math.abs(h.speed) < 1.5 && canLand(h.pos.x,h.pos.z);
 
     // 前进时低头、转弯时侧倾
     h.pitch = lerp(h.pitch, clamp(h.speed / HELI_DIMS.maxF, -0.3, 1) * 0.22, 1 - Math.exp(-dt * 3));

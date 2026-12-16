@@ -12,6 +12,7 @@
       user-select: none; -webkit-user-select: none;
     }
     canvas { display: block; }
+    body > canvas { touch-action: none; }
     .hidden { display: none !important; }
 
     #loading {
@@ -56,15 +57,15 @@
     #hud { position: fixed; inset: 0; pointer-events: none; }
     #map {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 16px 18px 12px;
-      border-radius: 26px; text-align: center; pointer-events: none;
+      border-radius: 26px; text-align: center; pointer-events: auto;
       background: rgba(255, 252, 245, 0.95); border: 3px solid #ffd9a8; box-shadow: 0 18px 50px rgba(160, 110, 60, 0.3);
     }
     #map h2 { font-size: 20px; letter-spacing: 4px; color: #f2703f; margin-bottom: 10px; }
-    #map .mapcv { display: block; width: min(720px, 76vh); height: min(720px, 76vh); border-radius: 16px; border: 2px solid #ffd9a8; }
+    #map .mapcv { display: block; width: min(1100px, 92vh, 92vw); height: auto; border-radius: 16px; border: 2px solid #ffd9a8; }
     #map p { margin-top: 8px; font-size: 13px; color: #a58c79; }
     #mini {
       position: fixed; right: 18px; top: 16px; z-index: 4; width: 190px; height: 190px; border-radius: 50%; overflow: hidden;
-      pointer-events: none; background: #2a6fa8; border: 4px solid #ffd9a8; box-shadow: 0 6px 20px rgba(120, 90, 50, 0.28);
+      cursor: zoom-in; background: #2a6fa8; border: 4px solid #ffd9a8; box-shadow: 0 6px 20px rgba(120, 90, 50, 0.28);
     }
     #mini canvas { display: block; width: 100%; height: 100%; }
     #bag {
@@ -138,11 +139,12 @@
         <li><kbd>Shift</kbd><span>跑步</span></li>
         <li><kbd>F</kbd><span>上下载具</span></li>
         <li><kbd>B</kbd><span>物品栏</span></li>
-        <li><kbd>M</kbd><span>全岛地图</span></li>
+        <li><kbd>M</kbd><span>地图传送</span></li>
+        <li><kbd>P</kbd><span>空中跳伞</span></li>
         <li><kbd>E</kbd><span>让火山喷发</span></li>
       </ul>
       <button id="startBtn">开始游戏</button>
-      <p class="tip">也可以按任意键开始 · 飞机在跑道上，汽车、摩托车、直升机和马在跑道东侧，轮船在港口码头</p>
+      <p class="tip">按住鼠标左键拖动环视，松开回正 · 飞机在跑道上，其他载具在跑道东侧，轮船在港口码头</p>
     </div>
   </div>
 
@@ -161,7 +163,7 @@
 
   <div id="map" class="hidden">
     <h2>海岛全景地图</h2>
-    <p>游戏已暂停 · 按 M 关闭 · 红色箭头是当前载具的位置与朝向</p>
+    <p>点击建筑名称或圆点传送 · 红箭头为当前位置 · 按 M 关闭</p>
   </div>
 
   <div id="hud" class="hidden">
@@ -182,20 +184,30 @@
       if (l && !l.classList.contains('hidden')) l.textContent = '加载失败：' + (e.message || '未知错误');
     });
   </script>
-  <script src="three.min.js"></script>
-  <script src="world_v1.0.js"></script>
-  <script src="scene_v1.0.js"></script>
-  <script src="buildings_a_v1.0.js"></script>
-  <script src="buildings_b_v1.0.js"></script>
-  <script src="buildings_c_v1.0.js"></script>
-  <script src="buildings_d_v1.0.js"></script>
-  <script src="plane_v1.0.js"></script>
-  <script src="car_v1.0.js"></script>
-  <script src="walker_v1.0.js"></script>
-  <script src="ship_v1.0.js"></script>
-  <script src="heli_v1.0.js"></script>
-  <script src="horse_v1.0.js"></script>
-  <script src="map_v1.0.js"></script>
-  <script src="game_v1.0.js"></script>
+  <script src="js/lib/three.min.js"></script>
+  <script src="js/models/GLTFLoader.js"></script>
+  <script src="js/models/models_v1.0.js"></script>
+  <script src="js/core/world_v1.0.js"></script>
+  <script src="js/core/scene_v1.0.js"></script>
+  <script src="js/core/sand_v1.0.js"></script>
+  <script src="js/buildings/architecture_v1.0.js"></script>
+  <script src="js/buildings/haiyan_v1.0.js"></script>
+  <script src="js/buildings/egypt_v1.0.js"></script>
+  <script src="js/buildings/simbel_v1.0.js"></script>
+  <script src="js/buildings/buildings_a_v1.0.js"></script>
+  <script src="js/buildings/buildings_b_v1.0.js"></script>
+  <script src="js/buildings/buildings_c_v1.0.js"></script>
+  <script src="js/buildings/japan_v1.0.js"></script>
+  <script src="js/buildings/heritage_v1.0.js"></script>
+  <script src="js/buildings/buildings_d_v1.0.js"></script>
+  <script src="js/vehicles/plane_v1.0.js"></script>
+  <script src="js/vehicles/car_v1.0.js"></script>
+  <script src="js/characters/walker_v1.0.js"></script>
+  <script src="js/vehicles/ship_v1.0.js"></script>
+  <script src="js/vehicles/heli_v1.0.js"></script>
+  <script src="js/vehicles/horse_v1.0.js"></script>
+  <script src="js/core/map_v1.0.js"></script>
+  <script src="js/characters/travel_v1.0.js"></script>
+  <script src="js/core/game_v1.0.js"></script>
 </body>
 </html>

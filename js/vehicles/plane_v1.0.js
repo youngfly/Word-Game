@@ -21,6 +21,16 @@ function buildPlane(scene) {
   b.box(1.9, 0.1, 0.12, 0, 0.85, 1.25, D);                       // 前窗框
   b.box(1.9, 0.1, 0.12, 0, 0.85, -0.55, D);                      // 后窗框
   for (const sx of [-1, 1]) b.box(0.1, 0.75, 0.12, sx * 0.9, 0.35, 0.35, D);   // 侧窗框
+  // 弧形座舱骨架
+  for (const z of [-0.24, 1.04]) {
+    b.add(new THREE.TorusGeometry(0.84, 0.045, 6, 20, Math.PI), D, b.xf(0, 0.92, z, 0, 0, 0, 1, 0.9, 1));
+  }
+  for (const s of [-1, 1]) {
+    for (const [radius, y, c] of [[0.65,-0.25,W],[0.47,-0.24,D],[0.28,-0.23,Y]]) {
+      b.cyl(radius, radius, 0.012, s*5.45, y, 0.5, c, 24);
+    }
+    for (let i = 0; i < 5; i++) b.box(0.07, 0.36, 0.085, s*1.14, -0.16, 1.42+i*0.14, D);
+  }
   // 主翼（带圆角翼尖、白色条纹、襟翼与副翼）
   b.box(10.5, 0.24, 2.3, 0, -0.5, 0.5, R);
   for (const sx of [-1, 1]) {

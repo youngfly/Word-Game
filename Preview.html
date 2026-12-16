@@ -1,0 +1,61 @@
+﻿<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D 素材预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 40%,#354658,#10141c 82%);color:#ffeed3;font:15px system-ui;overflow:hidden}
+canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header,footer,main{position:fixed;left:50%;transform:translateX(-50%);text-align:center;width:95%}
+header{top:22px;display:flex;align-items:center;justify-content:space-between}footer{bottom:22px}main{top:39%}
+small{color:#c3cbd4;display:block;margin-top:12px}button,label{display:inline-block;cursor:pointer;font:inherit;background:#1b2330;color:inherit;border:1px solid #ffffff30;border-radius:10px;padding:9px 14px;margin:3px}
+button:hover,label:hover,button.active,label{background:#fac880;color:#222}strong{letter-spacing:1px}
+</style>
+<header><strong id="name">3D 素材预览</strong><label>打开 GLB<input id="file" type="file" accept=".glb" hidden></label></header>
+<main id="intro"><h2>将 models/sphinx.glb 拖到这里</h2>或点击右上角「打开 GLB」选择文件<small>本地预览 · 支持无贴图、未压缩的静态 GLB</small></main>
+<footer hidden id="bar"><button id="home">复位</button><button id="front">正面</button><button id="side">侧面</button><button id="turn">自动旋转</button><small>拖动旋转 · 滚轮缩放 · 双击复位</small></footer>
+<script src="js/lib/three.min.js"></script>
+<script src="js/models/GLTFLoader.js"></script>
+<script src="js/models/models_v1.0.js"></script>
+<script>
+function fit(root){
+ const box=new THREE.Box3().setFromObject(root),r=box.getBoundingSphere(new THREE.Sphere()).radius
+ if(!r)throw Error('没有找到模型')
+ root.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-1/r)
+ root.scale.setScalar(1/r)
+ return root
+}
+
+const $=id=>document.getElementById(id),scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,.01,30)
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true}),canvas=renderer.domElement
+renderer.outputEncoding=THREE.sRGBEncoding
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.append(canvas)
+scene.add(new THREE.HemisphereLight(0xfff5ee,0xaabbde,1.35))
+function light(c,s,x,y,z){const l=new THREE.DirectionalLight(c,s);l.position.set(x,y,z);scene.add(l)}
+light(0xffedd2,2.25,-4,7,4);light(0xd4eaff,1,5,2,4);light(0xffdc99,1.7,2,4,-6)
+let item,yaw,pitch,zoom,spin=false,drag
+function draw(){
+ const ratio=innerWidth/innerHeight,h=1.24/zoom/Math.min(1,ratio)
+ cam.top=h;cam.bottom=-h;cam.left=-h*ratio;cam.right=h*ratio;cam.updateProjectionMatrix()
+ cam.position.setFromSphericalCoords(5,Math.PI/2-pitch,yaw);cam.lookAt(0,0,0);renderer.render(scene,cam)
+}
+function reset(y=.84,p=.33){yaw=y;pitch=p;zoom=1;spin=false;$('turn').classList.remove('active');draw()}
+onresize=()=>{renderer.setSize(innerWidth,innerHeight);draw()}
+reset();onresize()
+async function openFile(file){
+ try{
+ const next=fit(file ? GameModels.parse(await file.arrayBuffer()) : await GameModels.load("sphinx"))
+ if(item){scene.remove(item);item.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}})}
+ scene.add(item=next);$('intro').hidden=true;$('bar').hidden=false;$('name').textContent=file?.name||"sphinx.glb";reset()
+ }catch(e){alert(e.message)}
+}
+$('file').onchange=e=>openFile(e.target.files[0])
+ondragover=e=>e.preventDefault();ondrop=e=>{e.preventDefault();openFile(e.dataTransfer.files[0])}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e}
+canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag.clientX)*.008;pitch=Math.max(-1.55,Math.min(1.55,pitch+(e.clientY-drag.clientY)*.008));drag=e;draw()}
+canvas.onlostpointercapture=()=>drag=null
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.25,Math.min(9,zoom*Math.exp(-e.deltaY*.001)));draw()}
+$('home').onclick=canvas.ondblclick=()=>reset()
+$('front').onclick=()=>reset(0,0);$('side').onclick=()=>reset(Math.PI/2,0)
+$('turn').onclick=()=>{$('turn').classList.toggle('active',spin=!spin)}
+if(/^https?:$/.test(location.protocol))openFile(null)
+function animate(){if(spin&&!drag){yaw+=.006;draw()}requestAnimationFrame(animate)}animate()
+</script></html>

@@ -6,67 +6,120 @@ function flag(b, x, y, z, color) {
   b.tri([x, y + 7, z], [x, y + 5.1, z], [x + 3.6, y + 6.05, z], color);
 }
 
-// 小屋：墙体 + 屋顶 + 门窗烟囱，门朝局部 +Z。每栋的屋顶样式、层数、门窗配色都随机，所以不会长得都一样
-const houseRng = mulberry32(2024);
+// 住宅按层高排窗。木屋与海滩小屋带前廊，城镇沿街住宅有腰线和窗板。
 function house(b, x, z, w, d, h, rh, wall, roof, ry) {
-  const r = houseRng;
-  b.at(x, getHeight(x, z) - 0.4, z, ry);
-  const two = h > 6.5 && r() < 0.35;                    // 约三分之一加高成两层
-  const hh = two ? h * 1.5 : h, top = hh + 0.5;
-  b.box(w + 0.6, 0.7, d + 0.6, 0, 0, 0, P.stoneD);        // 石头墙基
-  b.box(w, hh, d, 0, 0.5, 0, wall);
-  // 屋顶：人字（屋脊沿 Z / 沿 X）、四坡、带老虎窗、截顶四坡
-  const style = Math.floor(r() * 5);
-  if (style === 0) b.gable(w + 1.3, rh, d + 1.3, 0, top, 0, roof);
-  else if (style === 1) b.gable(d + 1.3, rh, w + 1.3, 0, top, 0, roof, Math.PI / 2);
-  else if (style === 2) b.add(frustumGeo(w + 1.5, d + 1.5, w * 0.3, d * 0.15, rh), roof, b.xf(0, top, 0));
-  else if (style === 3) {
-    b.gable(w + 1.3, rh, d + 1.3, 0, top, 0, roof);
-    b.gable(w * 0.5, rh * 0.55, d * 0.5, w * 0.2, top + rh * 0.3, 0, roof);
-  } else {
-    b.add(frustumGeo(w + 1.5, d + 1.5, w * 0.55, d * 0.55, rh * 0.75), roof, b.xf(0, top, 0));
-    b.box(w * 0.5, rh * 0.3, d * 0.5, 0, top + rh * 0.75, 0, roof);
+  const rng = mulberry32(Math.floor(x*137) ^ Math.floor(z*7919));
+  const timber = wall === P.wallWood, coastal = w <= 8.1;
+  const floors = h >= 7.2 ? (h > 10.5 ? 3 : 2) : 1;
+  const storey = Math.min(5.5, Math.max(4.35, h/floors));
+  const top = 0.72+floors*storey, front = d/2;
+  const plaster = wall.clone().lerp(col(0xd3c1a0), timber ? 0.05 : 0.32);
+  const tiles = roof.clone().lerp(col(0x5a4037), coastal ? 0.08 : 0.35);
+  const slate = tiles.clone().multiplyScalar(0.65);
+  const trim = timber ? P.woodD : col(0xeee6d3);
+  const paint = [col(0x305950), col(0x6b3932), col(0x30485c)][Math.floor(rng()*3)];
+  b.at(x, getHeight(x,z)-0.45, z, ry);
+  b.box(w+0.55, 1.55, d+0.55, 0,-0.7,0, P.stoneD);
+  b.box(w, top-0.76, d, 0,0.76,0, plaster);
+  for (let i = 1; i < floors; i++) b.box(w+0.24,0.2,d+0.24,0,0.72+i*storey,0,trim);
+  for (const sx of [-1,1]) for (const sz of [-1,1]) {
+    b.box(0.38,top-0.78,0.38,sx*(w/2-0.1),0.78,sz*(front-0.1),trim);
   }
-  if (r() < 0.75) b.box(1.0, rh * 0.9 + 1, 1.0, (r() < 0.5 ? -1 : 1) * w * 0.26, top + rh * 0.2, -d * 0.18, P.stoneD);   // 烟囱
-  // 门（颜色随机），有时带彩色雨棚
-  const trim = [P.woodD, P.roofRed, P.roofBlue, P.roofGreen, P.wood][Math.floor(r() * 5)];
-  b.box(1.6, 2.8, 0.3, 0, 0.5, d / 2 + 0.05, trim);
-  if (r() < 0.5) b.add(new THREE.BoxGeometry(3.0, 0.2, 1.5), BRIGHT[Math.floor(r() * BRIGHT.length)], b.xf(0, 3.7, d / 2 + 0.65, 0, 0.35, 0));
-  // 窗：正面两扇（配花箱或百叶），侧面各一扇
-  const win = r() < 0.5 ? P.glass : col(0x9adcf5), ww = 1.2 + r() * 0.5, wy = 0.5 + hh * 0.42;
-  for (const sx of [-1, 1]) {
-    const wx = sx * w * 0.3;
-    b.glowBox(ww, 1.4, 0.3, wx, wy, d / 2 + 0.05, win);
-    if (r() < 0.45) {                                     // 窗台花箱
-      b.box(ww + 0.5, 0.3, 0.5, wx, wy - 0.3, d / 2 + 0.25, P.woodL);
-      b.box(ww + 0.3, 0.35, 0.4, wx, wy, d / 2 + 0.25, col(0x5fae4a));
-      b.ball(0.22, wx - 0.3, wy + 0.4, d / 2 + 0.25, col(0xff5f7a), 1, 1, 1, 0);
-      b.ball(0.22, wx + 0.3, wy + 0.4, d / 2 + 0.25, col(0xffd23f), 1, 1, 1, 0);
-    } else if (r() < 0.5) {                               // 百叶窗
-      for (const s2 of [-1, 1]) b.box(0.35, 1.5, 0.12, wx + s2 * (ww / 2 + 0.25), wy, d / 2 + 0.1, trim);
+
+  // 山墙与斜屋面分开，保留悬挑檐口。部分住宅使用四坡屋面。
+  const hip = !timber && !coastal && rng() < 0.35;
+  const peak = rh*0.81;
+  if (hip) {
+    b.add(frustumGeo(w+1.6,d+1.6,w*0.44,0.45,peak),tiles,b.xf(0,top,0));
+    b.box(w*0.44+0.42,0.26,0.51,0,top+peak-0.09,0,slate);
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      beam(b,[sx*(w/2+0.8),top,sz*(front+0.8)],[sx*w*0.22,top+peak,sz*0.225],0.24,slate);
     }
-    b.glowBox(0.3, 1.3, 1.3, sx * (w / 2 + 0.05), 0.5 + hh * 0.45, (r() - 0.5) * d * 0.4, win);
+  } else {
+    b.gable(w,peak,d,0,top,0,plaster);
+    const slope = Math.atan2(peak,w/2), reach = w/2+0.86;
+    const drop = reach*Math.tan(slope);
+    for (const sign of [-1,1]) {
+      b.add(new THREE.BoxGeometry(reach/Math.cos(slope),0.34,d+1.65),tiles,
+        b.xf(sign*reach/2,top+peak-drop/2,0,0,0,-sign*slope));
+      b.box(0.26,0.3,d+1.75,sign*reach,top+peak-drop-0.2,0,slate);
+      for (const sz of [-1,1]) {
+        beam(b,[0,top+peak,sz*(front+0.84)],[sign*reach,top+peak-drop,sz*(front+0.84)],0.19,trim,0.44);
+      }
+    }
+    b.box(0.48,0.32,d+1.9,0,top+peak-0.04,0,slate);
+    casement(b.detail(),0,top+0.35,front,1.15,peak*0.34,trim,1,false);
   }
-  if (two) {                                              // 二层正面窗 + 小阳台
-    b.glowBox(1.4, 1.4, 0.3, 0, 0.5 + hh * 0.74, d / 2 + 0.05, win);
-    b.box(3.2, 0.25, 1.3, 0, 0.5 + hh * 0.5, d / 2 + 0.6, P.woodD);
-    for (const sx of [-1, 1]) b.box(0.2, 0.9, 1.3, sx * 1.5, 0.75 + hh * 0.5, d / 2 + 0.6, P.woodL);
-    b.box(3.2, 0.2, 0.15, 0, 1.55 + hh * 0.5, d / 2 + 1.2, P.woodL);
+  b.box(w+0.65,0.28,d+0.6,0,top-0.25,0,trim);
+  if (!coastal && rng() < 0.78) {
+    const cx = w*0.23, cz = -d*0.21, chimney = top+peak+0.42;
+    b.box(1.04,peak+0.42,1.18,cx,top,cz,col(0x95573f));
+    b.box(1.36,0.27,1.48,cx,chimney,cz,P.stoneD);
+    b.cyl(0.31,0.36,0.58,cx,chimney+0.25,cz,P.woodD,8);
   }
-  if (r() < 0.3) {                                        // 侧边的小棚子
-    const sx = r() < 0.5 ? -1 : 1;
-    b.box(2.6, 2.4, d * 0.55, sx * (w / 2 + 1.3), 0.5, -d * 0.1, P.wallWood);
-    b.add(new THREE.BoxGeometry(3.0, 0.2, d * 0.65), P.roofBrown, b.xf(sx * (w / 2 + 1.3), 3.1, -d * 0.1, 0, 0, -sx * 0.25));
+
+  const f = b.detail();
+  f.box(2.07,3.36,0.22,0,0.72,front+0.08,trim);
+  f.box(1.68,3.16,0.18,0,0.72,front+0.18,paint);
+  f.box(1.2,0.86,0.08,0,2.6,front+0.28,col(0x476073));
+  f.box(0.09,0.91,0.09,0,2.58,front+0.31,trim);
+  f.ball(0.105,0.59,2.02,front+0.36,P.gold,1,1,1,0);
+  b.box(2.8,0.36,1.52,0,0.21,front+0.76,P.stoneD);
+  b.box(2.5,0.23,1.06,0,0.56,front+0.53,P.stoneL);
+  const porch = timber || coastal;
+  if (porch) {
+    b.box(w*0.91,0.33,2.24,0,0.43,front+1.1,P.wood);
+    for (const s of [-1,1]) b.box(0.23,3.56,0.23,s*w*0.4,0.76,front+1.93,trim);
+  }
+  const span = porch ? w*0.98 : 3.28;
+  b.add(new THREE.BoxGeometry(span,0.21,porch ? 2.65 : 1.36),tiles,
+    b.xf(0,4.36,front+(porch ? 1.2 : 0.62),0,0.23));
+
+  const hasBalcony = floors > 1 && rng() < 0.6;
+  for (let side = 0; side < 4; side++) {
+    const face = b.detail(0,0,0,side*Math.PI/2);
+    const width = side%2 ? d : w, depth = (side%2 ? w : d)/2;
+    const count = width >= 10.5 || (!side && hasBalcony) ? 3 : 2;
+    for (let i = 0; i < floors; i++) {
+      const base = 0.72+i*storey;
+      for (let k = 0; k < count; k++) {
+        if (!i && !side && count === 3 && k === 1) continue;
+        const u = (k/(count-1)-0.5)*width*0.62;
+        const ww = Math.min(1.95, width*0.174), wh = storey*0.46;
+        const balconyDoor = hasBalcony && !side && i === 1 && k === 1;
+        casement(face,u,base+(balconyDoor ? 0.84 : 1.05),depth,ww,balconyDoor ? 2.95 : wh,trim,1,rng()<0.69);
+        if (!side && width > 9) for (const s of [-1,1]) {
+          face.box(0.47,wh+0.08,0.11,u+s*(ww/2+0.38),base+1.02,depth+0.1,paint);
+        }
+      }
+    }
+    if (timber) for (let i = 1; i < 9; i++) {
+      face.box(width,0.043,0.045,0,0.8+i*(top-0.8)/9,depth,P.woodD);
+    }
+  }
+  if (!porch && rng() < 0.54) {
+    const face = b.detail();
+    for (const sign of [-1,1]) {
+      const u = sign*w*0.31;
+      face.box(2.19,0.32,0.48,u,1.36,front+0.35,P.wood);
+      face.box(2.04,0.24,0.47,u,1.66,front+0.36,P.pine);
+      for (let i = -2; i <= 2; i++) {
+        face.ball(0.21,u+i*0.39,1.95,front+0.38,i%2 ? P.wallWhite : P.roofRed,1,0.92,1,0);
+      }
+    }
+  }
+  if (hasBalcony) {
+    const balcony = b.detail(), y = storey+1.26;
+    for (const s of [-1,1]) beam(balcony,[s*1.68,y-0.94,front],[s*1.68,y,front+1.35],0.19,paint);
+    balcony.box(4.5,0.3,1.66,0,y,front+0.78,P.stoneL);
+    for (let i = -5; i <= 5; i++) balcony.box(0.07,1.25,0.07,i*0.42,y+0.3,front+1.52,paint);
+    balcony.box(4.38,0.13,0.13,0,y+1.51,front+1.52,paint);
+    for (const s of [-1,1]) balcony.box(0.1,0.13,1.56,s*2.1,y+1.51,front+0.76,paint);
   }
 }
 
-// 圆冠小树（行道树、庭院树）
-function roundTree(b, x, y, z, s, leaf, leafL) {
-  b.at(x, y - 0.3, z, 0);
-  b.cyl(0.45 * s, 0.6 * s, 3.2 * s, 0, 0, 0, P.trunk, 5);
-  b.ball(2.9 * s, 0, 5.4 * s, 0, leaf, 1, 0.9, 1);
-  b.ball(2.0 * s, 1.5 * s, 6.9 * s, 0.5 * s, leafL, 1, 1, 1, 0);
-  b.ball(1.8 * s, -1.4 * s, 6.5 * s, -0.7 * s, leaf, 1, 1, 1, 0);
+function roundTree(b, x, y, z, s, leaf) {
+  b.plant(leaf.r>leaf.g ? 'maple':'round',x,y-0.3,z,s,x+z);
 }
 
 // 路灯（夜里会亮）
@@ -98,7 +151,8 @@ function buildCastle(b, s) {
   b.add(new THREE.CylinderGeometry(88, 94, 1.6, 12), ROCK, b.xf(0, 0.8, 0, 0, 0, 0, 0.62, 1, 1));
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rng() * 0.3, rx = 58 + rng() * 26, rz = 84 + rng() * 22, r = 5 + rng() * 7;
-    b.ball(r, Math.sin(a) * rx, r * 0.2, Math.cos(a) * rz, i % 2 ? ROCK : ROCK_D, 1.2, 0.8 + rng() * 0.5, 1.2, 0);
+    const rockX = Math.sin(a)*rx, rockZ = Math.cos(a)*rz;
+    b.ball(r, rockZ > 0 && Math.abs(rockX) < 18 ? rockX+26 : rockX, r * 0.2, rockZ, i % 2 ? ROCK : ROCK_D, 1.2, 0.8 + rng() * 0.5, 1.2, 0);
   }
 
   // 红色门楼（阶梯形山墙）与两侧角楼
@@ -113,6 +167,28 @@ function buildCastle(b, s) {
     b.cone(3.5, 9, sx * 12.5, 26, 7, ROOF, 10);
   }
 
+  const gate = b.detail();
+  for (const s of [-1,1]) {
+    for (let i = 0; i < 7; i++) {
+      gate.box(i%2 ? 1.35 : 1.84,1.97,0.6,s*10.72,0.4+i*2.24,8.1,WALL_D);
+    }
+    archedWindow(gate,s*7.42,3.62,8.08,2.15,4.48,WALL_D,WIN);
+    for (let k = 0; k < 3; k++) {
+      gate.box(1.42,0.49,0.7,s*5,1.5+k*2.41,8.21,WALL_D);
+    }
+  }
+  archedWindow(gate,0,0,8.66,7.5,11.6,WALL,P.woodD);
+  for (let k = -3; k <= 3; k++) gate.box(0.13,8,0.16,k,0,8.89,P.black);
+  for (const yy of [2,6]) gate.box(7.5,0.26,0.2,0,yy,8.95,P.black);
+  for (let i = 0; i < 5; i++) {
+    gate.box(26.5-i*5,0.31,17,0,19.83+i*3,0,WALL_D);
+    if (i < 3) archedWindow(gate,0,17.3+i*3,8.36,1.42,2.35,WALL,WIN);
+  }
+
+  for (const s of [-1,1]) {
+    const side = b.detail(0,0,0,s*Math.PI/2);
+    for (const y of [5,12]) for (const x of [-3,1]) archedWindow(side,x,y,12.05,1.96,4.2,WALL,WIN);
+  }
   // 最高的圆塔（门楼东侧）与贴身的楼梯小塔
   b.at(s.x + 26, fy, s.z + 40, 0);
   b.cyl(5.6, 6.6, 60, 0, 0, 0, WALL, 14);
@@ -127,14 +203,41 @@ function buildCastle(b, s) {
     for (let k = 0; k < 3; k++) { const a = k * 2.094 + yy * 0.07; b.box(1.3, 3.2, 0.6, Math.sin(a) * r, yy, Math.cos(a) * r, WIN, a); }
   }
 
+  for (let k = 0; k < 12; k++) {
+    const a = k*Math.PI/6;
+    const face = b.detail(0,0,0,a);
+    archedWindow(face,0,64.4,4.87,1.44,5.6,WALL_D,WIN);
+    face.box(0.64,2.4,1.14,0,59,6.12,WALL_D);
+  }
+  for (const yy of [5,29,56]) {
+    const radius = 6.93-yy/60;
+    b.cyl(radius,radius,0.56,0,yy,0,WALL_D,14);
+  }
+
   // 主楼（长条形大厅、陡坡屋顶、阶梯形山墙、两排拱窗）
   b.at(s.x + 2, fy, s.z - 16, 0);
   b.box(27, 2.4, 65, 0, 0, 0, WALL_D);
   b.box(26, 30, 64, 0, 0, 0, WALL);
   b.gable(27.6, 19, 65.4, 0, 30, 0, ROOF);
   for (let i = 0; i < 6; i++) for (const sz of [-1, 1]) b.box(27.6 - i * 4.4, 3.1, 1.4, 0, 30 + i * 3, sz * 32.4, WALL);
-  for (let yy = 9; yy <= 23; yy += 7) for (let k = -4; k <= 4; k++) for (const sx of [-1, 1]) b.box(1.8, 4.2, 0.5, sx * 13.1, yy, k * 6.6, WIN);
-  for (let k = -2; k <= 2; k++) b.box(1.8, 4.2, 0.5, k * 4.4, 9, 32.1, WIN);
+  for (const yy of [7.2,15,22.2,29.3]) b.box(26.9,0.42,64.9,0,yy,0,WALL_D);
+  for (const s of [-1,1]) {
+    const side = b.detail(0,0,0,s*Math.PI/2);
+    for (let k = -4; k <= 4; k++) {
+      for (const yy of [8.4,16,23]) archedWindow(side,k*6.6,yy,13.05,2.2,5.15,WALL_D,WIN);
+      if (k%2 === 0) {
+        side.box(3.6,4.8,3.8,k*6.6,30,10.8,WALL);
+        side.gable(4.25,3.2,5,k*6.6,34.8,10.5,ROOF_D);
+        archedWindow(side,k*6.6,31.4,12.76,1.5,2.65,WALL_D,WIN);
+      }
+    }
+    const end = b.detail(0,0,0,s > 0 ? 0 : Math.PI);
+    for (let k = -2; k <= 2; k++) {
+      for (const yy of [8.4,16,23]) archedWindow(end,k*4.4,yy,32.05,2.1,5.2,WALL_D,WIN);
+      archedWindow(end,k*3.2,31.6,33.14,1.7,3.8,WALL_D,WIN);
+    }
+    for (let i = 0; i < 6; i++) end.box(28-i*4.4,0.38,1.88,0,32.8+i*3,32.4,WALL_D);
+  }
   b.box(3.4, 9, 6.4, 14.6, 16, -20, WALL);                            // 东侧凸窗
   b.cone(4.2, 6, 14.6, 25, -20, ROOF_D, 4, Math.PI / 4);
   for (const [tx, tz, th] of [[13, 32, 38], [13, -32, 42]]) {        // 东南、东北角的小尖塔
@@ -149,6 +252,13 @@ function buildCastle(b, s) {
   b.gable(11.2, 6.5, 41.2, -18, 15, -2, ROOF_D);
   for (let k = -2; k <= 2; k++) b.box(0.5, 3.4, 1.6, -23.1, 6, -2 + k * 7, WIN);
 
+  const hall = b.detail(0,0,44);
+  for (const x of [-6.5,-3.25,0,3.25,6.5]) {
+    archedWindow(hall,x,13.74,12.08,1.86,5.84,WALL_D,WIN);
+    if (x) archedWindow(hall,x,4.1,12.08,1.7,4.21,WALL_D,WIN);
+  }
+  hall.box(21.9,0.47,24.88,0,11.74,0,WALL_D);
+  hall.box(22.4,0.48,25.28,0,21.63,0,WALL_D);
   // 西北角的方形主塔
   b.at(s.x - 17, fy, s.z - 54, 0);
   b.box(14, 44, 14, 0, 0, 0, WALL);
@@ -169,6 +279,10 @@ function buildCastle(b, s) {
   b.cone(6, 12, 0, 39, 0, ROOF_D, 8);
   for (let yy = 8; yy <= 26; yy += 9) b.box(1.4, 3.2, 0.5, 0, yy, 4.6, WIN);
 
+  for (let i = 0; i < 4; i++) {
+    const side = b.detail(0,0,0,i*Math.PI/2);
+    for (const x of [-2.55,2.55]) for (const y of [6,14,23]) archedWindow(side,x,y,4.56,1.44,4.61,WALL_D,WIN);
+  }
   // 院墙与水井
   b.at(s.x, fy, s.z, 0);
   b.box(3, 12, 26, 20, 0, 30, WALL);
@@ -189,7 +303,21 @@ function church(b, x, z, ry) {
   b.box(0.5, 4, 0.5, 0, 36.5, 9.5, P.gold); b.box(2.2, 0.5, 0.5, 0, 38.2, 9.5, P.gold);
   b.box(2.4, 4.5, 0.4, 0, 0, 12.35, P.woodD);
   for (const sx of [-1, 1]) for (const z of [-5, 0, 5]) b.glowBox(0.4, 5, 1.8, sx * 5.1, 3.5, z, P.glass);
-  b.glowBox(1.6, 3.2, 0.4, 0, 16, 12.35, P.glass);   // 钟楼正面的小窗
+  archedWindow(b.detail(),0,0.4,12.62,2.54,5.36,P.stoneD,P.woodD);
+  for (const y of [6,15,22,27.5]) b.box(6.13,0.47,6.13,0,y,9.5,P.stoneD);
+  for (let i = 0; i < 4; i++) {
+    const f = b.detail(0,0,9.5,i*Math.PI/2);
+    archedWindow(f,0,16.3,2.8,2,4.37,P.stoneD,P.roofBlue);
+    for (const x of [-1.06,1.06]) archedWindow(f,x,23,2.8,1.26,3.74,P.stoneD,P.dark);
+  }
+  for (const s of [-1,1]) {
+    const f = b.detail(0,0,0,s*Math.PI/2);
+    for (const x of [-5,0,5]) archedWindow(f,x,3.46,5.35,1.98,6.45,P.stoneD,col(0x456281));
+    for (const x of [-7.5,-2.5,2.5,7.5]) {
+      f.box(0.78,10,0.93,x,0,5.28,P.stone);
+      f.box(1,0.34,1.1,x,9.8,5.28,P.stoneD);
+    }
+  }   // 钟楼正面的小窗
 }
 
 function buildTown(b, s) {
@@ -220,6 +348,17 @@ function buildTown(b, s) {
     const a = k * Math.PI / 2;
     b.add(new THREE.CylinderGeometry(2.3, 2.3, 0.4, 16), P.white, b.xf(Math.sin(a) * 3.6, 20, Math.cos(a) * 3.6, a, Math.PI / 2));
     b.box(0.35, 1.7, 0.35, Math.sin(a) * 3.85, 20, Math.cos(a) * 3.85, P.dark);
+  }
+  for (const h of [1.6,8.4,16,24.6]) b.box(7.56,0.4,7.56,0,h,0,P.stoneD);
+  for (let i = 0; i < 4; i++) {
+    const f = b.detail(0,0,0,i*Math.PI/2);
+    for (const h of [3,10]) archedWindow(f,0,h,3.56,2.2,4.5,P.stoneD,P.woodD);
+    f.add(new THREE.TorusGeometry(2.29,0.18,6,24),P.woodD,f.xf(0,20,3.82));
+    beam(f,[0,20,3.98],[1.32,20.68,3.98],0.22,P.dark);
+    for (let k = 0; k < 12; k++) {
+      const a = k*Math.PI/6;
+      f.box(0.18,0.2,0.1,1.9*Math.sin(a),19.9+1.9*Math.cos(a),3.9,P.dark);
+    }
   }
   for (let i = 0; i < 5; i++) {
     const a = -0.9 + i * 0.45;
@@ -320,6 +459,7 @@ function buildLakeVillage(b, s) {
   while (getHeight(s.x + dx * t, s.z + dz * t) > l.level + 0.3 && t < 200) t += 2;
   const px = s.x + dx * t, pz = s.z + dz * t;
   b.at(px, l.level, pz, ang);                           // 栈桥：架在湖面上
+  b.deck(4.5,44,0,2.1,16);
   b.box(4.5, 0.5, 44, 0, 1.6, 16, P.wood);
   for (let k = 0; k < 4; k++) for (const sx of [-2, 2]) b.cyl(0.35, 0.35, 8, sx, -6, -3 + k * 12, P.woodD, 6);
   for (const [bx, bz, br] of [[4.6, 30, 0.2], [-4.6, 20, -0.15]]) {   // 小船
@@ -327,7 +467,7 @@ function buildLakeVillage(b, s) {
     b.box(2, 0.9, 5.2, 0, -0.25, 0, P.woodL); b.box(1.4, 0.3, 3.6, 0, 0.5, 0, P.woodD);
   }
   // 瞭望塔
-  const tx = s.x - dx * 14 + dz * 30, tz = s.z - dz * 14 - dx * 30, th = getHeight(tx, tz);
+  const tx = s.x + dx * 8 + dz * 32, tz = s.z + dz * 8 - dx * 32, th = getHeight(tx, tz);
   b.at(tx, th - 0.3, tz, 0.4);
   for (const [qx, qz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) b.cyl(0.3, 0.36, 9, qx, 0, qz, P.woodD, 6);
   b.box(6, 0.4, 6, 0, 9, 0, P.woodL);
@@ -361,17 +501,38 @@ function buildPagoda(b, s) {
   b.box(3, 4.5, 0.5, 0, 2.5, 7.6, P.dark);
   let yy = 2.5, size = 15;
   for (let i = 0; i < 4; i++) {
-    b.box(size, 6.5, size, 0, yy, 0, P.wallRed);
-    b.add(new THREE.CylinderGeometry(size * 0.62, size * 1.04, 2.4, 4), P.roofTeal, b.xf(0, yy + 6.5 + 1.2, 0, Math.PI / 4));
-    yy += 8.1; size *= 0.8;
+    b.box(size,6.5,size,0,yy,0,col(0x96372a));
+    const ledge = size+2.4;
+    b.box(ledge,0.44,ledge,0,yy,0,P.woodD);
+    for (let j = 0; j < 4; j++) {
+      const face = b.detail(0,yy,0,j*Math.PI/2);
+      for (const u of [-0.45,-0.15,0.15,0.45]) {
+        face.cyl(0.21,0.26,5.8,u*size,0.44,size/2+0.4,P.wallRed,8);
+        face.box(1.18,0.48,1.36,u*size,5.45,size/2+0.44,P.woodD);
+      }
+      for (const u of [-0.3,0,0.3]) {
+        if (!i && !j && !u) continue;
+        casement(face,u*size,1.7,size/2,size*0.19,2.8,P.woodL,3);
+      }
+      if (i) {
+        face.box(ledge,0.14,0.14,0,1.74,ledge/2,P.wallRed);
+        for (let k = 0; k < 10; k++) face.box(0.14,1.35,0.14,ledge*(k/10-0.5),0.42,ledge/2,P.wallRed);
+      }
+    }
+    tiledRoof(b,yy+6.5,size+6,size+6,i===3 ? 0.6 : size*0.86,i===3 ? 0.6 : size*0.86,
+      i===3 ? 6.5 : 2.95,col(0x315654),col(0x1c3737),1.32);
+    yy += i===3 ? 13 : 9.45;
+    size *= 0.81;
   }
-  b.cone(size * 0.78, 7, 0, yy, 0, P.roofTeal, 4, Math.PI / 4);
-  b.cyl(0.3, 0.3, 5, 0, yy + 6, 0, P.gold, 6); b.ball(0.8, 0, yy + 11, 0, P.gold);
+  b.cyl(0.17,0.32,5.5,0,yy,0,P.gold,8);
+  for (let j = 0; j < 7; j++) b.cyl(1-j*0.1,1.1-j*0.1,0.23,0,yy+0.41+j*0.6,0,P.gold,12);
+  b.ball(0.43,0,yy+5.47,0,P.gold);
   // 山门
   b.at(s.x, y, s.z + 26, 0);
   b.cyl(0.6, 0.7, 9, -6, 0, 0, P.wallRed, 8); b.cyl(0.6, 0.7, 9, 6, 0, 0, P.wallRed, 8);
   b.box(17, 0.9, 1.2, 0, 8.2, 0, P.wallRed); b.box(14, 0.7, 1, 0, 6.6, 0, P.wallRed); b.box(18, 0.5, 1.6, 0, 9.1, 0, P.dark);
   // 石灯
+  tiledRoof(b,9.55,19,5.4,14,0.5,2.4,P.roofTeal,P.woodD,0.72);
   for (const sx of [-10, 10]) {
     b.box(1.2, 0.5, 1.2, sx, 0, -8, P.stoneD); b.box(0.6, 2.2, 0.6, sx, 0.5, -8, P.stoneD);
     b.box(1.4, 1.2, 1.4, sx, 2.7, -8, P.lamp); b.cone(1.2, 0.9, sx, 3.9, -8, P.stoneD, 4, Math.PI / 4);

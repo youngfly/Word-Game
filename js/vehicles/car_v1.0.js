@@ -1,61 +1,117 @@
 /* 云端漫游 v1.0 · 地面载具：汽车与摩托车（模型、碰撞网格、驾驶与夜间车灯） */
 'use strict';
 
-// ---------- 碰撞网格：把建筑群里高出地面的部分栅格化，载具开不进去 ----------
-const OB_CELL = 2, OB_HALF = 2600, OB_N = (OB_HALF * 2) / OB_CELL;
-
-function inTri2D(px, pz, ax, az, bx, bz, cx, cz) {
-  const d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
-  const d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
-  const d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
-  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+// 稀疏网格只负责查找附近图元。实际碰撞按圆到三角形投影的距离判断，
+// 不扩张整格，也不把车宽重复加到行人和窄道上。
+function touchesEdge(x,z,r2,ax,az,bx,bz) {
+  const dx=bx-ax, dz=bz-az;
+  const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1),0,1);
+  return (x-ax-dx*t)**2+(z-az-dz*t)**2<=r2;
+}
+function touchesTriangle(x,z,r,p,i) {
+  const ax=p[i], az=p[i+2], bx=p[i+3], bz=p[i+5], cx=p[i+6], cz=p[i+8];
+  if (x+r<Math.min(ax,bx,cx) || x-r>Math.max(ax,bx,cx) ||
+      z+r<Math.min(az,bz,cz) || z-r>Math.max(az,bz,cz)) return false;
+  const a=(bx-ax)*(z-az)-(bz-az)*(x-ax);
+  const b=(cx-bx)*(z-bz)-(cz-bz)*(x-bx);
+  const c=(ax-cx)*(z-cz)-(az-cz)*(x-cx);
+  if ((a>=0 && b>=0 && c>=0) || (a<=0 && b<=0 && c<=0)) return true;
+  return touchesEdge(x,z,r*r,ax,az,bx,bz) || touchesEdge(x,z,r*r,bx,bz,cx,cz) ||
+         touchesEdge(x,z,r*r,cx,cz,ax,az);
 }
 
-function buildObstacleGrid(places, trees, extras) {
-  const grid = new Uint8Array(OB_N * OB_N);
-  const mark = (x, z) => {
-    const ix = Math.floor((x + OB_HALF) / OB_CELL), iz = Math.floor((z + OB_HALF) / OB_CELL);
-    if (ix >= 0 && iz >= 0 && ix < OB_N && iz < OB_N) grid[iz * OB_N + ix] = 1;
-  };
-  const p = places.p;
-  let skipped = 0;
-  for (let i = 0; i < p.length; i += 9) {
-    const ax = p[i], ay = p[i + 1], az = p[i + 2], bx = p[i + 3], by = p[i + 4], bz = p[i + 5], cx = p[i + 6], cy = p[i + 7], cz = p[i + 8];
-    // 贴地的石板、路、台阶可以直接开上去；只把明显高出地面的部分算作障碍
-    if (Math.max(ay, by, cy) - getHeight((ax + bx + cx) / 3, (az + bz + cz) / 3) < 1.3) { skipped++; continue; }
-    const x0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) + OB_HALF) / OB_CELL)), x1 = Math.min(OB_N - 1, Math.floor((Math.max(ax, bx, cx) + OB_HALF) / OB_CELL));
-    const z0 = Math.max(0, Math.floor((Math.min(az, bz, cz) + OB_HALF) / OB_CELL)), z1 = Math.min(OB_N - 1, Math.floor((Math.max(az, bz, cz) + OB_HALF) / OB_CELL));
-    let hit = false;
-    for (let iz = z0; iz <= z1; iz++) {
-      for (let ix = x0; ix <= x1; ix++) {
-        if (inTri2D((ix + 0.5) * OB_CELL - OB_HALF, (iz + 0.5) * OB_CELL - OB_HALF, ax, az, bx, bz, cx, cz)) { grid[iz * OB_N + ix] = 1; hit = true; }
-      }
+function buildObstacleGrid(places, trees=[], extras=[]) {
+  const cells=new Map(), size=5, key=(ix,iz)=>ix+iz*8192;
+  const tile=v=>Math.floor(v/size);
+  const p=places.p, upper=places.roofPoints||[], discs=trees.concat(extras);
+  const bottom=places.bottom||[];
+  function insert(x0,z0,x1,z1,id) {
+    for(let j=tile(z0);j<=tile(z1);j++) for(let i=tile(x0);i<=tile(x1);i++) {
+      const k=key(i,j);
+      if(!cells.has(k)) cells.set(k,[]);
+      cells.get(k).push(id);
     }
-    if (!hit) mark((ax + bx + cx) / 3, (az + bz + cz) / 3);   // 太细的三角形至少占一格
   }
-  const disc = (x, z, r) => {
-    for (let dz = -r; dz <= r; dz += OB_CELL * 0.5) {
-      for (let dx = -r; dx <= r; dx += OB_CELL * 0.5) if (dx * dx + dz * dz <= r * r) mark(x + dx, z + dz);
+  for(const points of [p,upper]) {
+    for(let i=0;i<points.length;i+=9) {
+      const x=points[i],u=points[i+3],v=points[i+6];
+      const z=points[i+2],a=points[i+5],b=points[i+8];
+      insert(Math.min(x,u,v),Math.min(z,a,b),Math.max(x,u,v),Math.max(z,a,b),points===p?i:i+p.length);
     }
-  };
-  for (const t of trees) disc(t.x, t.z, t.r);
-  for (const e of extras || []) disc(e.x, e.z, e.r);
-  let cells = 0;
-  for (let i = 0; i < grid.length; i++) cells += grid[i];
-  return {
-    cells, triangles: p.length / 9, skipped,
-    // 查一个点周围 3×3 格，车身才不会贴进墙里
-    solid(x, z) {
-      const ix = Math.floor((x + OB_HALF) / OB_CELL), iz = Math.floor((z + OB_HALF) / OB_CELL);
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const jx = ix + dx, jz = iz + dz;
-          if (jx >= 0 && jz >= 0 && jx < OB_N && jz < OB_N && grid[jz * OB_N + jx]) return true;
+  }
+  discs.forEach(({x,z,r},i)=>insert(x-r,z-r,x+r,z+r,-1-i));
+  // 返回相交障碍物的最高世界坐标。地面检查只考虑角色高度带，飞行检查包含屋顶。
+  function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false) {
+    let highest=-Infinity;
+    for(let j=tile(z-r);j<=tile(z+r);j++) for(let k=tile(x-r);k<=tile(x+r);k++) {
+      const ids=cells.get(key(k,j));
+      if(!ids) continue;
+      for(const id of ids) {
+        if(id<0) {
+          if (ignoreTrees) continue;
+          const d=discs[-1-id];
+          if ((x-d.x)**2+(z-d.z)**2>(r+d.r)**2) continue;
+          const h=d.top??getHeight(d.x,d.z)+12;
+          if(h>=min) highest=Math.max(highest,h);
+        } else {
+          const overhead=id>=p.length;
+          if (overhead && max!==Infinity) continue;
+          const a=overhead?upper:p, i=overhead?id-p.length:id;
+          const high=Math.max(a[i+1],a[i+4],a[i+7]);
+          if(high<min || high<=highest) continue;
+          // 同一封闭图元的顶面与底面共享下限。高架横梁可从下面通过，实心墙内禁止落脚。
+          if(max!==Infinity && (bottom[i/9]??Math.min(a[i+1],a[i+4],a[i+7]))>max) continue;
+          if(touchesTriangle(x,z,r,a,i)) highest=high;
         }
+        if(max!==Infinity && highest>=min) return highest;
       }
-      return false;
-    },
-  };
+    }
+    return highest;
+  }
+
+  // 桥、廊道和栈桥以模型坐标登记。桥下仍是水面，船只单独检查。
+  const decks=places.decks||[], ponds=places.ponds||[];
+  function deckAt(x,z) {
+    let y=-Infinity;
+    for(const d of decks) {
+      const dx=x-d.x, dz=z-d.z;
+      if(Math.abs(dx)>d.range || Math.abs(dz)>d.range) continue;
+      const u=dx*d.c-dz*d.s, v=dx*d.s+dz*d.c;
+      if(Math.abs(u)<=d.hw && Math.abs(v)<=d.hl) y=Math.max(y,d.y+d.slope*u);
+    }
+    return y;
+  }
+  function ground(x,z) { return Math.max(getHeight(x,z),deckAt(x,z)); }
+  function solid(x,z,r=0.5,height=3.45) {
+    const y=ground(x,z);
+    return top(x,z,r,y+1.28,y+height)>-Infinity;
+  }
+  function dry(x,z) {
+    if(deckAt(x,z)>-Infinity) return true;
+    for(const d of ponds) if((x-d.x)**2+(z-d.z)**2<d.r*d.r) return false;
+    return getHeight(x,z)>waterLevelAt(x,z)+0.045;
+  }
+  function slope(x,z,span=0.65) {
+    // 只测脚下或轮距内的高差，远处的陡坡不应挡住平地。
+    if(deckAt(x,z)>-Infinity) return 0;
+    return Math.hypot(getHeight(x+span,z)-getHeight(x-span,z),
+      getHeight(x,z+span)-getHeight(x,z-span))/(2*span);
+  }
+  function clearPad(x,z,r,grade) {
+    if(Math.hypot(x,z)>LIMIT-60 || top(x,z,r,getHeight(x,z)+1.28)>-Infinity) return false;
+    const h=getHeight(x,z);
+    for(let i=-1;i<12;i++) {
+      const a=i*Math.PI/6, u=i<0?x:x+r*Math.sin(a), v=i<0?z:z+r*Math.cos(a);
+      if(!dry(u,v) || deckAt(u,v)>-Infinity || slope(u,v)>grade ||
+         Math.abs(getHeight(u,v)-h)>grade*r) return false;
+    }
+    return true;
+  }
+  function buildingAt(x,z) {
+    const y=ground(x,z);
+    return top(x,z,0.5,y+1.28,y+3.45,true)>-Infinity;
+  }
+  return {solid,buildingAt,top,ground,deckAt,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
 }
 
 // ---------- 车轮（轴沿 X，原点在轮心）：轮胎 + 胎侧 + 轮辋 + 五根辐条 + 轮毂盖 ----------
@@ -67,9 +123,14 @@ function wheelGeometry(r, w) {
   wb.add(new THREE.CylinderGeometry(r * 0.52, r * 0.52, w + 0.12, 14), col(0x8f939c), wb.xf(0, 0, 0, 0, 0, Math.PI / 2));   // 轮辋内圈
   for (let k = 0; k < 5; k++) {                                                                                          // 五根辐条
     const a = (k / 5) * Math.PI * 2;
-    wb.add(new THREE.BoxGeometry(w + 0.16, r * 0.5, r * 0.16), col(0xe8e2d4), wb.xf(0, Math.cos(a) * r * 0.32, Math.sin(a) * r * 0.32, a, 0, 0));
+    wb.add(new THREE.BoxGeometry(w + 0.16, r * 0.5, r * 0.16), col(0xe8e2d4), wb.xf(0, Math.cos(a) * r * 0.32, Math.sin(a) * r * 0.32, 0, a, 0));
   }
   wb.add(new THREE.CylinderGeometry(r * 0.18, r * 0.18, w + 0.22, 10), col(0x6f737c), wb.xf(0, 0, 0, 0, 0, Math.PI / 2));   // 轮毂盖
+  for (let i = 0; i < 24; i++) {
+    const a = i*Math.PI/12;
+    wb.add(new THREE.BoxGeometry(w*0.88, r*0.055, r*0.15), col(0x383944),
+      wb.xf(0, Math.cos(a)*r*0.98, Math.sin(a)*r*0.98, 0, a));
+  }
   return wb.geometry();
 }
 
@@ -116,18 +177,18 @@ function buildCarModel(scene) {
   const BODY = col(0xf26a4b), BODY_D = col(0xd9502f), BODY_L = col(0xf98a6b), ROOF = col(0xfff3d6), GLASS = col(0x8fd6f2), GLASS_D = col(0x5fb4d8);
   const BUMPER = col(0x4a4d57), TAIL = col(0xd9482b), GRILLE = col(0x2a2c32), CHROME = col(0xd9d4c8), DARK = col(0x3a3a40);
   const b = new GeoBuilder().at(0, 0, 0, 0);
-  b.box(4.2, 1.5, 8.2, 0, 1.0, 0, BODY);                              // 车身
-  b.box(4.4, 0.5, 8.4, 0, 0.8, 0, BODY_D);                            // 裙边
+  b.bevel(4.2, 1.5, 8.2, 0, 1.0, 0, BODY);                              // 车身
+  b.bevel(4.4, 0.5, 8.4, 0, 0.8, 0, BODY_D);                            // 裙边
   b.box(4.26, 0.25, 8.3, 0, 1.9, 0, BODY_L);                          // 腰线
   b.box(3.8, 0.15, 2.4, 0, 2.5, 2.85, BODY_L);                        // 引擎盖
   b.box(1.7, 0.22, 1.7, 0, 2.62, 2.85, BODY);                         // 引擎盖隆起
   b.box(3.8, 0.15, 1.5, 0, 2.5, -3.4, BODY_L);                        // 后备箱盖
-  b.box(3.7, 1.5, 4.2, 0, 2.5, -0.5, ROOF);                           // 座舱
+  b.bevel(3.7, 1.5, 4.2, 0, 2.5, -0.5, ROOF);                           // 座舱
   b.box(3.76, 1.05, 0.2, 0, 2.6, 1.65, GLASS);                        // 前挡风
   b.box(3.76, 1.05, 0.2, 0, 2.6, -2.65, GLASS);                       // 后窗
   b.box(3.4, 0.1, 0.3, 0, 2.55, 1.85, DARK);                          // 雨刮器
-  b.box(4.6, 0.5, 0.6, 0, 0.9, 4.2, BUMPER);                          // 前保险杠
-  b.box(4.6, 0.5, 0.6, 0, 0.9, -4.2, BUMPER);                         // 后保险杠
+  b.bevel(4.6, 0.5, 0.6, 0, 0.9, 4.2, BUMPER);                          // 前保险杠
+  b.bevel(4.6, 0.5, 0.6, 0, 0.9, -4.2, BUMPER);                         // 后保险杠
   b.box(4.2, 0.18, 0.3, 0, 0.95, 4.38, CHROME);                       // 保险杠饰条
   b.box(2.4, 0.55, 0.16, 0, 1.25, 4.12, GRILLE);                      // 中网
   for (let i = -2; i <= 2; i++) b.box(0.08, 0.5, 0.2, i * 0.45, 1.25, 4.13, CHROME);   // 中网饰条
@@ -155,6 +216,11 @@ function buildCarModel(scene) {
     b.add(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 8), CHROME, b.xf(sx * 1.2, 0.6, -4.3, Math.PI / 2, 0, 0));   // 排气管
     b.box(0.1, 0.12, 3.3, sx * 1.5, 4.0, -0.5, DARK);                 // 行李架
   }
+  // 旅行车顶箱和捆带
+  for (const z of [-1.55, 0.55]) b.box(3.24, 0.11, 0.16, 0, 4.1, z, DARK);
+  b.bevel(2.35, 0.52, 2.75, 0, 4.2, -0.5, P.roofTeal);
+  b.bevel(2.39, 0.1, 2.79, 0, 4.49, -0.5, CHROME);
+  for (const x of [-0.74, 0.74]) b.box(0.13, 0.56, 2.82, x, 4.18, -0.5, P.woodD);
   b.cyl(0.03, 0.03, 0.9, 0, 4.0, -2.2, DARK, 5);                      // 天线
   b.ball(0.08, 0, 4.95, -2.2, DARK, 1, 1, 1, 0);
   group.add(b.mesh(MAT));
@@ -180,7 +246,6 @@ function buildMotoModel(scene) {
   group.rotation.order = 'YXZ';
   const BODY = col(0x3fa7d6), BODY_D = col(0x2a7fb0), SEAT = col(0x4a3b32), METAL = col(0xd9d4c8), METAL_D = col(0x9c968a);
   const DARK = col(0x3a3a40), TAIL = col(0xd9482b), CHROME = col(0xe8e2d4);
-  const JACKET = col(0xf2c94c), JACKET_D = col(0xd9a82a), PANTS = col(0x5b6b8a), HELMET = col(0xfff3d6), VISOR = col(0x8fd6f2);
   const b = new GeoBuilder().at(0, 0, 0, 0);
   b.box(0.45, 0.75, 1.7, 0, 0.5, 0, DARK);                            // 发动机
   for (let i = 0; i < 4; i++) b.box(0.56, 0.07, 1.5, 0, 0.62 + i * 0.16, 0, METAL_D);   // 散热片
@@ -189,13 +254,18 @@ function buildMotoModel(scene) {
   b.ball(0.5, 0, 1.45, 0.35, BODY, 0.9, 0.75, 1.4, 1);                // 油箱
   b.ball(0.32, 0, 1.62, 0.35, BODY_D, 0.8, 0.6, 1.2, 1);              // 油箱顶部
   b.cyl(0.12, 0.12, 0.1, 0, 1.78, 0.35, CHROME, 8);                   // 油箱盖
-  b.box(0.6, 0.3, 1.1, 0, 1.2, -0.75, SEAT);                          // 座椅
+  b.bevel(0.6, 0.3, 1.1, 0, 1.2, -0.75, SEAT);                          // 座椅
   b.box(0.5, 0.2, 0.5, 0, 1.38, -1.2, SEAT);                          // 座椅后部隆起
-  b.box(0.55, 0.25, 0.9, 0, 1.05, -1.5, BODY);                        // 后挡泥板
+  b.bevel(0.55, 0.25, 0.9, 0, 1.05, -1.5, BODY);                        // 后挡泥板
   b.box(0.45, 0.2, 0.5, 0, 1.3, -1.75, BODY_D);                       // 尾翼
+  for (const s of [-1, 1]) {
+    b.bevel(0.38, 0.58, 0.88, s*0.54, 0.78, -1.48, BODY_D);
+    b.bevel(0.42, 0.16, 0.92, s*0.54, 1.26, -1.48, DARK);
+    b.box(0.28, 0.1, 0.04, s*0.54, 1.09, -1.93, P.gold);
+  }
   b.box(0.4, 0.2, 0.1, 0, 1.2, -1.98, TAIL);                          // 尾灯
   b.box(0.3, 0.1, 0.12, 0, 1.25, -2.0, col(0xff8a6b));                // 尾灯亮条
-  b.box(0.5, 0.2, 0.8, 0, 1.3, 1.5, BODY);                            // 前挡泥板
+  b.bevel(0.5, 0.2, 0.8, 0, 1.3, 1.5, BODY);                            // 前挡泥板
   for (const sx of [-1, 1]) b.add(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 6), METAL, b.xf(sx * 0.22, 1.3, 1.25, 0, -0.3, 0));   // 前叉
   b.add(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 6), CHROME, b.xf(0, 1.25, 1.28, 0, -0.3, 0));   // 前叉中轴
   b.box(1.5, 0.12, 0.12, 0, 1.98, 0.95, DARK);                        // 车把
@@ -212,20 +282,7 @@ function buildMotoModel(scene) {
   b.add(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), METAL, b.xf(0.3, 1.0, -1.35, 0.25, 0, 0));           // 后避震
   b.box(0.5, 0.15, 0.9, 0, 0.75, -0.3, METAL_D);                      // 链罩
   group.add(b.mesh(MAT));
-  // 骑手单独成一个网格：只有玩家在骑车时才显示
-  const rb = new GeoBuilder().at(0, 0, 0, 0);
-  rb.box(0.5, 0.6, 0.5, 0, 1.3, -0.3, PANTS);                          // 骑手：腿
-  for (const sx of [-1, 1]) rb.box(0.24, 0.3, 0.9, sx * 0.3, 1.25, 0.05, PANTS);   // 骑手：大腿
-  rb.box(0.75, 0.95, 0.5, 0, 1.75, -0.45, JACKET);                     // 骑手：上身
-  rb.box(0.78, 0.15, 0.52, 0, 2.55, -0.45, JACKET_D);                  // 骑手：衣领
-  for (const sx of [-1, 1]) rb.box(0.18, 0.18, 1.4, sx * 0.42, 2.3, 0.25, JACKET);   // 骑手：手臂
-  for (const sx of [-1, 1]) rb.ball(0.12, sx * 0.42, 2.36, 0.9, col(0x3a3a40), 1, 1, 1, 0);   // 手套
-  rb.ball(0.42, 0, 3.05, -0.45, HELMET, 1, 1, 1, 1);                   // 头盔
-  rb.ball(0.43, 0, 3.12, -0.5, col(0xe8dcc0), 1, 0.8, 1, 1);           // 头盔顶部
-  rb.box(0.5, 0.2, 0.1, 0, 3.05, -0.06, VISOR);                        // 面罩
-  rb.box(0.12, 0.1, 0.4, 0, 3.0, -0.2, col(0xf25f4c));                 // 头盔条纹
-  const rider = rb.mesh(MAT);
-  group.add(rider);
+  const rider = buildRider(group, 'moto');
   const lights = addHeadlights(group, [[0, 1.6, 1.6, 0.42, 0.42]], 16, 28, 15);
   const wheelGeo = wheelGeometry(0.62, 0.34);
   const wheels = [];
@@ -242,8 +299,24 @@ function buildMotoModel(scene) {
 }
 
 // ---------- 载具：状态、驾驶与碰撞（汽车与摩托共用，尺寸与手感由 dims 决定） ----------
-const CAR_DIMS = { HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 46, maxR: 14, maxBoost: 66, acc: 24, brake: 46, reverse: 14, drag: 7, turn: 1.5, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 };
-const MOTO_DIMS = { HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 58, maxR: 10, maxBoost: 82, acc: 30, brake: 52, reverse: 8, drag: 6, turn: 2.1, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 };
+// 停放的汽车、摩托、马和船按实际朝向占地，避免用车长充当车宽。
+function parkedOverlap(blockers,x,z,r) {
+  for(const b of blockers) {
+    const dx=x-b.x, dz=z-b.z;
+    if(!b.dims) {
+      if(dx*dx+dz*dz<(b.r+r)**2) return true;
+      continue;
+    }
+    const s=Math.sin(b.body.yaw), c=Math.cos(b.body.yaw);
+    const u=Math.max(0,Math.abs(dx*c-dz*s)-b.dims.HW);
+    const v=Math.max(0,Math.abs(dx*s+dz*c)-b.dims.HL);
+    if(u*u+v*v<r*r) return true;
+  }
+  return false;
+}
+
+const CAR_DIMS = { height:4.1, HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 46, maxR: 14, maxBoost: 66, acc: 24, brake: 46, reverse: 14, drag: 7, turn: 1.5, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 };
+const MOTO_DIMS = { height:3.9, HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 58, maxR: 10, maxBoost: 82, acc: 30, brake: 52, reverse: 8, drag: 6, turn: 2.1, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 };
 
 function createVehicle(scene, grid, start, model, dims, blockers) {
   const { group, wheels, lensMat, beamMat, poolMat, cones, pool } = model;
@@ -253,18 +326,23 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
   const lensDay = col(0xcfc7a8), lensNight = col(0xfffbe6);
   const { HW, HL } = dims;                                            // 车身半宽 / 半长（碰撞体积）
   const v = { group, wheels, rider: model.rider || null, camDist: dims.camDist, camH: dims.camH, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, steer: 0, pitch: 0, roll: 0, lean: 0, blocked: false };
-  v.pos.y = getHeight(v.pos.x, v.pos.z);
+  v.pos.y = grid.ground(v.pos.x, v.pos.z);
 
-  // 这个位置能不能站住：不能进水、不能太陡、不能压到建筑或树
-  function canStand(x, z, yaw) {
-    if (Math.hypot(x, z) > LIMIT - 60) return false;                   // 世界边缘
-    if (getHeight(x, z) < waterLevelAt(x, z) + 0.9) return false;        // 海、湖、河
-    if (riverDist(x, z) < RIVER_HW + 2) return false;                  // 河
-    if (getSlope(x, z) > 0.85) return false;                           // 太陡的山坡
-    for (const b of blockers) if (Math.hypot(x - b.x, z - b.z) < b.r + Math.max(HW, HL) * 0.8) return false;   // 停着的其他载具
-    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;   // 前方与右方
-    return !grid.solid(x, z) && !grid.solid(x + fx * HL, z + fz * HL) && !grid.solid(x - fx * HL, z - fz * HL)
-      && !grid.solid(x + rx * HW, z + rz * HW) && !grid.solid(x - rx * HW, z - rz * HW);
+  // 沿纵轴用相交的圆覆盖车身。车轮或马蹄分别验证地表支撑，桥下的水不影响桥面。
+  const clearance = dims.height;
+  const count = Math.ceil(2*(HL-HW)/HW);
+  function canStand(x,z,yaw=v.yaw) {
+    if(Math.hypot(x,z)>LIMIT-60 || !grid.dry(x,z) || grid.slope(x,z,HW)>0.85) return false;
+    const fx=Math.sin(yaw), fz=Math.cos(yaw), h=grid.ground(x,z);
+    for(let i=0;i<=count;i++) {
+      const d=(2*i/count-1)*(HL-HW), u=x+fx*d, w=z+fz*d;
+      if(grid.solid(u,w,HW,clearance) || parkedOverlap(blockers,u,w,HW)) return false;
+    }
+    for(const f of [-HL,0,HL]) for(const side of [-HW,HW]) {
+      const u=x+fx*f+fz*side, w=z+fz*f-fx*side;
+      if (!grid.dry(u,w) || Math.abs(grid.ground(u,w)-h)>Math.max(1.3,0.85*Math.hypot(f,side))) return false;
+    }
+    return true;
   }
 
   v.canStand = canStand;
@@ -281,18 +359,19 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
     // 转向：速度越快转得越慢，倒车时方向相反
     const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
     v.steer = lerp(v.steer, steerIn, 1 - Math.exp(-dt * 7));
-    v.yaw += v.steer * dims.turn * clamp(Math.abs(v.speed) / 12, 0, 1) * (v.speed < 0 ? -1 : 1) * dt;
+    const nextYaw = v.yaw + v.steer * dims.turn * clamp(Math.abs(v.speed) / 12, 0, 1) * (v.speed < 0 ? -1 : 1) * dt;
+    if(nextYaw!==v.yaw && canStand(v.pos.x,v.pos.z,nextYaw)) v.yaw=nextYaw;
 
     // 前进：拆成小步走，高速时也不会穿过薄的墙；撞上后沿着墙滑，撞死则弹回一点
-    const dist = v.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 1.2));
+    const dist = v.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.65));
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     let hit = false, stuck = true;
     for (let i = 0; i < steps; i++) {
       const sx = (fx * dist) / steps, sz = (fz * dist) / steps;
       if (canStand(v.pos.x + sx, v.pos.z + sz, v.yaw)) { v.pos.x += sx; v.pos.z += sz; stuck = false; }
-      else if (canStand(v.pos.x + sx, v.pos.z, v.yaw)) { v.pos.x += sx; hit = true; stuck = false; }
-      else if (canStand(v.pos.x, v.pos.z + sz, v.yaw)) { v.pos.z += sz; hit = true; stuck = false; }
-      else break;
+      else if (Math.abs(sx)>1e-7 && canStand(v.pos.x + sx, v.pos.z, v.yaw)) { v.pos.x += sx; hit = true; stuck = false; }
+      else if (Math.abs(sz)>1e-7 && canStand(v.pos.x, v.pos.z + sz, v.yaw)) { v.pos.z += sz; hit = true; stuck = false; }
+      else { hit=true; break; }
     }
     if (stuck && Math.abs(v.speed) > 0.5) { v.speed *= -0.25; hit = true; }
     else if (hit) v.speed *= Math.exp(-dt * 6);
@@ -300,9 +379,9 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
 
     // 贴着地形走，车身随坡度俯仰和侧倾
     const rx = fz, rz = -fx;
-    const hF = getHeight(v.pos.x + fx * HL, v.pos.z + fz * HL), hB = getHeight(v.pos.x - fx * HL, v.pos.z - fz * HL);
-    const hR = getHeight(v.pos.x + rx * HW, v.pos.z + rz * HW), hL = getHeight(v.pos.x - rx * HW, v.pos.z - rz * HW);
-    v.pos.y = getHeight(v.pos.x, v.pos.z);
+    const hF = grid.ground(v.pos.x + fx * HL, v.pos.z + fz * HL), hB = grid.ground(v.pos.x - fx * HL, v.pos.z - fz * HL);
+    const hR = grid.ground(v.pos.x + rx * HW, v.pos.z + rz * HW), hL = grid.ground(v.pos.x - rx * HW, v.pos.z - rz * HW);
+    v.pos.y = grid.ground(v.pos.x, v.pos.z);
     const k = 1 - Math.exp(-dt * 10);
     v.pitch = lerp(v.pitch, Math.atan2(hF - hB, HL * 2), k);
     v.roll = lerp(v.roll, Math.atan2(hR - hL, HW * 2), k);
