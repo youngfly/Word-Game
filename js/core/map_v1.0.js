@@ -118,7 +118,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
       ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[57,23],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24],
+      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
       lakeVillage:[26,27], garden:[12,-23], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],
       farm:[-24,25], runway:[54,-3], harbor:[0,29], mesa:[-39,-25],

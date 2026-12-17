@@ -301,9 +301,10 @@ function inariGates(scene,b) {
   for(let i=0;i<1380;i++) {
     const x=INARI.x-207+rng()*269,z=INARI.z-9-rng()*272,d=inariDistance(x,z);
     if(d<14 || d>48 || Math.hypot(x-end.x,z-end.z)<20) continue;
-    const type=rng();
+    const type=rng(),scale=1.04+rng()*1.46,yaw=rng()*6.28,h=getHeight(x,z);
+    if(snowCover(x,z,h)>0) continue;
     b.plant(type<0.23?'bamboo':type<0.56?'round':type<0.76?'cypress':'pine',
-      x,getHeight(x,z)-0.43,z,1.04+rng()*1.46,rng()*6.28);
+      x,h-0.43,z,scale,yaw);
   }
 }
 

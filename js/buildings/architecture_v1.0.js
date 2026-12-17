@@ -309,6 +309,7 @@ function buildLandmarks(scene) {
   buildTown(places, SITE.town);
   buildVillage(places, SITE.village);
   buildLakeVillage(places, SITE.lakeVillage);
+  places.launch=buildLaunchPad(places,SITE.launch,scene);
   buildPagoda(places, SITE.pagoda);
   buildFarm(places,SITE.farm,scene);
   buildHarbor(places, SITE.harbor);
@@ -342,5 +343,5 @@ function buildLandmarks(scene) {
   for(const n of places.collision.p) places.p.push(n);
   places.collision=null;
   const buildingDetails = places.addDetails(scene);
-  return { places, volcano, mills, buildingDetails, waterClock, waterworks };
+  return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks };
 }

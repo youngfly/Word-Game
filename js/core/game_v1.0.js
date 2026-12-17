@@ -95,7 +95,7 @@ function boot() {
   const sandstorm = buildSandstorm(scene);
   const trees = buildTrees(scene);
   const clouds = buildClouds(scene);
-  const { places, volcano, mills, buildingDetails, waterClock, waterworks } = buildLandmarks(scene);
+  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks } = buildLandmarks(scene);
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
   const glow = GLOW.mesh(glowMat, false);
@@ -139,7 +139,8 @@ function boot() {
   const focusPos = () => (vehicle === 'plane' ? plane.pos : vehicle === 'heli' ? heli.pos : vehicle ? gv().pos : walker.pos);
   const focusYaw = () => (vehicle === 'plane' ? plane.yaw : vehicle === 'heli' ? heli.yaw : vehicle ? gv().yaw : walker.yaw);
   let state = 'ready';   // ready 等待开始 → walk 步行 → takeoff 自动起飞 → fly 飞行 / drive 驾驶 / landing 降落 / chute 跳伞
-  const view = createFreeLook(renderer.domElement,camera,()=>state!=='ready' && !worldMap.visible && !bag.visible);
+  let watching=false;
+  const view = createFreeLook(renderer.domElement,camera,()=>!watching && state!=='ready' && !worldMap.visible && !bag.visible);
   const follow = view.base;
   let nearVeh = null;
   let time = 0, orbit = 0.6, region = '';
@@ -150,7 +151,7 @@ function boot() {
   const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'brake' };
   const HINT = {
     board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
-    walk: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 跑步　F 上载具　B 物品　M 地图　E 火山喷发',
+    walk: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 跑步　F 上载具　B 物品　M 地图　E 火山喷发　H 火箭发射',
     plane: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　P 跳伞　F 降落下机　B 物品　M 地图　E 火山喷发',
     ground: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下车　B 物品　M 地图　E 火山喷发',
     ship: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下船　B 物品　M 地图　E 火山喷发',
@@ -268,6 +269,7 @@ function boot() {
   function travel(site) {
     if (bag.visible) return;
     if (!site) { worldMap.toggle(); return; }
+    leaveLaunchView();
     const runway=site.id==='runway';
     const spot=drySpot(walker,site.x,site.z,runway?20:site.arrivalRadius??site.r1*0.76,
       runway?Math.PI/2:site.id==='harbor'?Math.PI:site.ang||0);
@@ -392,9 +394,29 @@ function boot() {
     toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
+  function leaveLaunchView() {
+    if(!watching) return;
+    watching=false;
+    $('hud').classList.remove('launch-view');
+    $('launchStatus').classList.add('hidden');
+    view.update(0,focusPos(),0);
+  }
+  renderer.domElement.addEventListener('click',leaveLaunchView);
   window.addEventListener('keydown', (e) => {
     // 用 e.code 判断按键位置：Shift 的 e.key 是 "Shift"、空格的 e.key 是 " "，不能直接当键名用
     const k = KEYMAP[e.code] || KEYMAP[e.key];
+    if(e.code==='KeyH' || e.key?.toLowerCase()==='h') {
+      if(e.repeat || e.ctrlKey || e.altKey || e.metaKey || worldMap.visible || bag.visible) return;
+      if(state==='ready') start();
+      if(!launch.active) launch.trigger();
+      view.reset();
+      watching=true;
+      $('hud').classList.add('launch-view');
+      $('launchStatus').classList.remove('hidden');
+      $('toast').classList.remove('show');
+      return;
+    }
+    if(watching && (e.code==='Escape' || k || e.code==='KeyF' || e.code==='KeyP')) leaveLaunchView();
     if (k) { keys[k] = true; e.preventDefault(); }
     if (e.code === 'KeyE' || e.key === 'e' || e.key === 'E') toast(volcano.trigger());
     if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') {   // M：全岛地图（不触发开始）
@@ -686,6 +708,8 @@ function boot() {
 
   function update(dt) {
     time += dt;
+    launch.update(dt,sky.night);
+    if(watching && !launch.active) leaveLaunchView();
     clockH = (clockH + dt * 24 / DAY_SECONDS) % 24;
     const focus = focusPos();
     // 载具的当前位置同步给碰撞圆盘，行人和载具互相都撞不进去
@@ -695,7 +719,10 @@ function boot() {
     blockers.ship.x = ship.pos.x; blockers.ship.z = ship.pos.z;
     blockers.heli.x = heli.pos.x; blockers.heli.z = heli.pos.z;
     blockers.horse.x = horse.pos.x; blockers.horse.z = horse.pos.z;
-    if (state === 'ready') {   // 等待开始：镜头绕着人物缓缓转
+    if(watching) {
+      // 观测期间保留玩家和载具的位置，避免镜头移开时载具继续前行。
+      $('launchStatus').textContent='镜湖发射场　'+launch.phase+'　·　Esc 返回';
+    } else if (state === 'ready') {   // 等待开始：镜头绕着人物缓缓转
       orbit += dt * 0.22;
       want.set(focus.x + Math.sin(orbit) * 30, focus.y + 9, focus.z + Math.cos(orbit) * 30);
       follow.position.lerp(want, 1 - Math.exp(-dt * 3));
@@ -734,14 +761,15 @@ function boot() {
     lakes.update(time);
     river.update(time);
     clouds.update(dt, time, sky.night);
-    view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
+    if(watching) launch.watch(camera);
+    else view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     weather.update(dt,time,camera);
     sandstorm.update(dt,time,camera);
     storm.update(dt, time, camera, sky.night);
     snow.update(dt, time, sky.night);
     board.sync(dt,time);
     avalanche.update(dt,focus);
-    sky.update(camera, focus, clockH, dt, time);
+    sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     const beam = smoothstep(0.12, 0.45, sky.night);   // 驾驶中的地面载具在夜里自动开灯
     car.setBeam(vehicle === 'car' ? beam : 0);
     moto.setBeam(vehicle === 'moto' ? beam : 0);
@@ -768,7 +796,7 @@ function boot() {
     else if (worldMap.visible) worldMap.update(focusPos(), focusYaw(), time);
     else if (bag.visible) { /* 物品栏打开：暂停 */ }
     else update(dt);
-    if (worldMap.visible || bag.visible) view.update(dt,focusPos(),0);
+    if (!watching && (worldMap.visible || bag.visible)) view.update(dt,focusPos(),0);
     for (const mesh of buildingDetails) {
       const bounds = mesh.geometry.boundingSphere;
       mesh.visible = camera.position.distanceTo(bounds.center) < bounds.radius + 650;

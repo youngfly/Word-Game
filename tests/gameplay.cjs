@@ -208,7 +208,7 @@ function verify() {
     assert.ok(v.pos.z>stop+4 && !v.blocked,'窄路倒退');
     v.pos.copy(old); v.yaw=oldYaw; v.speed=0;
   }
-  console.log('五条栈桥、19 条道路、停放车辆、前进和倒退通过');
+  console.log('五条栈桥、'+ROADS.length+' 条道路、停放车辆、前进和倒退通过');
   const town=SITE.town;
   assert.ok(heliSpotOk(town.x,town.z-30) && planeSpotOk(town.x,town.z-30),'镇内开阔地可降落');
   assert.ok(!heliSpotOk(town.x,town.z) && !planeSpotOk(town.x,town.z),'楼顶不可降落');
@@ -373,5 +373,48 @@ function verify() {
   travel(SITE.dashuifa);safe();
   assert.ok(!board.group.visible);
   console.log('三座雪山的单板穿脱、滑行、转弯、制动、离雪收板和雪崩通过');
+  // 从异地发射。退出观测不打断飞行，按住 H 不重复创建火箭。
+  const original=walker.pos.clone(),pad=SITE.launch,base=launch.vehicle.position.clone();
+  key('KeyM');key('KeyH');assert.ok(!launch.active);key('KeyM');
+  events.keydown({code:'KeyH',repeat:true});assert.ok(!launch.active);
+  key('KeyH');step(36);
+  assert.ok(watching && launch.active && launch.jib.rotation.y>0);
+  assert.ok(launch.arms[8].mesh.rotation.y>launch.arms[0].mesh.rotation.y);
+  assert.ok(walker.pos.equals(original) && camera.position.distanceTo(original)>200);
+  const mark=launch.elapsed;
+  key('KeyH');assert.equal(launch.elapsed,mark);
+  key('Escape');step();recentred();
+  assert.ok(!watching && launch.active);
+  key('KeyH');step(61);
+  const fx=launch.exhaust;
+  assert.ok(launch.arms.every(a=>a.mesh.rotation.y>1.56));
+  assert.ok(fx.jets[0].visible && !fx.jets[4].visible);
+  step(37);
+  assert.ok(launch.vehicle.position.equals(base) && fx.jets.every(j=>j.visible));
+  assert.ok(fx.fog.geometry.instanceCount>50 && fx.fog.visible);
+  assert.ok(fx.fog.geometry.attributes.centerSize.array.every(Number.isFinite));
+  step(31);
+  assert.ok(launch.clamps.every(c=>Math.abs(c.mesh.rotation.z)>1.3));
+  assert.ok(launch.vehicle.position.y>base.y);
+  const early=launch.vehicle.position.y;
+  step(20);
+  assert.ok(launch.vehicle.position.y-early>early-base.y);
+  step(170);
+  assert.ok(launch.vehicle.position.y>base.y+135 && launch.vehicle.rotation.z<0);
+  assert.ok(grid.top(base.x,base.z,.5)<pad.h+10,'离塔后仍有悬空障碍');
+  step(249);
+  assert.ok(!launch.vehicle.visible && fx.glow.visible && launch.active);
+  const projected=fx.glow.position.clone();
+  camera.updateMatrixWorld();
+  projected.project(camera);
+  assert.ok(Math.abs(projected.x)<.05 && Math.abs(projected.y)<.05 && projected.z<1);
+  step(105);
+  assert.ok(!launch.active && !watching && !fx.fog.visible && !fx.glow.visible);
+  assert.ok(walker.pos.equals(original));
+  recentred();
+  key('KeyH');step();
+  assert.ok(launch.vehicle.visible && launch.vehicle.position.equals(base));
+  key('Escape');launch.reset();
+  console.log('镜湖发射、机械臂避让、分批点火、离台、尾迹、远空光点与重复发射通过');
   console.log('天气、风场、火口、河面下降和流向检查通过',trees.species);
 }

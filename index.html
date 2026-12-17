@@ -55,6 +55,7 @@
     .pick button:hover { filter: brightness(1.04); }
 
     #hud { position: fixed; inset: 0; pointer-events: none; }
+    #hud.launch-view > :not(#launchStatus) { display: none; }
     #map {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 16px 18px 12px;
       border-radius: 26px; text-align: center; pointer-events: auto;
@@ -142,6 +143,8 @@
         <li><kbd>M</kbd><span>地图传送</span></li>
         <li><kbd>P</kbd><span>空中跳伞</span></li>
         <li><kbd>E</kbd><span>让火山喷发</span></li>
+        <li><kbd>H</kbd><span>发射镜湖火箭</span></li>
+        <li><kbd>Esc</kbd><span>退出发射观测</span></li>
       </ul>
       <button id="startBtn">开始游戏</button>
       <p class="tip">按住鼠标左键拖动环视，松开回正 · 飞机在跑道上，其他载具在跑道东侧，轮船在港口码头</p>
@@ -174,6 +177,7 @@
     </div>
     <div id="region">机场</div>
     <div id="toast"></div>
+    <div id="launchStatus" class="hint hidden"></div>
     <div id="edge">已到世界边缘，正在自动返航</div>
     <div class="hint" id="hint">↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　E 火山喷发　M 地图</div>
   </div>
@@ -193,6 +197,8 @@
   <script src="js/buildings/architecture_v1.0.js"></script>
   <script src="js/buildings/haiyan_v1.0.js"></script>
   <script src="js/buildings/dashuifa_v1.0.js"></script>
+  <script src="js/buildings/launch_v1.0.js"></script>
+  <script src="js/buildings/launchFlight_v1.0.js"></script>
   <script src="js/buildings/egypt_v1.0.js"></script>
   <script src="js/buildings/simbel_v1.0.js"></script>
   <script src="js/buildings/buildings_a_v1.0.js"></script>

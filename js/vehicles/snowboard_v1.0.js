@@ -9,6 +9,17 @@ const SKI_STARTS=SNOW_PEAKS.map((m,i)=>{
     r1:0,arrivalRadius:0};
 });
 
+// 同时检查岩块占地覆盖的地形网格，避免雪线下的岩块侧边伸入雪面。
+function touchesSnow(x,z,extent) {
+  if(snowCover(x,z)>0) return true;
+  const x0=Math.floor((x-extent)/CELL),x1=Math.ceil((x+extent)/CELL);
+  const z0=Math.floor((z-extent)/CELL),z1=Math.ceil((z+extent)/CELL);
+  for(let i=x0;i<=x1;i++) for(let j=z0;j<=z1;j++) {
+    if(snowCover(i*CELL,j*CELL)>0) return true;
+  }
+  return false;
+}
+
 // 迎风陡壁的片岩与顶面积雪，不占用三条主滑线。
 function buildAlpineRocks(b,scene) {
   const rng=mulberry32(1925);
@@ -21,10 +32,13 @@ function buildAlpineRocks(b,scene) {
       if(SKI_STARTS.some(p=>distSeg(x,z,p.x,p.z,p.x+460*Math.sin(p.yaw),p.z+460*Math.cos(p.yaw))<36)) continue;
       const radius=1.7+rng()*5.66,h=radius*(.65+rng()*.83);
       const color=col(0x5a5858).multiplyScalar(.7+.6*rng());
+      // 先取完这组岩块的尺寸，让另外两座山的随机布局保持不变。
+      const heights=[rng(),rng(),rng()];
+      if(peak===FUJI && touchesSnow(x,z,1.6*radius)) continue;
       rocks.at(x,y,z,a);
       ice.at(x,y,z,a);
       for(let j=-1;j<=1;j++) {
-        const dx=j*radius*.72,dy=h*(.57+.43*rng());
+        const dx=j*radius*.72,dy=h*(.57+.43*heights[j+1]);
         rocks.ball(1,dx,-.46*h,0,color,radius*.77,dy+h*.46,radius*.86,0);
         if(snowCover(x,z,y,slope)>.39)
           ice.ball(1,dx,dy*.81,0,col(0xe0ebf3),radius*.5,dy*.22,radius*.53,0);

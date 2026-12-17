@@ -43,6 +43,10 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   // 返回相交障碍物的最高世界坐标。地面检查只考虑角色高度带，飞行检查包含屋顶。
   function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false) {
     let highest=-Infinity;
+    if(max===Infinity && places.launch) {
+      const h=places.launch.top(x,z,r);
+      if(h>=min) highest=h;
+    }
     for(let j=tile(z-r);j<=tile(z+r);j++) for(let k=tile(x-r);k<=tile(x+r);k++) {
       const ids=cells.get(key(k,j));
       if(!ids) continue;

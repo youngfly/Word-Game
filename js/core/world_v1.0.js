@@ -72,17 +72,26 @@ const MOUNTAINS = [
 
 // 高度、背风积雪与岩壁倾角共同决定雪线，着色和滑雪判定共享。
 const SNOW_PEAKS=MOUNTAINS.filter(m=>m.name);
+function snowLine(m,x,z) {
+  const base=m===FUJI?220+43*summitGully(x,z):m.line;
+  const line=base+18*((z-m.z)/m.rz)+33*(vnoise(x*.017,z*.017)-.5);
+  if(m!==FUJI) return line;
+  // 参道尽头的林间台地留在雪线下，避免沟槽里的积雪延伸到神社。
+  const end=INARI_PATH[INARI_PATH.length-1];
+  return Math.max(line,end.h+27-65*smoothstep(35,95,Math.hypot(x-end.x,z-end.z)));
+}
 function snowCover(x,z,h=getHeight(x,z),slope) {
   if(z>-870 || h<142) return 0;
-  slope??=getSlope(x,z);
   let depth=0;
   for(const m of SNOW_PEAKS) {
     const u=(x-m.x)/m.rx,v=(z-m.z)/m.rz,r=Math.hypot(u,v);
     if(r>1.04) continue;
-    const line=(m===FUJI?220+43*summitGully(x,z):m.line)+18*v+33*(vnoise(x*.017,z*.017)-.5);
+    const line=snowLine(m,x,z);
+    // 白笠山的岩雪过渡只在雪线下方，陡坡和火口内壁也连续覆雪。
+    if(m===FUJI) return smoothstep(line-21,line,h);
     depth=Math.max(depth,smoothstep(line-21,line+16,h)*(1-smoothstep(.81,1.04,r)));
   }
-  return depth*(1-0.94*smoothstep(1.32,2.42,slope));
+  return depth*(1-0.94*smoothstep(1.32,2.42,slope??getSlope(x,z)));
 }
 // 每个湖都有自己的水面高度（level），都高于海平面：上游的湖高、下游的湖低，
 // 湖水靠河流串起来，最后注入大海。depth 是湖心水深。
@@ -299,6 +308,7 @@ const SITES = [
   { id:'rome', name:'罗马古城', x:-1270,z:-271,r1:126,r2:205,clear:40 },
   { id:'lakeVillage', name:'湖畔小屋', x:-910,z:-565,r1:66,r2:110,clear:21 },
   // 亚洲：雪山东侧山麓与园林
+  { id:'launch', name:'火箭发射塔', x:205,z:-548,r1:83,r2:106,clear:134,arrivalRadius:69 },
   { id:'pagoda', name:'山寺', x:645,z:-765,r1:48,r2:127,lift:17,clear:52 },
   { id:'garden', name:'中式园林', x:1060,z:-475,r1:108,r2:180,clear:36 },
   { id:'haiyan', name:'西洋楼', x:1100,z:-274,r1:90,r2:137,clear:36,ang:-Math.PI/2 },
@@ -399,6 +409,8 @@ const ROADS = [
 ];
 ROADS.push([[PORT_X,SITE.runway.z-115],[PORT_X+55,SITE.runway.z-110]]);
 ROADS.push([[PORT_X+15,SITE.runway.z+6],[PORT_X+55,SITE.runway.z+6]]);
+// 镜湖东岸的发射场沿山脚接入山寺与园林之间的道路。
+ROADS.push([[SITE.launch.x,SITE.launch.z+42],[205,-482],[236,-451],[347,-451],[518,-530],[694,-639]]);
 function nearRoad(x,z,margin=10) {
   for (const road of ROADS) for (let i=1;i<road.length;i++) {
     const a=road[i-1], p=road[i];

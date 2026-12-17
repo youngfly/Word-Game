@@ -30,7 +30,7 @@ function verify() {
   console.log('主岛、火山岛、摩艾岛、净陆地面积（平方米）',main,isle,rapa,dry+rapa);
   const zones = {
     欧洲: ['castle','town','village','windmill','rome','lakeVillage'],
-    亚洲: ['machu','garden','japan','pagoda','haiyan','dashuifa'],
+    亚洲: ['machu','garden','japan','pagoda','haiyan','dashuifa','launch'],
     美洲: ['moai','maya','mesa','farm','runway','harbor','lighthouse'],
     非洲: ['desert','karnak','luxor','simbel','mosque','savanna','beach']
   };
@@ -67,7 +67,7 @@ function verify() {
     assert.ok(Math.abs(waterLevelAt(x,z)-(p.s+q.s)*.5)<.05,'水面插值 '+i);
   }
   const scene = new THREE.Scene();
-  buildTerrain(scene);
+  const terrain=buildTerrain(scene);
   buildWater(scene);
   buildLakes(scene);
   const river=buildRiver(scene);
@@ -120,6 +120,23 @@ function verify() {
   });
 
   const grid = buildObstacleGrid(places,trees.obstacles);
+  const cover=terrain.geometry.attributes.cover;
+  let snowVertices=0;
+  for(let i=0;i<H.length;i++) {
+    const x=i%N1*CELL-HALF,z=Math.floor(i/N1)*CELL-HALF;
+    if(Math.hypot(x-FUJI.x,z-FUJI.z)>FUJI.rx || H[i]<snowLine(FUJI,x,z)) continue;
+    assert.equal(cover.getZ(i),1,'白笠山雪线以上应完全覆雪');
+    assert.equal(cover.getY(i),0,'白笠山雪面露出岩层');
+    assert.ok(!grid.solid(x,z),'白笠山雪面残留碰撞 '+[x,z]);
+    snowVertices++;
+  }
+  assert.ok(snowVertices>0);
+  for(const peak of SNOW_PEAKS) {
+    const p=scene.getObjectByName(peak.name+' · 片岩').geometry.attributes.position;
+    if(peak===FUJI) for(let i=0;i<p.count;i++)
+      assert.equal(snowCover(p.getX(i),p.getZ(i)),0,'白笠山岩石侵入雪面');
+  }
+  console.log('白笠山雪面覆雪、岩石边界及碰撞检查通过',snowVertices);
   const lion=scene.getObjectByName('吉萨 · 狮身人面像');
   assert.ok(lion);
   const size=new THREE.Box3().setFromObject(lion).getSize(new THREE.Vector3());
@@ -140,6 +157,22 @@ function verify() {
   for (let m=0;m<=300;m++) assert.ok(ship.canFloat(dock.x,dock.z+m,0),'出港受阻 '+m);
   // 复用汽车的车身尺寸、坡度、水深和碰撞判断，忽略临时停放的其他载具。
   const car = createVehicle(scene,grid,SITE.runway,{},CAR_DIMS,[]);
+  const launch=SITE.launch;
+  const lakeDistance=lakeDist(LAKES[0],launch.x,launch.z);
+  assert.ok(launch.x>LAKES[0].x && lakeDistance>1 && lakeDistance<LAKE_HOLD);
+  for(const dx of [-47,47]) for(const dz of [-43,43])
+    assert.ok(Math.abs(getHeight(launch.x+dx,launch.z+dz)-launch.h)<.01,'发射场地坪未贴地');
+  const rocket=scene.getObjectByName('镜湖 · 土星五号');
+  const rocketBox=new THREE.Box3().setFromObject(rocket);
+  assert.ok(Math.abs(rocketBox.max.y-rocketBox.min.y-111)<1);
+  const tower=new THREE.Box3().setFromObject(scene.getObjectByName('镜湖 · 发射塔与登舱桥'));
+  assert.ok(tower.max.y>rocketBox.max.y && tower.max.y<=launch.h+launch.clear);
+  assert.ok(grid.top(launch.x-10,launch.z,.5)>=tower.max.y-.1,'吊机缺少飞行碰撞');
+  assert.ok(grid.top(launch.x+8,launch.z,.5)>rocketBox.max.y,'吊臂下方缺少飞行碰撞');
+  assert.ok(blocked('launch',-10,0) && blocked('launch',18,0),'台基缺少碰撞');
+  for(let z=-16;z<=launch.arrivalRadius;z++)
+    assert.ok(car.canStand(launch.x+8,launch.z+z,0),'发射平台下方通道受阻 '+z);
+  console.log('镜湖发射场位置、火箭高度、塔架净空和台下通行检查通过');
   // 以胡夫为原点，对照实测的西向、南向距离（米）。三座塔各自的四角都应贴地。
   assert.equal(GIZA.length,3);
   for (const [i,[west,south]] of [[0,0],[334.41,353.86],[574.45,739.19]].entries()) {
