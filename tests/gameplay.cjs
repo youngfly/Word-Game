@@ -216,7 +216,7 @@ function verify() {
   assert.ok(heli.minHeight(town.x,town.z).minY>town.h+5);
   assert.equal(heli.minHeight(town.x,town.z-30).minY,heli.minHeight(town.x,town.z-30).ground);
   console.log('步行与车辆窄道、桥面、码头、机场、通航和飞行净空通过');
-  for(const s of [...SITES,INARI,{...SPHINX,name:'狮身人面像',r1:49}]) {
+  for(const s of [...SITES,...SKI_STARTS,INARI,{...SPHINX,name:'狮身人面像',r1:49}]) {
     key('KeyM');
     worldMap.update(walker.pos,walker.yaw,time);
     const u=(s.x+3540)*ATLAS_SCALE, v=(s.z+3650)*ATLAS_SCALE;
@@ -334,5 +334,44 @@ function verify() {
     assert.ok(geo.position.getY(i)<=geo.position.getY(i-5));
     assert.ok(geo.aFlow.getX(i)>geo.aFlow.getX(i-5));
   }
+  // 三条雪坡共享贴地判断。覆盖禁用区、穿脱、刹车、溅雪、传送和自动收板。
+  assert.equal(snowCover(SITE.runway.x,SITE.runway.z),0);
+  travel(SITE.runway);summon('board');safe();
+  for(const start of SKI_STARTS) {
+    travel(start);
+    assert.ok(board.canStand(start.x,start.z));
+    key('KeyF');
+    assert.equal(vehicle,'board');
+    assert.ok(!walker.group.visible && board.group.visible);
+    keys.up=true;step(68);keys.up=false;
+    assert.ok(board.speed>6);
+    assert.ok(scene.getObjectByName('单板 · 刃边溅雪').visible);
+    keys.brake=true;step(40);keys.brake=false;
+    assert.equal(board.speed,0);
+    key('KeyF');safe();
+    key('KeyB');summon('board');
+    assert.ok(!bag.visible && vehicle==='board');
+    keys.up=true;
+    for(let n=0;n<850 && vehicle==='board';n++) {
+      assert.ok(snowCover(board.pos.x,board.pos.z)>.38);
+      step();
+    }
+    keys.up=false; safe();
+    assert.ok(start.h-walker.pos.y>170 && !board.group.visible,'雪线自动收板 '+start.name);
+    avalanche.trigger(start);
+    const slides=avalanche.route;
+    assert.ok(slides.length>60);
+    for(let i=1;i<slides.length;i++) assert.ok(slides[i].y<slides[i-1].y);
+    avalanche.update(.2,walker.pos);
+    assert.ok(scene.getObjectByName('雪崩 · 贴坡雪雾').visible);
+    for(let i=0;i<750&&avalanche.route.length;i++) avalanche.update(.1,walker.pos);
+    assert.equal(avalanche.route.length,0);
+  }
+  travel(SKI_STARTS[1]);key('KeyF');
+  keys.left=true;step(3);keys.left=false;
+  assert.ok(board.yaw>SKI_STARTS[1].yaw);
+  travel(SITE.dashuifa);safe();
+  assert.ok(!board.group.visible);
+  console.log('三座雪山的单板穿脱、滑行、转弯、制动、离雪收板和雪崩通过');
   console.log('天气、风场、火口、河面下降和流向检查通过',trees.species);
 }

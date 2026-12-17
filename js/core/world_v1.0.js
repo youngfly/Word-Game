@@ -64,11 +64,26 @@ function summitGully(x,z) {
 }
 const MOUNTAINS = [
   FUJI,
-  { x:-280, z:-1830, rx:860, rz:485, h:400, name:'云脊雪山' },
-  { x:-1430, z:-1350, rx:535, rz:480, h:265, name:'白峰山' },
+  { x:-280, z:-1830, rx:860, rz:485, h:510, base:400, lift:136, line:196, name:'云霁雪山' },
+  { x:-1430, z:-1350, rx:535, rz:480, h:446, base:265, lift:198, line:184, name:'白峰山' },
   { x:1730, z:-1260, rx:435, rz:650, h:158 },
   { x:-1900, z:240, rx:340, rz:750, h:134 },
 ];
+
+// 高度、背风积雪与岩壁倾角共同决定雪线，着色和滑雪判定共享。
+const SNOW_PEAKS=MOUNTAINS.filter(m=>m.name);
+function snowCover(x,z,h=getHeight(x,z),slope) {
+  if(z>-870 || h<142) return 0;
+  slope??=getSlope(x,z);
+  let depth=0;
+  for(const m of SNOW_PEAKS) {
+    const u=(x-m.x)/m.rx,v=(z-m.z)/m.rz,r=Math.hypot(u,v);
+    if(r>1.04) continue;
+    const line=(m===FUJI?220+43*summitGully(x,z):m.line)+18*v+33*(vnoise(x*.017,z*.017)-.5);
+    depth=Math.max(depth,smoothstep(line-21,line+16,h)*(1-smoothstep(.81,1.04,r)));
+  }
+  return depth*(1-0.94*smoothstep(1.32,2.42,slope));
+}
 // 每个湖都有自己的水面高度（level），都高于海平面：上游的湖高、下游的湖低，
 // 湖水靠河流串起来，最后注入大海。depth 是湖心水深。
 const LAKES = [
@@ -219,7 +234,18 @@ function baseHeight(x, z) {
       continue;
     }
     const g = Math.exp(-(dx * dx + dz * dz) * 1.6);
-    if (g > 0.002) h += g * m.h * (0.3 + 0.7 * ridged(x * 0.0028 + m.x, z * 0.0028 + m.z, 4));
+    if (g > 0.002) {
+      const base=m.base??m.h;
+      const ridges=ridged(x*0.0028+m.x,z*0.0028+m.z,4);
+      h+=g*base*(0.3+0.7*ridges);
+      if(m.lift) {
+        const r=Math.hypot(dx,dz);
+        // 保留原有山麓，抬升山脊并在高处形成宽缓的雪坡。
+        const rise=1-smoothstep(.04,.95,r);
+        h+=rise*(m.lift+12*(ridged(x*.015,z*.015,3)-.48));
+        h+=rise*g*base*.32*(.61-ridges);
+      }
+    }
   }
   h = lerp(-24,h,smoothstep(0,0.5,mask));
   // 火山岛：先垫起一座海岛（四周是缓坡沙滩），再在岛中央堆火山锥，顶部削平成火山口并向下凹
@@ -277,6 +303,7 @@ const SITES = [
   { id:'garden', name:'中式园林', x:1060,z:-475,r1:108,r2:180,clear:36 },
   { id:'haiyan', name:'西洋楼', x:1100,z:-274,r1:90,r2:137,clear:36,ang:-Math.PI/2 },
   { id:'japan', name:'天守阁', x:89*CELL,z:-60*CELL,r1:162,r2:248,clear:79,arrivalRadius:74 },
+  {id:'dashuifa',name:'大水法',x:1290,z:-265,r1:77,r2:120,clear:44,arrivalRadius:60},
   {id:'machu',name:'马丘比丘',x:564,z:-1438,h:165,r1:119,r2:222,seg:31,clear:64,arrivalRadius:109},
   {id:'moai',name:'摩艾石像岛',x:RAPA.x,z:RAPA.z-52,h:13,r1:94,r2:125,clear:32,arrivalRadius:38},
   {id:'maya',name:'库库尔坎金字塔',x:-1780,z:1010,r1:94,r2:147,clear:56,arrivalRadius:79},
@@ -404,6 +431,15 @@ function applySites(h, x, z) {
     const w = siteBlend(s, x, z);
     if (w > 0) h = lerp(h, s.h, w);
   }
+  // 岩窟的后山直接融入沙丘。保留前方石像、内殿和西侧道路的原始标高。
+  const back=SITE.simbel.x-x,side=z-SITE.simbel.z;
+  if(back>-16 && back<158 && Math.abs(side)<136) {
+    const toe=1-smoothstep(0,1,Math.hypot((back-48)/109,side/131));
+    const ridge=28*toe*smoothstep(-1,39,back+.4*Math.abs(side));
+    const tunnel=smoothstep(38,62,back+.89*Math.max(0,Math.abs(side)-8));
+    h+=ridge*tunnel*
+      (1+.14*(fbm(x*.021,z*.023,3)-.5));
+  }
   // 马丘比丘北端的双峰。南侧山鞍留给石城，陡壁一直延伸到山谷。
   const mx=x-SITE.machu.x,mz=z-SITE.machu.z;
   if(Math.abs(mx)<360 && mz<-128 && mz>-550) {
@@ -430,7 +466,7 @@ const RIVER_MAX_DROP = 2.0; // 每 9 米最多降多少米（落差太陡时河�
 // 三段河道首尾相接：上游从雪山山谷流进镜湖，中游从镜湖流进翡翠湖，下游从翡翠湖注入大海。
 // 每一段的起点都落在上游水体的岸边、终点落在下游水体的岸边，所以整条水系是连通的。
 const RIVER_SEGS = [
-  [[-315,-1680],[-264,-1520],[-412,-1360],[-340,-1230],[-432,-1040],[-395,-900]],
+  [[-745,-1835],[-647,-1744],[-478,-1714],[-315,-1680],[-264,-1520],[-412,-1360],[-340,-1230],[-432,-1040],[-395,-900]],
   [[-580,-252],[-665,-89],[-816,94],[-918,208],[-879,352],[-1022,484],
     [-1000,637],[-794,703],[-758,843],[-615,940],[-387,990]],
   [[-23,1270],[128,1414],[212,1546],[157,1745],[315,1943],[264,2189],[370,2496],[430,2740]],
@@ -470,7 +506,7 @@ const RIVER = [];
       for (let i = pts.length - 1; i >= 0; i--) if (lakeDist(LAKES[si], pts[i][0], pts[i][1]) >= LAKE_HOLD) { zLast = i; break; }
     }
     // 上游端的水位：接上一段的湖面；第一段没有上游，就取源头处的地面高度（泉眼）
-    let s = si === 0 ? baseHeight(pts[0][0], pts[0][1]) : LAKES[si - 1].level;
+    let s = si === 0 ? Math.min(baseHeight(pts[0][0], pts[0][1]),down+(zLast-1)*RIVER_MAX_DROP) : LAKES[si - 1].level;
     let prevS = s, out = 0, outLevel = 0;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -503,7 +539,7 @@ const RIVER = [];
       }
       s = Math.min(prevS, s);   // 顺流单调不增
       prevS = s;
-      RIVER.push({ x: p[0], z: p[1], s, wet: !lakeCoverAt(p[0], p[1]), hw, head: si === 0 && i === 0, seg: si });
+      RIVER.push({ index:RIVER.length, x: p[0], z: p[1], s, wet: !lakeCoverAt(p[0], p[1]), hw, head: si === 0 && i === 0, seg: si });
     }
     // 按河道弧长重新分配落差。湖岸和入海后的水位必须保持齐平。
     let start=first, end=RIVER.length-1;
@@ -527,7 +563,7 @@ const RIVER_TILE = 128, RIVER_COLS = Math.ceil(WORLD/RIVER_TILE);
 const riverCells = new Array(RIVER_COLS*RIVER_COLS);
 const riverTile = v => Math.floor((v+HALF)/RIVER_TILE);
 for (const p of RIVER) {
-  const range = p.seg===1 ? 260 : 85;
+  const range = p.seg===1 ? 260 : p.seg===0 ? 185 : 85;
   for (let j=riverTile(p.z-range); j<=riverTile(p.z+range); j++) {
     for (let i=riverTile(p.x-range); i<=riverTile(p.x+range); i++) {
       (riverCells[i+j*RIVER_COLS] ??= []).push(p);
@@ -542,7 +578,23 @@ function riverAt(x,z,range=85) {
     const dx = x-p.x, dz = z-p.z, d = dx*dx+dz*dz;
     if (d<best) { best=d; closest=p; }
   }
-  return closest ? {d:Math.sqrt(best),p:closest} : null;
+  if(!closest) return null;
+  // 河道内按折线投影插值，船底与河床不再每隔一个采样点跳一次高度。
+  if(best>90*90) return {d:Math.sqrt(best),p:closest};
+  let point=closest;
+  for(const i of [closest.index-1,closest.index+1]) {
+    const q=RIVER[i];
+    if(!q || q.seg!==closest.seg) continue;
+    const dx=q.x-closest.x,dz=q.z-closest.z;
+    const f=clamp(((x-closest.x)*dx+(z-closest.z)*dz)/(dx*dx+dz*dz),0,1);
+    const d=(x-closest.x-dx*f)**2+(z-closest.z-dz*f)**2;
+    if(d<best) {
+      best=d;
+      point={...closest,x:closest.x+dx*f,z:closest.z+dz*f,
+        s:lerp(closest.s,q.s,f),hw:lerp(closest.hw,q.hw,f)};
+    }
+  }
+  return {d:Math.sqrt(best),p:point};
 }
 
 // 河流切入红砂岩高台。河床外先留滩地，两级陡崖之间形成较缓的岩台。
@@ -598,8 +650,12 @@ for (let iz = 0; iz < N1; iz++) {
   for (let ix = 0; ix < N1; ix++) {
     const i = iz * N1 + ix, x = -HALF + ix * CELL, z = -HALF + iz * CELL;
     let h = lakeGuard(applySites(baseHeight(x, z), x, z), x, z);
-    const r = riverAt(x,z,zoneWeight(CANYON,x,z)>0 ? 260 : 85);
+    const r = riverAt(x,z,z<-1100?185:zoneWeight(CANYON,x,z)>0 ? 260 : 85);
     if (r) {
+      if(r.p.seg===0 && r.d>RIVER_HW) {
+        const valley=r.p.s+(r.d-RIVER_HW)*.6;
+        h=lerp(Math.min(h,valley),h,smoothstep(65,174,r.d));
+      }
       h = carveGorge(h,x,z,r);
       RD[i] = r.d; RS[i] = r.p.s;
       const sh = riverShape(h, r.d, r.p.s, r.p.hw);
@@ -689,11 +745,12 @@ function landformAt(x,z) {
   const h = getHeight(x,z);
   if (h<0) return '海洋';
   if (h<3.2) return '沙滩';
+  if(snowCover(x,z,h)>.2) return SNOW_PEAKS.find(m=>Math.hypot((x-m.x)/m.rx,(z-m.z)/m.rz)<1.04)?.name||'雪山';
   if (desertMask(x,z)>0.35) return '沙丘';
   if (jungleMask(x,z)>0.4) return '热带雨林';
   if (zoneWeight(STEPPE,x,z)>0.43) return STEPPE.name;
   if (zoneWeight(SAVANNA,x,z)>0.43) return SAVANNA.name;
-  if (h>123) return z<-450 ? '雪山' : '高地';
+  if (h>123) return '高地';
   for (const f of FORESTS) if (zoneWeight(f,x,z)>0.43) return f.name;
   return forestDensity(x,z)>0.45 ? '森林' : '草原';
 }

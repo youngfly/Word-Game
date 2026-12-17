@@ -331,31 +331,70 @@ function buildChinaGarden(b, s) {
 // ---------- 清真寺：穹顶大殿、宣礼塔、庭院回廊、净礼喷泉 ----------
 function buildMosque(b, s) {
   const y = s.h - 0.3;
-  const WALL = col(0xf7f1e4), WALL_D = col(0xe3d9c4), DOME = col(0x2e9aa8), DOME_L = col(0x4fb8c2);
-  const PAVE = col(0xe8dcc4), DARK = col(0x3d4a52), GREEN = col(0x2f7d5b);
+  const WALL = col(0xf7f1e4), WALL_D = col(0xe3d9c4), DOME = col(0xfffdf7), DOME_L = col(0xf6f4ef);
+  const PAVE = col(0xf6f2e9), DARK = col(0x3d4a52), GREEN = col(0x2f7d5b);
   const A = (lx, lz, ry = 0) => b.at(s.x + lx, y, s.z + lz, ry);
-  const dome = (x, y0, z, r, color) => {
-    const profile = [[1,0],[1.015,0.12],[0.98,0.31],[0.9,0.48],[0.76,0.65],[0.54,0.8],[0.28,0.91],[0,1]];
-    b.add(new THREE.LatheGeometry(profile.map(([u,v])=>new THREE.Vector2(u*r,v*r)),32),color,b.xf(x,y0,z));
-    b.cyl(r*1.035,r*1.035,0.33,x,y0-0.24,z,P.gold,32);
-    if (r > 6) for (let i = 0; i < 16; i++) {
-      const a = i*Math.PI/8;
-      const path = profile.map(([u,v])=>[x+u*r*Math.sin(a),y0+v*r,z+u*r*Math.cos(a)]);
-      for (let k = 1; k < path.length; k++) beam(b.detail(),path[k-1],path[k],0.138,DOME_L);
-      archedWindow(b.detail(x,y0,z,a),0,-3.52,r+0.23,1.86,2.72,WALL_D,DARK);
+  // 谢赫扎耶德大清真寺的白色洋葱穹顶、金色新月与叶形柱头。
+  const pearl=col(0xfffcf2), brass=col(0xce9c43), pool=col(0x269eaf);
+  function finial(x,y0,z,k=1) {
+    const a=b.overhead(x,y0,z);
+    a.cyl(.073*k,.15*k,2.56*k,0,0,0,brass,12);
+    for(let i=0;i<3;i++) a.ball((.48-.103*i)*k,0,(.31+.67*i)*k,0,brass,1,.88,1,1);
+    const crescent=t=>[(.66*Math.cos(t))*k,(2.99+.66*Math.sin(t))*k,0];
+    for(let i=0;i<18;i++) {
+      const t=1.04+4.19*i/18;
+      beam(a,crescent(t),crescent(t+4.19/18),k*(.048+.14*Math.sin(i*Math.PI/18)),brass);
     }
-  };
-  const finial = (x, y0, z) => {
-    b.cyl(0.12, 0.12, 2.4, x, y0, z, P.gold, 6);
-    b.ball(0.5, x, y0 + 1.2, z, P.gold, 1, 1, 1, 0);
-    b.ball(0.35, x, y0 + 2.6, z, P.gold, 1, 1, 1, 0);
-  };
-
+  }
+  function dome(x,y0,z,r,color) {
+    const profile=[[.91,0],[1,.12],[1.035,.29],[1,.47],[.88,.68],[.69,.859],[.42,1.005],[.18,1.13],[.06,1.23],[0,1.25]];
+    const a=b.overhead(x,y0,z);
+    a.add(new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([u,v])=>new THREE.Vector2(u*r,v*r))).getPoints(r>4?28:13),r>4?52:20),color);
+    a.cyl(r*.98,r*1.02,r*.081,0,-.036*r,0,pearl,32);
+    a.cyl(r*.98,r*.98,.128,0,0,0,brass,32);
+    a.cyl(.095*r,.196*r,.117*r,0,1.118*r,0,brass,24);
+    finial(x,y0+1.215*r,z,clamp(r*.121,.28,1.43));
+    if(r>4) for(let i=0;i<20;i++) {
+      const angle=i*Math.PI/10,face=b.detail(x,y0,z,angle);
+      archedWindow(face,0,-.27*r,r+.13,r*.122,r*.234,WALL_D,DARK);
+      face.cyl(.086,.14,.29*r,r*.13,-r*.29,r*.993,brass,8);
+    }
+  }
+  function capital(x,z) {
+    const d=b.detail(x,0,z);
+    d.cyl(.91,1.02,.62,0,.43,0,WALL_D,12);
+    d.cyl(.59,.71,4.49,0,1,0,pearl,16);
+    for(const y of [1.05,4.61,5.23]) d.cyl(.72,.72,.16,0,y,0,brass,16);
+    for(let i=0;i<10;i++) {
+      const a=i*Math.PI/5,u=Math.sin(a),v=Math.cos(a);
+      d.tri([u*.59,4.69,v*.59],[u*1.14-.26*v,6.31,v*1.14+.26*u],
+        [u*1.14+.26*v,6.31,v*1.14-.26*u],brass);
+      d.ball(.108,u*.69,2.3+.43*Math.cos(a*2),v*.69,i%2?GREEN:brass,1,2,1,0);
+    }
+  }
   // 庭院与净礼喷泉
   A(0, 30);
   b.box(72, 0.4, 58, 0, 0, 0, PAVE);
+  // 院坪上的花枝嵌石。每片叶由两色石材拼出。
+  const mosaic=b.detail();
+  for(const sign of [-1,1]) for(let i=0;i<7;i++) {
+    const x=sign*(23+Math.cos(i*1.71)*4),z=(i-3)*7.1;
+    for(let j=0;j<9;j++) {
+      const a=j*2*Math.PI/9+i*.46,u=Math.sin(a),v=Math.cos(a);
+      const mid=[x,.437,z],end=[x+u*3.12,.437,z+v*3.12];
+      mosaic.tri(mid,[x+u*1.47+v*.53,.437,z+v*1.47-u*.53],end,i%3?col(0xb87956):pool);
+      mosaic.tri(mid,end,[x+u*1.47-v*.53,.437,z+v*1.47+u*.53],i%3?brass:GREEN);
+    }
+    mosaic.cyl(.44,.44,.022,x,.439,z,brass,12);
+    if(i) beam(mosaic,[x,.425,z],[sign*(23+Math.cos((i-1)*1.71)*4),.425,z-7.1],.15,GREEN,.018);
+  }
+  for(const sign of [-1,1]) {
+    b.box(9.83,.49,87,sign*44,0,-19, WALL_D);
+    b.detail().box(8.82,.12,85.8,sign*44,.48,-19,pool);
+    for(let j=-5;j<=5;j++) b.detail().box(8.8,.015,.05,sign*44,.6,-19+j*7.7,pearl);
+  }
   b.cyl(6.5, 7, 1.2, 0, 0.4, 0, WALL_D, 8);
-  b.cyl(5.6, 5.6, 0.3, 0, 1.5, 0, P.water, 8);
+  b.cyl(5.6, 5.6, 0.3, 0, 1.5, 0, pool, 8);
   b.cyl(0.6, 0.8, 3, 0, 1.2, 0, WALL, 8);
   b.ball(0.9, 0, 4.6, 0, DOME_L, 1, 1, 1, 0);
 
@@ -366,11 +405,14 @@ function buildMosque(b, s) {
   b.box(48, 1.6, 40, 0, 17.4, 0, WALL_D);
   b.cyl(13, 13.5, 4, 0, 19, 0, WALL, 20);
   dome(0, 23, 0, 13, DOME);
-  finial(0, 36, 0);
+  for(const sx of [-1,1]) {
+    b.cyl(3.85,4,2,sx*19,19,0,WALL,22);
+    dome(sx*19,21,0,3.95,pearl);
+  }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     b.cyl(5, 5, 2.4, sx * 17, 19, sz * 13, WALL, 14);
     dome(sx * 17, 21.4, sz * 13, 5, DOME_L);
-    finial(sx * 17, 26.4, sz * 13);
+
   }
   for (let i = 0; i < 4; i++) {
     const face = b.detail(0,0,0,i*Math.PI/2);
@@ -392,7 +434,7 @@ function buildMosque(b, s) {
     b.box(4,22,5.7,s*7,1.4,0.3,WALL);
     b.box(0.74,21.9,0.32,s*8.12,1.48,3.18,DOME);
     b.box(0.69,11.4,0.38,s*5.38,1.44,3.22,DOME);
-    for (let k = 0; k < 10; k++) b.box(1.17,1.17,0.28,s*6.77,2.2+k*2.02,3.18,k%2 ? DOME : WALL_D);
+    for (let k = 0; k < 10; k++) b.box(1.17,1.17,0.28,s*6.77,2.2+k*2.02,3.18,k%2 ? brass : WALL_D);
   }
   arcade(b,0,12.86,0.97,5,7.74,4.4,WALL,DOME,true);
   b.box(10,2.34,4.38,0,21.06,0.97,WALL);
@@ -400,18 +442,48 @@ function buildMosque(b, s) {
   archedWindow(b.detail(),0,1.43,-0.84,7.2,13.4,WALL_D,DARK);
   for (let i = 0; i < 4; i++) b.box(12-i*0.44,0.3,1.43,0,0.32+i*0.29,6.9-i*1.33,WALL_D);
   b.box(18.6, 1, 6.6, 0, 23.4, 0, WALL_D);
-  b.cone(3.4, 4.4, 0, 24.4, 0, DOME, 4, Math.PI / 4);
-  finial(0, 28.8, 0);
+  dome(0,24.4,0,3.45,pearl);
+  const screen=b.detail();
+  for(let n=-6;n<=6;n++) {
+    const x=n*.5,h=10.3+Math.sqrt(12.25-x*x);
+    screen.box(.059,h,.12,x,1.43,-.46,brass);
+  }
+  for(let j=0;j<8;j++) for(const sign of [-1,1])
+    beam(screen,[-3.36,4.7+j*.92+sign*2.62,-.41],[3.36,4.7+j*.92-sign*2.62,-.41],.043,brass);
+  for(const sign of [-1,1]) for(let i=0;i<4;i++){
+    const x=sign*(10.4+4.42*i);
+    // 支柱对齐相邻两道拱的拱脚，最里侧收进门柱。
+    const foot=x+sign*2.21;
+    b.cyl(.55,.68,5.1,foot,1.4,3.5,WALL,16);
+    const trim=b.detail();
+    trim.cyl(.78,.85,.42,foot,1.4,3.5,WALL_D,16);
+    trim.cyl(.75,.53,.52,foot,5.8,3.5,brass,16);
+    trim.cyl(.8,.8,.14,foot,6.31,3.5,WALL_D,16);
+    arcade(b.overhead(),x,6.2,3.5,2.21,3.47,.84,WALL,brass,true);
+    b.overhead().box(4.45,.61,4.3,x,10.07,1.8,WALL_D);
+    dome(x,10.68,1.8,2.02,pearl);
+  }
 
   // 四座宣礼塔
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    A(sx * 30, -22 + sz * 24);
+    A(sx*36,sz>0?59:-46);
     b.box(6, 3, 6, 0, 0, 0, WALL_D);
     b.cyl(2.3, 2.7, 26, 0, 3, 0, WALL, 12);
     b.cyl(3.4, 3.4, 1, 0, 29, 0, WALL_D, 12);
     b.cyl(2.0, 2.3, 9, 0, 30, 0, WALL, 12);
     b.cyl(2.6, 2.6, 0.8, 0, 39, 0, WALL_D, 12);
-    b.cone(2.4, 6, 0, 39.8, 0, DOME, 12);
+    b.cyl(1.44,1.82,5.82,0,39.8,0,WALL,16);
+    for(const y of [18,29,39.8,45.5]){
+      const radius=y<=29?3.46:y===39.8?2.91:2.13;
+      b.cyl(radius,radius*.71,.96,0,y-.91,0,WALL_D,24);
+      b.cyl(radius,radius,.17,0,y,0,brass,24);
+      for(let k=0;k<20;k++) {
+        const d=b.detail(0,0,0,k*Math.PI/10);
+        d.box(.17,.93,.16,0,y,radius-.09,pearl);
+        d.box(radius*.339,.127,.188,0,y+.91,radius-.11,WALL_D);
+      }
+    }
+    dome(0,45.6,0,1.92,pearl);
     for (const y0 of [16,26,37]) b.cyl(y0<29 ? 2.71 : 2.31,y0<29 ? 2.71 : 2.31,0.46,0,y0,0,DOME,12);
     for (let k = 0; k < 12; k++) {
       const f = b.detail(0,0,0,k*Math.PI/6);
@@ -419,25 +491,32 @@ function buildMosque(b, s) {
       beam(f,[0,31.43,3.26],[1.63,31.43,2.82],0.22,WALL_D);
       if (!(k%3)) archedWindow(f,0,32.43,2.23,0.98,3.64,WALL_D,DARK);
     }
-    finial(0, 45.8, 0);
+
   }
 
   // 庭院回廊与大门
   for (const sx of [-1, 1]) {
     A(sx * 36, 30);
-    for (let i = 0; i < 8; i++) b.box(1.6, 6, 1.6, 0, 0.4, -24.5 + i * 7, WALL);
-    b.overhead().box(4, 1.2, 58, 0, 6.4, 0, WALL_D);
+    for (let i = 0; i < 8; i++) b.cyl(.55,.63,6,0,.4,-24.5+i*7,WALL,16);
+    for(let i=0;i<8;i++) capital(0,-24.5+i*7);
+    for(let i=0;i<7;i++) dome(0,7.61,-21+i*7,2.38,DOME);
+    b.overhead().box(5.51, 1.2, 58, 0, 6.4, 0, WALL_D);
     for (let i = 0; i < 7; i++) arcade(b.overhead(0,0,-21+i*7,Math.PI/2),0,3.06,0,2.7,2.92,1.6,WALL,WALL_D,true);
   }
   A(0, 59);
-  for (let i = 0; i < 10; i++) if (i !== 4 && i !== 5) b.box(1.6, 6, 1.6, -31.5 + i * 7, 0.4, 0, WALL);
-  b.overhead().box(72, 1.2, 4, 0, 6.4, 0, WALL_D);
-  for (let i = 0; i < 9; i++) if (i !== 4) arcade(b.overhead(),-28+i*7,3.06,0,2.7,2.92,1.6,WALL,WALL_D,true);
+  for (let i = 0; i < 10; i++) if (i !== 4 && i !== 5) b.cyl(.55,.63,6,-31.5+i*7,.4,0,WALL,16);
+  for(let i=0;i<10;i++) if(i!==4&&i!==5) capital(-31.5+i*7,0);
+  for(let i=0;i<9;i++) if(i!==3&&i!==4&&i!==5) dome(-28+i*7,7.61,0,2.41,DOME);
+  b.overhead().box(72,1.2,5.43,0,6.4,0,WALL_D);
+  for (let i = 0; i < 9; i++) if (i !== 3 && i !== 4 && i !== 5) arcade(b.overhead(),-28+i*7,3.06,0,2.83,2.92,1.6,WALL,WALL_D,true);
+  for(const side of [-1,1]){
+    arcade(b.overhead(),side*8.1,3.06,0,1.83,2.92,1.6,WALL,WALL_D,true);
+    dome(side*8.1,7.61,0,1.75,DOME);
+  }
   for (const s of [-1,1]) b.box(2,12,5,s*5.25,0,0,WALL);
   arcade(b.overhead(),0,6.8,0,4.25,4.74,5,WALL,DOME,true);
   b.overhead().box(12.6,0.8,5.6,0,12,0,WALL_D);
-  b.overhead().cone(4,3.5,0,12.8,0,DOME,4,Math.PI/4);
-  b.overhead().cyl(0.14,0.18,2.4,0,16.3,0,P.gold,6);
+  dome(0,12.8,0,3.23,pearl);
 
   // 棕榈与绿植
   const rng = mulberry32(1912);

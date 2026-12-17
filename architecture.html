@@ -36,6 +36,7 @@
 <script src="js/core/sand_v1.0.js"></script>
 <script src="js/buildings/architecture_v1.0.js"></script>
 <script src="js/buildings/haiyan_v1.0.js"></script>
+<script src="js/buildings/dashuifa_v1.0.js"></script>
 <script src="js/buildings/egypt_v1.0.js"></script>
 <script src="js/buildings/simbel_v1.0.js"></script>
 <script src="js/buildings/buildings_a_v1.0.js"></script>
@@ -44,6 +45,8 @@
 <script src="js/buildings/japan_v1.0.js"></script>
 <script src="js/buildings/heritage_v1.0.js"></script>
 <script src="js/buildings/buildings_d_v1.0.js"></script>
+<script src="js/characters/walker_v1.0.js"></script>
+<script src="js/vehicles/snowboard_v1.0.js"></script>
 <script>
 'use strict';
 // 视点以站点为原点，记录焦点、距离、方位角和仰角。
@@ -62,6 +65,23 @@ const views = [
   ['karnak','大多柱厅',0,13,-18,31,0.035,0.05],
   ['luxor','卢克索神庙',0,10,-59,102,3.34,0.29],
   ['luxor','狮身像大道',0,6,-168,63,0.026,0.13],
+  ['simbel','阿布辛贝 · 背坡',-39,19,0,239,-1.05,.48],
+  ['dashuifa','大水法 · 远瀛观',0,12,0,111,-.19,.245],
+  ['dashuifa','大水法 · 十狗逐鹿',0,5,21,43,.34,.29],
+  ['dashuifa','大水法 · 十三级喷水塔',31,8,21,34,1.05,.35],
+  ['mosque','穹顶大殿 · 花石庭院',0,12,-1,57,.22,.11],
+  ['mosque','穹顶大殿 · 宣礼塔',36,34,-46,49,1.86,.18],
+  ['savanna','草原村寨 · 茅舍',0,4.8,38,25,3.29,.13],
+  ['farm','农田 · 三季作物',0,2,3,156,.48,.75],
+  ['farm','玉米与麦田',40,1.72,3,18,.27,.165],
+  ['farm','南瓜藤',-40,1,52,8,.83,.33],
+  ['portrait','旅行者 · 面部',0,2.73,0,2.31,.27,.03],
+  ['portrait','旅行者 · 全身',0,1.74,0,5.73,.58,.118],
+  ['portrait','旅行者 · 行囊',0,1.84,0,4.57,3.74,.2],
+  ['ski0','白笠山 · 滑雪板',0,1.4,0,9.5,-.46,.23],
+  ['ski1','云霁雪山 · 雪崩',158,-94,-50,389,.54,.41],
+  ['ski2','白峰山 · 雪线',0,-112,0,781,1.22,.24],
+  ['source','雪山河源',33,-6,34,155,1.78,.52],
   ['haiyan','圆明园西洋楼 · 海晏堂',-8,7.8,0,98,-Math.PI/2,0.26],
   ['haiyan','十二生肖 · 正午水法',-20,3.65,0,48,-1.57,0.33],
   ['haiyan','贝壳水景',-7,5.1,0,19,-1.34,0.12],
@@ -96,7 +116,7 @@ const views = [
   ['rome','椭圆斗兽场',62,9,-42,83,0.69,0.46],
   ['rome','凯旋门',0,12,50,49,0.39,0.16],
   ['rome','引水桥',-74,8,0,68,-1.06,0.25],
-  ['mosque','穹顶大殿',0,16,-22,98,0.6,0.32],
+  ['mosque','穹顶大殿',0,15,1,168,0.32,0.36],
   ['mesa','台地石城',0,7,0,125,0.62,0.42],
   ['moai','摩艾石像岛 · 海岸全景',0,7,55,803,0.32,0.79],
   ['moai','汤加里基 · 十五尊摩艾',0,9,0,144,0.41,0.15],
@@ -144,7 +164,13 @@ const sandstorm=buildSandstorm(scene);
 let lastStormFrame=0;
 const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
 const trees = buildTrees(scene);
-const {buildingDetails,waterClock} = buildLandmarks(scene);
+const {buildingDetails,waterClock,waterworks}=buildLandmarks(scene);
+const previewSites={...SITE,portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...RIVER[0],h:RIVER[0].s}};
+for(const start of SKI_STARTS) previewSites[start.id]=start;
+const visitor=buildPerson(scene);
+visitor.group.position.set(SITE.runway.x,previewSites.portrait.h,SITE.runway.z);
+const snowSlide=buildAvalanche(scene);
+const displayBoard=createSnowboard(scene,{canStand:()=>true});
 const target = new THREE.Vector3();
 let distance, yaw, pitch, pending = false;
 function draw() {
@@ -154,32 +180,37 @@ function draw() {
     pending = false;
     const radius = distance*Math.max(1,1.13/camera.aspect);
     const [key]=views[select.selectedIndex];
-    const minPitch=key==='simbel' ? Math.asin(clamp((SITE[key].h+1-target.y)/radius,-1,1)) : 0.01;
+    const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : 0.01;
     camera.position.setFromSphericalCoords(radius,Math.PI/2-Math.max(pitch,minPitch),yaw).add(target);
     camera.lookAt(target);
-    const landscape = select.selectedIndex >= views.length-8 || ['desert','karnak','luxor','simbel','japan','moai','maya','machu','savanna'].includes(views[select.selectedIndex][0]);
+    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['source','desert','karnak','luxor','simbel','japan','moai','maya','machu','savanna'].includes(views[select.selectedIndex][0]);
     scene.fog.near = landscape ? 520 : 130;
     scene.fog.far = landscape ? 2150 : 600;
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
     const t=ms*0.001;
-    const animateWind=(key==='japan' && distance<650) || key==='savanna';
+    const animateWind=(key==='japan' && distance<650) || ['savanna','dashuifa','farm','ski1'].includes(key);
     WIND.time.value=blowing||animateWind?t:0;
     if(blowing) WIND.vector.value.set(7.2+0.9*Math.sin(t),2.4+Math.sin(t*0.61));
     else WIND.vector.value.set(0,0);
     sandstorm.update(Math.min(0.1,t-lastStormFrame),t,camera);
     if(!blowing) WIND.vector.value.set(animateWind?2.4+0.51*Math.sin(t*0.83):2,0.8);
+    if(key==='ski1') {
+      if(!snowSlide.route.length) snowSlide.trigger(SKI_STARTS[1]);
+      snowSlide.update(Math.min(.12,t-lastStormFrame),target);
+    }
     lastStormFrame=t;
     scene.fog.color.setHex(0xc3e2f5);
     applySandFog(scene.fog,1);
     if(blowing) scene.background.copy(scene.fog.color);
     sun.intensity=0.75*(1-SAND.haze*0.53);
     trees.update(camera.position);
-    waterClock.update(12,0.5,target);
+    waterClock.update(12,t,target);
+    waterworks.update(t,target);
     for (const m of buildingDetails) {
       const sphere = m.geometry.boundingSphere;
       m.visible = sphere.center.distanceTo(target) < sphere.radius+400;
     }
-    const flowing=views[select.selectedIndex][1].startsWith('峡谷河流');
+    const flowing=key==='source' || views[select.selectedIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
     if (flowing || blowing || animateWind) draw();
@@ -187,12 +218,19 @@ function draw() {
 }
 function show(i) {
   select.selectedIndex = (i+views.length)%views.length;
-  const [key,,x,y,z,d,a,e] = views[select.selectedIndex], site = SITE[key];
+  const [key,,x,y,z,d,a,e] = views[select.selectedIndex], site=previewSites[key];
+  visitor.group.visible=key==='portrait';
+  displayBoard.hide();
+  if(key==='ski0') displayBoard.mount(new THREE.Vector3(site.x,site.h,site.z),site.yaw);
+  if(key==='ski1') {
+    snowSlide.trigger(site);
+    for(let i=0;i<86;i++) snowSlide.update(.1,target);
+  } else snowSlide.reset();
   target.set(site.x+x,site.h+y,site.z+z);
   sun.target.position.copy(target);
-  const wide=(key==='desert'||key==='japan'||key==='moai') && d>400;
-  const extent=wide ? 386 : key==='simbel' ? 61 : 128;
-  sun.shadow.normalBias=key==='simbel'?0.045:0.2;
+  const wide=(key==='desert'||key==='japan'||key==='moai'||key.startsWith('ski')) && d>380;
+  const extent=d<10?8:wide ? 386 : key==='simbel' ? 61 : 128;
+  sun.shadow.normalBias=d<10?.012:key==='simbel'?.045:.2;
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:wide ? 1150 : 580});
   sun.shadow.camera.updateProjectionMatrix();
   sun.position.set(124,185,key==='luxor' ? -137 : 137).multiplyScalar(wide?2.2:1).add(target);

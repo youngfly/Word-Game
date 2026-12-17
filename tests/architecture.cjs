@@ -30,7 +30,7 @@ function verify() {
   console.log('主岛、火山岛、摩艾岛、净陆地面积（平方米）',main,isle,rapa,dry+rapa);
   const zones = {
     欧洲: ['castle','town','village','windmill','rome','lakeVillage'],
-    亚洲: ['machu','garden','japan','pagoda','haiyan'],
+    亚洲: ['machu','garden','japan','pagoda','haiyan','dashuifa'],
     美洲: ['moai','maya','mesa','farm','runway','harbor','lighthouse'],
     非洲: ['desert','karnak','luxor','simbel','mosque','savanna','beach']
   };
@@ -44,14 +44,51 @@ function verify() {
     if (i) assert.ok(RIVER[i-1].s-s<=RIVER_MAX_DROP+1e-6,'局部落差过大 '+i);
     assert.ok(waterLevelAt(x,z)-getHeight(x,z)>3,'河床过浅 '+i);
   });
+  const peaks=SNOW_PEAKS.map(()=>-Infinity);
+  let bare=0;
+  for(let i=0;i<H.length;i++) {
+    if(H[i]<140) continue;
+    const x=i%N1*CELL-HALF,z=Math.floor(i/N1)*CELL-HALF;
+    const j=SNOW_PEAKS.findIndex(m=>Math.hypot((x-m.x)/m.rx,(z-m.z)/m.rz)<1);
+    if(j<0) bare=Math.max(bare,H[i]);
+    else peaks[j]=Math.max(peaks[j],H[i]);
+  }
+  assert.ok(peaks[1]>400 && peaks[2]>400 && peaks.every(h=>h>bare));
+  console.log('三座雪峰与其他地形最高点',peaks.map(Math.round),Math.round(bare));
+  assert.ok(snowCover(RIVER[0].x,RIVER[0].z)>.38 && RIVER.at(-1).s===SEA);
+  for(let i=1;i<RIVER.length;i++) {
+    const p=RIVER[i-1],q=RIVER[i];
+    if(p.seg!==q.seg) {
+      assert.equal(p.s,LAKES[p.seg].level);
+      assert.equal(p.s,q.s);
+      continue;
+    }
+    const x=(p.x+q.x)/2,z=(p.z+q.z)/2;
+    assert.ok(Math.abs(waterLevelAt(x,z)-(p.s+q.s)*.5)<.05,'水面插值 '+i);
+  }
   const scene = new THREE.Scene();
   buildTerrain(scene);
   buildWater(scene);
   buildLakes(scene);
-  buildRiver(scene);
+  const river=buildRiver(scene);
+  river.update(1);
+  const foam=scene.getObjectByName('河湖相连 · 漂沫').geometry;
+  const samples=foam.attributes.position.array.slice();
+  river.update(2);
+  assert.ok(foam.drawRange.count>1000 && samples.some((v,i)=>v!==foam.attributes.position.array[i]));
   const trees = buildTrees(scene);
   for (const {x,h,z} of SITES) trees.update(new THREE.Vector3(x,h+10,z));
-  const {places, mills, buildingDetails, waterClock} = buildLandmarks(scene);
+  const {places, mills, buildingDetails, waterClock,waterworks} = buildLandmarks(scene);
+  for(const name of ['作物 · 玉米','作物 · 麦穗','作物 · 南瓜']) {
+    const plants=scene.children.filter(m=>m.name===name);
+    assert.ok(plants.reduce((n,p)=>n+p.count,0)>250,name);
+  }
+  assert.equal(waterworks.paths.length,3+10+8+2*(13*9+1));
+  waterworks.update(2,SITE.dashuifa);
+  assert.ok(scene.getObjectByName('大水法 · 石龛跌水与双塔').visible);
+  waterworks.update(3,SITE.runway);
+  assert.ok(!scene.getObjectByName('大水法 · 石龛跌水与双塔').visible);
+  console.log('河湖连通、三种作物和大水法喷水检查通过');
   const court=SITE.haiyan;
   assert.equal(ZODIAC.map(v=>v.name).join(''),'鼠牛虎兔龙蛇马羊猴鸡狗猪');
   assert.equal(waterClock.jets.length,12);

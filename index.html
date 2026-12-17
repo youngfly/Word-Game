@@ -70,7 +70,7 @@
     #mini canvas { display: block; width: 100%; height: 100%; }
     #bag {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; padding: 22px 26px 16px;
-      width: min(560px, 92vw); border-radius: 26px; text-align: center;
+      max-height: 92vh; overflow-y: auto; width: min(560px, 92vw); border-radius: 26px; text-align: center;
       background: rgba(255, 252, 245, 0.96); border: 3px solid #ffd9a8; box-shadow: 0 18px 50px rgba(160, 110, 60, 0.3);
     }
     #bag h2 { font-size: 22px; letter-spacing: 5px; color: #f2703f; margin-bottom: 14px; }
@@ -137,7 +137,7 @@
         <li><kbd>←</kbd><span>向左转</span></li>
         <li><kbd>→</kbd><span>向右转</span></li>
         <li><kbd>Shift</kbd><span>跑步</span></li>
-        <li><kbd>F</kbd><span>上下载具</span></li>
+        <li><kbd>F</kbd><span>上下载具 / 穿脱滑雪板</span></li>
         <li><kbd>B</kbd><span>物品栏</span></li>
         <li><kbd>M</kbd><span>地图传送</span></li>
         <li><kbd>P</kbd><span>空中跳伞</span></li>
@@ -163,7 +163,7 @@
 
   <div id="map" class="hidden">
     <h2>海岛全景地图</h2>
-    <p>点击建筑名称或圆点传送 · 红箭头为当前位置 · 按 M 关闭</p>
+    <p>点击地名或圆点传送，雪坡按 F 滑雪 · 红箭头为当前位置 · 按 M 关闭</p>
   </div>
 
   <div id="hud" class="hidden">
@@ -192,6 +192,7 @@
   <script src="js/core/sand_v1.0.js"></script>
   <script src="js/buildings/architecture_v1.0.js"></script>
   <script src="js/buildings/haiyan_v1.0.js"></script>
+  <script src="js/buildings/dashuifa_v1.0.js"></script>
   <script src="js/buildings/egypt_v1.0.js"></script>
   <script src="js/buildings/simbel_v1.0.js"></script>
   <script src="js/buildings/buildings_a_v1.0.js"></script>
@@ -200,6 +201,7 @@
   <script src="js/buildings/japan_v1.0.js"></script>
   <script src="js/buildings/heritage_v1.0.js"></script>
   <script src="js/buildings/buildings_d_v1.0.js"></script>
+  <script src="js/vehicles/snowboard_v1.0.js"></script>
   <script src="js/vehicles/plane_v1.0.js"></script>
   <script src="js/vehicles/car_v1.0.js"></script>
   <script src="js/characters/walker_v1.0.js"></script>

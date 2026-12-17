@@ -71,7 +71,8 @@ function nubianMaterial(limestone=false) {
         float relief=.41*vein+.12*grain+.25*layers-.12*cracks;
         float wear=(vein-.5)*.61+(layers-.5)*.27+(grain-.5)*.34-cracks*.25;
         float recess=smoothstep(-2.,6.,p.z);
-        float shade=mix(.64,1.0,recess)+cliff*.055;
+        float back=smoothstep(25.,78.,-p.z);
+        float shade=mix(.64,1.0,recess)+cliff*.055+.19*back;
         shade*=1.-.52*(1.-smoothstep(-12.,0.,p.z))*(1.-smoothstep(3.,6.,abs(p.x)))*(1.-smoothstep(10.,14.,p.y));
         ${limestone ? "shade=.96;" : ""}
         shade*=.82+.18*smoothstep(.1,1.9,p.y);
@@ -89,8 +90,8 @@ function simbelRock(g) {
   const rng=mulberry32(6911);
   const rows=[];
   const outline=[[0,0],[0.4,13],[5,16],[14,15],[29,11],[37,1],[42,-22],
-    [31,-50],[12,-68],[-12,-76]];
-  const crest=[39,39,39,38,37,35,28,25,19,15];
+    [30,-54],[11,-79],[-12,-98]];
+  const crest=[39,39,39,38,37,35,30,22,10,0.4];
   for (const side of [-1,1]) {
     let prev;
     for (let j=0;j<=36;j++) {
@@ -108,7 +109,7 @@ function simbelRock(g) {
           row.push([x,y+noise*0.48,z+noise+(v>1 ? strata:0)-t**3*3]);
         }
       }
-      row.push([0,17*t-3,-76]);
+      row.push([0,3.2*t-3,-98]);
       if (prev) for (let i=1;i<row.length;i++) {
         const shade=(0.92+0.12*rng())*(i<7?0.75:1)*(j%9===2?0.86:1);
         panel(g,prev[i-1],prev[i],row[i],row[i-1],cliff.clone().multiplyScalar(shade));
@@ -136,9 +137,16 @@ function simbelRock(g) {
     const t=j/12;
     const row=rim.map(([x,y,z])=>{
       const inner=1-smoothstep(22,52,Math.abs(x));
-      const top=lerp(y,49+inner*8,1-(1-t)**(1.48+inner*3.48))+8*(1-inner)*t**6;
-      const erode=(rng()-0.5)*(1-t);
-      return [x*(1-t*t),top+erode*1.42,lerp(z,-17,t)+erode*2.2];
+      // 背坡向沙地逐渐收平，山脊偏向立面，避免圆锥状突起。
+      const rear=smoothstep(6,46,-z);
+      const u=lerp(1-(1-t)**(1.48+inner*3.48),smoothstep(0,1,t),rear);
+      const top=lerp(y,52,u)+2.7*Math.sin(t*Math.PI)*Math.sin(x*.13+z*.06);
+      const erode=(rng()-0.5)*(1-t)*(1-.85*rear);
+      const px=x*(1-t*t), pz=lerp(z,-21,t)+erode*2.2;
+      // 立面后的山脊逐渐展宽，与下方沙丘在同一个坡向相接。
+      const fade=smoothstep(22,83,-pz)*smoothstep(0,.42,t);
+      const crown=52-33*smoothstep(23,84,-pz)-.0038*px*px;
+      return [px,lerp(top,crown,fade)+erode*1.42-21*smoothstep(75,98,-pz)*fade,pz];
     });
     for (let i=1;i<row.length;i++)
       panel(g,prev[i-1],prev[i],row[i],row[i-1],cliff.clone().multiplyScalar(0.85+0.19*rng()));
@@ -146,9 +154,9 @@ function simbelRock(g) {
   }
   // 崖顶节理在檐口上方断续延伸，避免一整片均匀的垂直切面。
   for (let i=0;i<58;i++) {
-    const x=rng()*52-26, y=41+rng()*10;
-    g.ball(1,x,y,-1.02-(y-41)*0.39,rng()<0.6?cliff:wall,
-      1+rng()*3.28,0.14+rng()*0.67,0.62+rng()*0.81,0);
+    const x=rng()*48-24, y=40+rng()*7;
+    g.ball(1,x,y,-.7-(y-40)*.51,rng()<0.6?cliff:wall,
+      1+rng()*3.28,0.22+rng()*0.67,1.6+rng()*1.11,0);
   }
 }
 
@@ -453,6 +461,8 @@ function buildSimbel(b,s,scene) {
     b.box(21,9,17,side*47,0,2,c);
   }
   b.box(73,10,17,0,0,-41,c);
+  b.collision.at(s.x,s.h,s.z,s.ang);
+  for(let j=0;j<8;j++) b.collision.box(108-8*j,Math.max(1,32*(1-j/8)**1.6),5.4,0,0,-52-j*5,c);
   b.box(7.6,2.47,2.66,-14.96,0,20.34,c);
   b.box(10,9,1,0,0,-33,c);
   return {shell,details};

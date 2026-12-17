@@ -81,7 +81,12 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     }
     return y;
   }
-  function ground(x,z) { return Math.max(getHeight(x,z),deckAt(x,z)); }
+  function ground(x,z) {
+    // 跑道是可落地的实心路面，不作为架空桥面登记。
+    const runway=SITE.runway;
+    if(Math.abs(x-runway.x)<=13 && Math.abs(z-runway.z)<=105) return runway.h+.403;
+    return Math.max(getHeight(x,z),deckAt(x,z));
+  }
   function solid(x,z,r=0.5,height=3.45) {
     const y=ground(x,z);
     return top(x,z,r,y+1.28,y+height)>-Infinity;

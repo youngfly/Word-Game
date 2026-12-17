@@ -95,7 +95,7 @@ function boot() {
   const sandstorm = buildSandstorm(scene);
   const trees = buildTrees(scene);
   const clouds = buildClouds(scene);
-  const { places, volcano, mills, buildingDetails, waterClock } = buildLandmarks(scene);
+  const { places, volcano, mills, buildingDetails, waterClock, waterworks } = buildLandmarks(scene);
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
   const glow = GLOW.mesh(glowMat, false);
@@ -132,8 +132,10 @@ function boot() {
     Object.assign(blockers[id],{body,dims});
   }
   const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
+  const board=createSnowboard(scene,walker);
+  const avalanche=buildAvalanche(scene);
   let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / heli 直升机 / horse 马
-  const gv = () => (vehicle === 'moto' ? moto : vehicle === 'ship' ? ship : vehicle === 'horse' ? horse : car);   // 当前驾驶的地面/水面载具
+  const gv = () => (vehicle==='board' ? board : vehicle === 'moto' ? moto : vehicle === 'ship' ? ship : vehicle === 'horse' ? horse : car);   // 当前驾驶的地面/水面载具
   const focusPos = () => (vehicle === 'plane' ? plane.pos : vehicle === 'heli' ? heli.pos : vehicle ? gv().pos : walker.pos);
   const focusYaw = () => (vehicle === 'plane' ? plane.yaw : vehicle === 'heli' ? heli.yaw : vehicle ? gv().yaw : walker.yaw);
   let state = 'ready';   // ready 等待开始 → walk 步行 → takeoff 自动起飞 → fly 飞行 / drive 驾驶 / landing 降落 / chute 跳伞
@@ -147,6 +149,7 @@ function boot() {
   const keys = { up: false, down: false, left: false, right: false, boost: false, brake: false };
   const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'brake' };
   const HINT = {
+    board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
     walk: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 跑步　F 上载具　B 物品　M 地图　E 火山喷发',
     plane: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　P 跳伞　F 降落下机　B 物品　M 地图　E 火山喷发',
     ground: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下车　B 物品　M 地图　E 火山喷发',
@@ -220,6 +223,7 @@ function boot() {
     return false;
   }
   function leaveToWalk(msg) {
+    if(vehicle==='board') board.hide();
     vehicle = null; state = 'walk';
     walker.group.visible = true;
     $('edge').textContent = '已到世界边缘';
@@ -272,7 +276,7 @@ function boot() {
     if (vehicle==='plane'||vehicle==='heli') parkAircraft();
     else if (vehicle) { gv().speed=0; gv().steer=0; }
     if (worldMap.visible) worldMap.toggle();
-    arrive(spot,'已抵达'+site.name);
+    arrive(spot,'已抵达'+site.name+(site.id?.startsWith('ski')?'，按 F 穿上滑雪板':''));
   }
 
   function jump() {
@@ -332,10 +336,25 @@ function boot() {
     follow.lookAt(p.x,p.y+4,p.z);
   }
 
+  function equipBoard() {
+    if(vehicle || state!=='walk') { toast('请先步行到积雪坡面'); return; }
+    if(!board.mount(walker.pos,walker.yaw)) { toast('滑雪板仅限雪山积雪区，按 M 选择雪坡'); return; }
+    vehicle='board'; state='drive';
+    walker.group.visible=false;
+    $('hint').textContent=HINT.board;
+    if(bag.visible) bag.toggle();
+    toast('已穿上滑雪板，顺坡滑行，空格刹车');
+  }
+  function unstrap(msg) {
+    walker.pos.copy(board.pos); walker.yaw=board.yaw; walker.speed=0;
+    leaveToWalk(msg);
+    walker.sync(0);
+  }
   function toggleVehicle() {
+    if(vehicle==='board') { unstrap('已收起滑雪板'); return; }
     if (!vehicle) {
       const v = nearestVehicle();
-      if (v) enterVehicle(v); else toast('附近没有载具，靠近载具后再按 F');
+      if (v) enterVehicle(v); else if(board.canStand(walker.pos.x,walker.pos.z)) equipBoard(); else toast('附近没有载具，靠近载具后再按 F');
       return;
     }
     if (vehicle === 'plane') {
@@ -381,7 +400,7 @@ function boot() {
     if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') {   // M：全岛地图（不触发开始）
       const on = worldMap.toggle();
       if (on && bag.visible) bag.toggle();                        // 地图和物品栏只能同时开一个
-      toast(on ? '点击建筑名称或圆点传送' : '地图已关闭');
+      toast(on ? '点击建筑、雪坡名称或圆点传送' : '地图已关闭');
       return;
     }
     if (state==='chute' && (e.code==='KeyB' || e.key?.toLowerCase()==='b')) { toast('请先安全着陆'); return; }
@@ -397,7 +416,7 @@ function boot() {
       return;
     }
     if (e.code === 'KeyF' || e.key === 'f' || e.key === 'F') {   // F：上下载具
-      if (state !== 'ready') toggleVehicle();
+      if (state !== 'ready' && !e.repeat) toggleVehicle();
       return;
     }
     if (state === 'ready' && !e.ctrlKey && !e.metaKey && !e.altKey) start();
@@ -466,13 +485,19 @@ function boot() {
   // ---------- 地面载具（汽车 / 摩托车） ----------
   function drive(dt) {
     const g = gv();
-    g.step(dt, keys);
+    if(g===board) {
+      if(!board.step(dt,keys)) {unstrap('到达雪线，已自动收板');return;}
+    } else g.step(dt, keys);
     // 追尾镜头
     want.set(g.pos.x - Math.sin(g.yaw) * g.camDist, g.pos.y + g.camH, g.pos.z - Math.cos(g.yaw) * g.camDist);
     const camFloor = Math.max(getHeight(want.x, want.z), waterLevelAt(want.x, want.z)) + 2.5;
     if (want.y < camFloor) want.y = camFloor;
     follow.position.lerp(want, 1 - Math.exp(-dt * 7));
     look.set(g.pos.x + Math.sin(g.yaw) * 6, g.pos.y + 2.2, g.pos.z + Math.cos(g.yaw) * 6);
+    if(g===board) {
+      follow.position.y=Math.max(follow.position.y,getHeight(follow.position.x,follow.position.z)+2.6);
+      look.y=getHeight(look.x,look.z)+2;
+    }
     follow.lookAt(look);
     $('edge').classList.toggle('show', Math.hypot(g.pos.x, g.pos.z) > LIMIT - 70);
   }
@@ -495,6 +520,8 @@ function boot() {
     const near = nearestVehicle();
     if (near && near !== nearVeh) toast('按 F 上' + near.name);
     nearVeh = near;
+    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　B 物品　M 地图':HINT.walk;
+    if($('hint').textContent!==hint) $('hint').textContent=hint;
   }
 
   // ---------- 直升机 ----------
@@ -573,6 +600,7 @@ function boot() {
 
   // ---------- 物品栏（B 键）：点击载具 → 确认 → 立刻加载到自己身边 ----------
   const BAG = [
+    {id:'board',icon:'🏂',name:'滑雪板',rule:'仅限雪山积雪区，穿上即可滑行'},
     { id: 'plane', icon: '✈️', name: '小飞机', rule: '需要一块比较平整的地面', fail: '附近没有平整的空地，飞机需要一块平地' },
     { id: 'car', icon: '🚗', name: '小汽车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
     { id: 'moto', icon: '🏍️', name: '摩托车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
@@ -590,7 +618,7 @@ function boot() {
     const btn = e.target.closest('.bag-item');
     if (!btn) return;
     bagPick = BAG.find((it) => it.id === btn.dataset.id);
-    $('bagAsk').textContent = '把「' + bagPick.name + '」立刻加载到自己身边？';
+    $('bagAsk').textContent = bagPick.id==='board'?'在当前位置穿上滑雪板？':'把「' + bagPick.name + '」立刻加载到自己身边？';
     $('bagConfirm').classList.remove('hidden');
     btn.blur();
   });
@@ -620,6 +648,7 @@ function boot() {
     return null;
   }
   function summon(id) {
+    if(id==='board') {equipBoard();return;}
     const it = BAG.find((b) => b.id === id);
     if (vehicle === id) { toast('你已经在这个载具里了'); return; }
     if (vehicle === 'plane' || (vehicle === 'heli' && !heli.landed)) { toast('先降落再加载其他载具'); return; }
@@ -696,6 +725,7 @@ function boot() {
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
     waterClock.update(clockH,time,focus);
+    waterworks.update(time,focus);
     boats.update(time);
     lakeBoat.update(time);
     const ev = volcano.update(time, dt, focus);
@@ -709,6 +739,8 @@ function boot() {
     sandstorm.update(dt,time,camera);
     storm.update(dt, time, camera, sky.night);
     snow.update(dt, time, sky.night);
+    board.sync(dt,time);
+    avalanche.update(dt,focus);
     sky.update(camera, focus, clockH, dt, time);
     const beam = smoothstep(0.12, 0.45, sky.night);   // 驾驶中的地面载具在夜里自动开灯
     car.setBeam(vehicle === 'car' ? beam : 0);

@@ -122,8 +122,6 @@ function terrainColor(x, z, h, slope) {
     const rock = mix(ROCK, ROCK_D, n2);
     c = mix(c, rock, smoothstep(0.75, 1.15, slope) * smoothstep(4, 9, h));   // 陡坡露岩
     c = mix(c, rock, smoothstep(95, 130, h + n * 20) * 0.85);               // 高山岩石带
-    const snow = (1-smoothstep(-1020,-450,z))*smoothstep(125,150,h+n*28);
-    c = mix(c, SNOW, snow * (1 - smoothstep(1.3, 2.0, slope) * 0.7));
   }
   if (hr > 0.4) {
     // 高地迎风草坡、干旱林地和峡谷沉积岩，按同一组地貌权重过渡。
@@ -160,9 +158,7 @@ function terrainColor(x, z, h, slope) {
     if(summit<1) {
       const gully=summitGully(x,z);
       const lava=mix([0.2,0.23,0.3],[0.5,0.49,0.55],0.48+n2*0.32-gully*0.18);
-      const snowLine=235+54*gully+36*(n2-0.5);
-      const cap=mix(lava,SNOW,smoothstep(snowLine-16,snowLine+16,h));
-      c=mix(c,cap,(1-smoothstep(0.66,0.96,summit))*smoothstep(85,152,h));
+      c=mix(c,lava,(1-smoothstep(0.66,0.96,summit))*smoothstep(85,152,h));
     }
     // 河岸：沙色
     const rd = riverDist(x, z);
@@ -173,6 +169,11 @@ function terrainColor(x, z, h, slope) {
     const basalt=mix([0.16,0.14,0.13],[0.41,0.36,0.32],n2);
     c=mix(c,mix(pasture,basalt,smoothstep(0.28,0.87,slope)),smoothstep(0,3,h));
   }
+  const rear=SITE.simbel.x-x,across=z-SITE.simbel.z;
+  if(rear>0 && rear<177 && Math.abs(across)<140) {
+    const rockSkirt=(1-smoothstep(.45,1,Math.hypot((rear-21)/145,across/137)))*smoothstep(0,27,rear);
+    c=mix(c,mix([.51,.42,.32],[.79,.69,.56],n2),rockSkirt);
+  }
   const ridge=siteDistance(SITE.machu,x,z+134);
   if(ridge<324 && h>50) {
     const green=mix([0.20,0.37,0.14],[0.54,0.70,0.28],n);
@@ -181,13 +182,14 @@ function terrainColor(x, z, h, slope) {
   }
   const trail=inariDistance(x,z);
   if(trail<54) c=mix(c,mix([0.12,0.24,0.14],[0.38,0.51,0.21],n2),1-smoothstep(12,54,trail));
+  if(h>142) c=mix(c,SNOW,snowCover(x,z,h,slope));
   const shade = 0.94 + n2 * 0.12;
   return [c[0] * shade, c[1] * shade, c[2] * shade];
 }
 
 function buildTerrain(scene) {
   const pos = new Float32Array(N1 * N1 * 3), colr = new Float32Array(N1 * N1 * 3);
-  const cover=new Uint8Array(N1*N1);
+  const cover=new Uint8Array(N1*N1*3);
   const sandstone = new Uint8Array(N1 * N1), sand = new Uint8Array(N1 * N1);
   for (let iz = 0; iz < N1; iz++) {
     for (let ix = 0; ix < N1; ix++) {
@@ -198,12 +200,17 @@ function buildTerrain(scene) {
       const slope = Math.hypot((hr - hl) / (2 * CELL), (hd - hu) / (2 * CELL));
       const c = terrainColor(x, z, h, slope);
       sand[i] = 255*sandCover(x,z,h);
-      // 草原的远景、岛上的旱草和高地峭壁共用连续的斑驳纹理。
-      const patch=(Math.abs(x-RAPA.x)<435 && Math.abs(z-RAPA.z)<322) ||
-        (Math.abs(x-SITE.machu.x)<340 && Math.abs(z-SITE.machu.z+155)<354) ||
-        (Math.abs(x-SITE.maya.x)<117 && Math.abs(z-SITE.maya.z)<117);
-      cover[i]=255*smoothstep(0,4,h)*(patch?1:zoneWeight(SAVANNA,x,z)*(1-sand[i]/255));
+      const ice=snowCover(x,z,h,slope);
+      const shore=smoothstep(0.1,3.2,h)*(1-smoothstep(4.2,6.3,h));
       sandstone[i] = 255*zoneWeight(CANYON,x,z)*smoothstep(0.16,0.86,slope)*smoothstep(12,31,h);
+      const rock=Math.max(smoothstep(.52,1.15,slope),
+        smoothstep(96,152,h)*(1-zoneWeight(STEPPE,x,z)),sandstone[i]/255,
+        1-smoothstep(VOLCANO.r*.72,VOLCANO.r,Math.hypot(x-VOLCANO.x,z-VOLCANO.z)));
+      const dry=smoothstep(0,4,h)*(1-sand[i]/255)*(1-ice);
+      cover[3*i]=255*dry*(1-rock);
+      cover[3*i+1]=255*dry*rock;
+      cover[3*i+2]=255*ice;
+      sand[i]=Math.max(sand[i],255*shore*(1-rock));
       colr[i * 3] = lin(c[0]); colr[i * 3 + 1] = lin(c[1]); colr[i * 3 + 2] = lin(c[2]);
     }
   }
@@ -219,24 +226,44 @@ function buildTerrain(scene) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(colr, 3));
   g.setAttribute('sand',new THREE.BufferAttribute(sand,1,true));
-  g.setAttribute('cover',new THREE.BufferAttribute(cover,1,true));
+  g.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
   g.setAttribute('sandstone', new THREE.BufferAttribute(sandstone,1,true));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
   // 在片元上按海拔生成连续岩层，避免陡壁上相邻顶点跨过数层岩石。
   mesh.material.onBeforeCompile = shader => {
-    shader.vertexShader = 'attribute float cover; varying float vCover; attribute float sandstone; varying vec4 vRock;\n' +
+    shader.vertexShader = 'attribute vec3 cover; varying vec3 vCover; attribute float sandstone; varying vec4 vRock;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vRock = vec4(position, sandstone); vCover=cover;`);
-    shader.fragmentShader = 'varying float vCover; varying vec4 vRock;\n' +
+    shader.fragmentShader = 'varying vec3 vCover; varying vec4 vRock;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        if(vCover>0.001) {
-          vec2 field=vRock.xz+vRock.y*vec2(0.42,-0.27);
-          vec3 clumps=texture2D(sandMap,field*0.016).rgb-0.5;
-          vec3 flecks=texture2D(sandMap,field*0.094).rgb-0.5;
-          float mottling=clumps.g*0.89+flecks.g*0.57+flecks.r*0.35;
-          diffuseColor.rgb*=1.+vCover*(mottling+clumps.b*vec3(0.38,0.20,0.13));
+        // 同一套多尺度噪声，按高度与材质分开采样。远处由 mipmap 消除细纹闪烁。
+        vec2 field=vRock.xz+vRock.y*vec2(0.42,-0.27);
+        vec3 groundPatch=texture2D(sandMap,field*.013).rgb-.5;
+        vec3 fleck=texture2D(sandMap,field*.112).rgb-.5;
+        float nearTex=1.-smoothstep(.05,.64,length(fwidth(field)));
+        vec3 grit=texture2D(sandMap,field*.371).rgb-.5;
+        if(vCover.x>.001) {
+          vec2 blade=field*vec2(.41,.16)+fleck.gb*.13;
+          float straw=texture2D(sandMap,blade).r-.5;
+          float mottling=groundPatch.g*.84+fleck.g*.82+straw*.56+grit.g*.33;
+          diffuseColor.rgb*=1.+vCover.x*(mottling+groundPatch.b*vec3(.42,.26,.13));
+        }
+        if(vCover.y>.001) {
+          vec2 rockUV=vec2(vRock.x*.74+vRock.z*.81,vRock.y+.21*vRock.x-.15*vRock.z);
+          vec3 fault=texture2D(sandMap,rockUV*vec2(.033,.116)+groundPatch.gb*.07).rgb;
+          float seam=1.-smoothstep(.0,.084,abs(fault.b-.47+fleck.g*.18));
+          float ledge=sin(rockUV.y*2.9+9.*fault.g+groundPatch.g*11.);
+          diffuseColor.rgb*=1.+vCover.y*(.86*groundPatch.g+.81*fleck.g+.53*grit.r+.14*ledge*nearTex-.39*seam);
+        }
+        if(vCover.z>.001) {
+          vec2 snowUV=field*.08+groundPatch.gb*.044;
+          float ridge=sin(17.*snowUV.x+33.*snowUV.y+groundPatch.b*7.+fleck.g*1.6);
+          float facets=texture2D(sandMap,field*.145).r;
+          float drift=groundPatch.g*.32+fleck.g*.19+.065*ridge*nearTex+.29*(facets-.5);
+          float glint=smoothstep(.85,.99,facets+.11*sin(dot(cameraPosition,vec3(.22,.07,.12))+91.*grit.g));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.832,.91,1.)*(.97+drift)+glint*.38,vCover.z);
         }
         if (vRock.w > 0.01) {
           float bed = vRock.y + 2.7*sin(vRock.x*0.019+vRock.z*0.012) + 0.45*sin(vRock.z*0.1);
@@ -396,6 +423,9 @@ function buildWater(scene) {
       float detail = (sin(vWPos.x * 0.31 + uTime * 2.3) + sin(vWPos.y * 0.27 - uTime * 1.9)
                     + sin((vWPos.x * 0.7 + vWPos.y * 0.6) * 0.23 + uTime * 1.5) + sin((vWPos.x * 0.5 - vWPos.y * 0.8) * 0.19 - uTime * 1.2)) * 0.25 * fade * near;
       float crest = vWave + detail * 0.2;
+      vec2 swell=vWPos*vec2(.19,.32)-uTime*vec2(.81,.72);
+      float glimmer=sin(swell.y+1.3*cos(swell.x*.67)+detail)*.5+.5;
+      diffuseColor.rgb+=vec3(.055,.12,.14)*glimmer*near*smoothstep(.36,.78,crest);
       diffuseColor.rgb *= mix(0.74, 1.16, smoothstep(-1.3, 1.3, crest));
       diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.72, 1.2, crest) * 0.36;
       diffuseColor.rgb += vec3(0.05, 0.09, 0.11) * detail * 0.5;`);
@@ -432,9 +462,10 @@ function buildLakes(scene) {
     // 湖面只有细碎的波光，没有海浪。波光先做一次域扭曲，否则几组正弦叠出来是规则的点阵（远看像马赛克）
     shader.fragmentShader = 'uniform float uTime;\nvarying vec2 vWPos;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float near = 1.0 - smoothstep(300.0, 1400.0, length(vViewPosition));
-      vec2 q = vWPos * 0.05;
+      vec2 drain=vWPos.y<260.?vec2(-.43,.9):vec2(.81,.58);
+      vec2 q = (vWPos-drain*1.7*uTime)*.05;
       q += 0.7 * vec2(sin(q.y * 1.9 + uTime * 0.31), cos(q.x * 1.6 - uTime * 0.27));
-      float detail = (sin(q.x * 3.1 + uTime * 1.6) + sin(q.y * 2.7 - uTime * 1.3)
+      float detail = (sin(q.x * 3.1 + uTime * .23) + sin(q.y * 2.7 - uTime * .15)
                     + sin((q.x + q.y) * 2.3 + uTime * 1.1) + sin((q.x - q.y) * 1.9 - uTime * 0.9)) * 0.25 * near;
       diffuseColor.rgb *= 0.97 + detail * 0.14;
       diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.5, 0.95, detail) * 0.07;`);
@@ -479,14 +510,24 @@ function buildLakes(scene) {
 function riverStripPoints() {
   const runs = [];
   let cur = null;
+  // 河道已有水但岸堤会挡住湖面扇形。水带伸进真实湖岸以内才交给湖面。
+  const visible=p=>p && !LAKES.some(l=>lakeDist(l,p.x,p.z)<.94);
   for (let i = 0; i < RIVER.length; i++) {
     const p = RIVER[i], a = RIVER[i - 1], b = RIVER[i + 1];
-    if (!p.wet) { cur = null; continue; }                       // 湖里的采样点：河面水带在这里断开
-    const starts = !a || !a.wet || a.seg !== p.seg;            // 刚从湖里流出来（或新河段）
-    const ends = !b || !b.wet || b.seg !== p.seg;              // 马上流进湖里（或河段结束）
+    if (!visible(p)) { cur = null; continue; }                       // 湖里的采样点：河面水带在这里断开
+    const starts = !visible(a) || a.seg !== p.seg;            // 刚从湖里流出来（或新河段）
+    const ends = !visible(b) || b.seg !== p.seg;              // 马上流进湖里（或河段结束）
     if (starts) {
       cur = [];
       runs.push(cur);
+      if(!a) {
+        // 第一段上游河床是圆形泉眼，向山体内补半圆水面。
+        const len=Math.hypot(b.x-p.x,b.z-p.z);
+        for(let j=8;j>0;j--) {
+          const t=j*Math.PI/17,d=(p.hw+6)*Math.sin(t);
+          cur.push({x:p.x-d*(b.x-p.x)/len,z:p.z-d*(b.z-p.z)/len,s:p.s,hw:(p.hw+6)*Math.cos(t)});
+        }
+      }
       if (a) {
         // 从湖面进入河道，延伸覆盖岸线，保持湖面标高
         const dx = p.x - a.x, dz = p.z - a.z, len = Math.hypot(dx, dz) || 1;
@@ -561,7 +602,60 @@ function buildRiverField(pts) {
   return { tex, box: new THREE.Vector4(x0, z0, 1 / (W * C), 1 / (Hh * C)) };
 }
 
+// 两个湖的进、出水口由湖心流线连接。给表层泡沫统一的行程时间，过湖减速，陡坡加速。
+function buildCurrent(scene) {
+  const route=[];
+  for(const p of RIVER) {
+    const prev=route.at(-1);
+    if(prev && prev.seg!==p.seg) {
+      const l=LAKES[prev.seg];
+      route.push({x:l.x,z:l.z,s:l.level,seg:p.seg,hw:l.r*.25});
+    }
+    route.push(p);
+  }
+  let duration=0;
+  const times=[0];
+  for(let i=1;i<route.length;i++) {
+    const a=route[i-1],p=route[i],len=Math.hypot(a.x-p.x,a.z-p.z);
+    duration+=len/(1.74+11*Math.sqrt(Math.max(0,a.s-p.s)/len));
+    times.push(duration);
+  }
+  const n=1460,geo=new THREE.BufferGeometry(),rng=mulberry32(320);
+  const pos=new THREE.BufferAttribute(new Float32Array(n*6),3);
+  const offsets=Array.from({length:n},()=>[rng()*duration,(rng()-.5)*1.37,.21+rng()*.71]);
+  geo.setAttribute('position',pos);
+  const lines=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({
+    color:0xc3f9ff,transparent:true,opacity:.47,depthWrite:false}));
+  lines.name='河湖相连 · 漂沫';lines.frustumCulled=false;lines.renderOrder=3;
+  scene.add(lines);
+  const tip=new THREE.Vector3(),tail=new THREE.Vector3();
+  function at(sec,lateral,out) {
+    let i=1,last=times.length-1;
+    while(i<last) {
+      const m=(i+last)>>1;
+      if(times[m]<sec) i=m+1; else last=m;
+    }
+    const p=route[i-1],q=route[i],f=(sec-times[i-1])/(times[i]-times[i-1]);
+    const dx=q.x-p.x,dz=q.z-p.z;
+    const w=(lateral*lerp(p.hw,q.hw,f)+.62*Math.sin(.87*sec+17*lateral))/Math.hypot(dx,dz);
+    const x=lerp(p.x,q.x,f)+w*dz,z=lerp(p.z,q.z,f)-w*dx;
+    return out.set(x,lerp(p.s,q.s,f)+.089,z);
+  }
+  return t=>{
+    let count=0;
+    for(const [phase,offset,len] of offsets) {
+      const u=(t+phase)%duration;
+      if(u+len>=duration) continue;
+      const a=at(u,offset,tip),p=at(u+len,offset,tail);
+      if(a.y<.68 || a.distanceToSquared(p)>36) continue;
+      pos.setXYZ(count++,a.x,a.y,a.z);pos.setXYZ(count++,p.x,p.y,p.z);
+    }
+    geo.setDrawRange(0,count);pos.needsUpdate=true;
+  };
+}
+
 function buildRiver(scene) {
+  const updateCurrent=buildCurrent(scene);
   const pts = riverStripPoints();
   const pos = [], flow = [], side = [], idx = [];
   const ACROSS = 5;                       // 横截面上的顶点数（用来区分河心与岸边）
@@ -630,14 +724,14 @@ function buildRiver(scene) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.97, 1.0), (streak * 0.55 + bank * (0.15+0.21*ripple)) * (1.0 - seaMix));
         diffuseColor.rgb *= 0.82 + ripple * 0.28 * (1.0 - seaMix);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.010, 0.202, 0.352), seaMix);   // 海面的线性色
-        diffuseColor.a *= smoothstep(-0.3, 1.5, vWy);   // 贴近海平面时整条淡出，河口完全交给海面`);
+        diffuseColor.a *= smoothstep(0.0, 0.89, vWy);   // 贴近海平面时整条淡出，河口完全交给海面`);
     surfaceLight(shader,'0.158',true);
   };
   mat.polygonOffset=true; mat.polygonOffsetUnits=2; mat.polygonOffsetFactor=1;
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   scene.add(mesh);
-  return { mesh, update(t) { uniforms.uTime.value = t; } };
+  return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);} };
 }
 
 // ---------- 天空、昼夜、星空与灯光 ----------
@@ -882,14 +976,14 @@ function buildSnow(scene) {
   const px = [], pz = [], gy = [], sp = [], top = [], puffs = [];
   for (const m of MOUNTAINS) {
     if (m.h < 180) continue;                                  // 雪峰按高度生成降雪
-    const cy = m.h + 85;                                      // 雪云云底高度（高于山顶）
+    const cy = Math.max(m.h+94,500);                                      // 雪云云底高度（高于山顶）
     const n = m.h > 250 ? 4600 : 2600;
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.283, d = Math.sqrt(rng());         // 落点都在雪云的覆盖范围内
       const x = m.x + Math.cos(a) * d * m.rx * 0.8, z = m.z + Math.sin(a) * d * m.rz * 0.8;
       const h = getHeight(x, z);
-      if (h < 100) continue;                                  // 只落在雪线附近及以上
-      px.push(x); pz.push(z); gy.push(h); sp.push(20 + rng() * 16); top.push(cy);
+      if (snowCover(x,z,h)<.05) continue;                                  // 只落在雪线附近及以上
+      px.push(x); pz.push(z); gy.push(h); sp.push(7 + rng() * 12); top.push(Math.max(cy,h+20));
     }
     // 雪云：罩在雪山上空的一团云，雪从云底落下
     const np = Math.round((m.rx * m.rz) / 2000);

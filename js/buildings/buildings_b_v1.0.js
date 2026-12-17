@@ -14,7 +14,61 @@ function sailboat(b, x, z, ry, hull, sail) {
 }
 
 // ---------- 农场 ----------
-function buildFarm(b, s) {
+// 三套作物几何分别实例化，田垄间保留空隙，风场与岛上植被一致。
+function plantField(scene,x,y,z,kind) {
+  const g=new GeoBuilder(),plants=[],rng=mulberry32(5001+kind);
+  const leaf=col(0x61952f),dark=col(0x376527),gold=col(0xe8ac38);
+  function blade(a,h,len,w,color) {
+    const u=Math.sin(a),v=Math.cos(a);
+    const tip=(d,r,t)=>[u*d+v*r,h+t,v*d-u*r];
+    const mid=tip(len*.48,0,len*.54),end=tip(len,0,len*.27);
+    for(const sign of [-1,1]) {
+      const side=tip(len*.56,sign*w,len*.42);
+      g.tri([0,h,0],side,mid,color).tri(mid,side,end,sign>0?color:dark);
+    }
+  }
+  if(kind===0) {
+    g.cyl(.029,.073,2.12,0,0,0,leaf,6);
+    for(let i=0;i<9;i++) blade(i*2.43,.23+i*.18,.92-i*.048,.16,i%3?leaf:dark);
+    for(const s of [-1,1]) {
+      g.ball(.13,s*.14,1.24+s*.18,0,gold,1,2.06,1,0);
+      g.cone(.14,.44,s*.14,.98+s*.18,0,leaf,6);
+      g.tri([0,2,0],[s*.23,2.44,0],[s*.13,2.29,.053],gold);
+    }
+  } else if(kind===1) {
+    for(let j=0;j<4;j++) {
+      const a=j*2.4,u=.21*Math.sin(a),v=.21*Math.cos(a),h=1.09+rng()*.32;
+      g.tri([u-.032,0,v],[u+.032,0,v],[u,h+.17,v],gold);
+      g.tri([u,0,v-.032],[u,0,v+.032],[u,h+.17,v],gold);
+      for(let k=0;k<6;k++) {
+        const t=k%2===0?-1:1,b=h-.21+k*.065;
+        g.tri([u,b,v],[u+t*.116,b+.17,v+.035],[u,b+.132,v+.041],k%3?gold:P.hay);
+      }
+      blade(a,.32,.34,.055,col(0xb6a244));
+    }
+  } else {
+    for(let j=0;j<8;j++) blade(j*2.4,0,.69,.224,j%2?dark:leaf);
+    for(const s of [-1,1]) {
+      g.ball(.38,s*.43,.32,.25*s,col(0xea781b),1,.88,1,1);
+      for(let i=0;i<7;i++) {
+        const a=i*6.283/7;
+        g.ball(.182,s*.43+.23*Math.sin(a),.32,.25*s+.23*Math.cos(a),i%3?col(0xf28b20):col(0xd5691b),1,1.74,1,0);
+      }
+      g.cyl(.038,.068,.18,s*.43,.59,.25*s,dark,6);
+    }
+  }
+  const rows=[19,29,14][kind],cols=[32,57,20][kind];
+  for(let i=0;i<cols;i++) for(let j=0;j<rows;j++) {
+    const u=(i+.5+rng()*.27)/cols,v=(j+.5+rng()*.17)/rows;
+    plants.push({x:x-21+42*u,z:z-17+34*v,y:y+.24,s:.82+rng()*.33,ry:rng()*6.28,tint:.74+rng()*.42});
+  }
+  const mat=windBend(MAT.clone(),true);
+  const groups=[];
+  scatter(scene,g.geometry(),mat,plants,groups);
+  for(const {mesh} of groups) mesh.name=['作物 · 玉米','作物 · 麦穗','作物 · 南瓜'][kind];
+}
+
+function buildFarm(b,s,scene) {
   const rng = mulberry32(605);
   const y = s.h - 0.3;
   b.at(s.x - 50, y, s.z - 10, 0.25);                               // 谷仓
@@ -53,11 +107,12 @@ function buildFarm(b, s) {
   for (let i = 1; i <= 23; i++) b.detail().box(1.15,0.09,0.1,0,i*0.68,4.45,metal);
   house(b, s.x - 8, s.z + 14, 12, 10, 7.5, 5.5, P.wallWhite, P.roofRed, 0.4);   // 农舍
   for (const [hx, hz] of [[-30, 8], [-35, 14], [-27, 17]]) { b.at(s.x + hx, y, s.z + hz, 0); b.cyl(2.2, 2.2, 2.6, 0, 0, 0, P.hay, 10); }
-  const crops = [col(0x7cc24a), col(0xf2c94c), col(0xf2994a)];
   [[40, -40], [40, 12], [-40, 52]].forEach(([fx, fz], i) => {       // 田地与篱笆
     b.at(s.x + fx, y, s.z + fz, 0);
     b.box(44, 0.5, 36, 0, 0, 0, P.soil);
-    for (let r = 0; r < 6; r++) b.box(40, 0.8, 3.2, 0, 0.5, -14 + r * 5.6, crops[i]);
+    const rows=[19,29,14][i];
+    for(let j=0;j<rows;j++) b.detail().box(42,.12,24/rows,0,.49,-17+34*(j+.5)/rows,col(0x754225));
+    plantField(scene,s.x+fx,s.h,s.z+fz,i);
     for (const sz of [-19, 19]) {
       b.box(46, 0.3, 0.3, 0, 1.5, sz, P.woodL); b.box(46, 0.3, 0.3, 0, 0.8, sz, P.woodL);
       for (let k = -23; k <= 23; k += 5.75) b.box(0.4, 2, 0.4, k, 0, sz, P.wood);

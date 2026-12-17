@@ -214,11 +214,13 @@ function buildMesaTown(b,s) {
 }
 
 // 稀树草原院落，围绕中央树荫留出通向牧场的缺口。
-function buildGrassVillage(b,s) {
+function buildGrassVillage(b,s,scene) {
   const ochre=col(0xbd6339), lime=col(0xf4d8b0), reed=col(0xb9863e);
   const rng=mulberry32(510);
   b.at(s.x,s.h,s.z);
-  b.cyl(61,62,0.36,0,-0.28,0,col(0xc3985b),24);
+  const yard=new GeoBuilder().at(s.x,s.h,s.z);
+  yard.cyl(61,62,.36,0,-.28,0,col(0xbd955c),48);
+  relicMesh(scene,yard,'村寨 · 夯土地坪',0);
   b.cyl(0.74,1.32,9,0,0,0,P.woodD,8);
   for (let i=0;i<6;i++) {
     const a=i*Math.PI/3, x=Math.sin(a)*5,z=Math.cos(a)*5;
@@ -229,19 +231,74 @@ function buildGrassVillage(b,s) {
     if (i===2 || i===9) continue;
     const a=i*Math.PI/8, r=39+16*(i%2), w=5.2+rng()*2.2;
     b.at(s.x+Math.sin(a)*r,s.h-0.2,s.z+Math.cos(a)*r,a+Math.PI);
-    b.cyl(w,w+0.33,5.9,0,0,0,ochre,20);
-    for (const y of [0.45,4.2,5.17]) b.cyl(w+0.43-y*0.055,w+0.44-y*0.055,0.33,0,y,0,lime,20);
-    b.box(2.36,3.82,0.54,0,0.19,w+0.24,P.woodD);
-    b.box(2.96,0.38,0.86,0,4,w+0.27,P.woodD);
-    for (let k=0;k<4;k++) {
-      const radius=w+1.56;
-      b.cyl(radius*(3-k)/4+0.24,radius*(4-k)/4+0.38,1.58,0,5.59+k*1.47,0,k%2 ? P.woodL : reed,20);
+    // 篱笆夯土墙和向心木门，墙裙用三角带、菱形和彩泥交替围合。
+    const earth=[ochre,col(0xc78249),col(0xb85f37),col(0xd7995d)][i%4];
+    const ink=col(0x513026),fiber=col(0xd8ad60), straw=col(0xa67537);
+    const ht=4.94+rng()*1.3,peak=w*(.88+rng()*.41);
+    const d=b.detail();
+    b.cyl(w,w+.32,ht,0,0,0,earth,32);
+    b.cyl(w+.38,w+.54,.67,0,0,0,ink,32);
+    for(const y of [.69,1.04,ht-1.57,ht-.42]) d.cyl(w+.39-y*.054,w+.4-y*.054,.15,0,y,0,lime,32);
+    for(let j=0;j<36;j++) {
+      d.at(b.ox,b.oy,b.oz,b.ry);
+      const a=j*Math.PI/18;
+      const vert=(t,y)=>[Math.sin(a+t)*(w+.41-y*.052),y,Math.cos(a+t)*(w+.41-y*.052)];
+      d.tri(vert(-.086,ht-1.43),vert(0,ht-.49),vert(.086,ht-1.43),j%2?ink:lime);
+      if(j%3===0 && j!==0) {
+        const p=vert(0,.3),q=vert(0,ht+.04);
+        beam(d,p,q,.177,P.woodD);
+        beam(d,q,vert(0,ht-1.24).map((v,k)=>k===1?v:v*1.16),.122,P.wood);
+      }
+      if(j===9||j===27||j===18) {
+        const face=b.detail(0,0,0,a);
+        face.box(1.74,1.49,.14,0,1.92,w+.23,ink);
+        for(let k=-2;k<=2;k++) face.box(.093,1.51,.15,k*.32,1.92,w+.35,P.woodL);
+        face.box(2.04,.23,.6,0,1.82,w+.31,P.woodD);
+      }
     }
-    b.cyl(0.1,0.38,1.2,0,11.53,0,P.woodD,8);
-    for (let j=0;j<16;j++) {
-      const u=j*Math.PI/8;
-      b.detail().box(0.69,0.55,0.16,Math.sin(u)*(w+0.1),4.57,Math.cos(u)*(w+0.1),P.woodD,u);
+    b.at(s.x+Math.sin(a)*r,s.h-.2,s.z+Math.cos(a)*r,a+Math.PI);
+    const face=b.detail();
+    face.box(2.82,3.82,.38,0,.2,w+.39,ink);
+    for(let k=-3;k<=3;k++) face.box(.334,3.49,.22,k*.341,.23,w+.54,k%2?P.wood:P.woodD);
+    for(const y of [.7,2.84,3.74]) face.box(2.8,.18,.3,0,y,w+.59,P.woodL);
+    for(const sign of [-1,1]) {
+      b.cyl(.111,.164,3.9,sign*1.83,.12,w+2.65,P.woodD,8);
+      beam(face,[sign*1.83,3.96,w+2.65],[sign*1.83,4.56,w],.19,P.woodD);
     }
+    for(let n=-15;n<=15;n++) beam(face,[n*.15,4.57,w-.25],[n*.15,3.77,w+3.18+rng()*.28],.18,n%3?straw:fiber,.28);
+    b.cyl(.23,w+1.82,peak,0,ht-.24,0,reed,34);
+    for(let j=0;j<144;j++) {
+      const angle=j*Math.PI/72;
+      const tip=(a,t,h)=>[Math.sin(a)*t,h,Math.cos(a)*t];
+      const radius=w+1.86+rng()*.47;
+      const bottom=ht-.52+rng()*.42;
+      d.at(b.ox,b.oy,b.oz,b.ry);
+      d.tri(tip(angle-.029,radius,bottom),tip(angle+.029,radius,bottom+.07),
+        tip(angle,.28,ht+peak-.09),[straw,fiber,reed,P.hay][Math.floor(rng()*4)]);
+      if(!(j%3)) beam(d,tip(angle,radius,bottom-.18),tip(angle,radius*.51,ht+peak*.48),.064,straw);
+    }
+    for(let j=1;j<=3;j++) {
+      const t=j/4;
+      d.cyl((w+2.3)*(1-t)+.08,(w+2.3)*(1-t)+.18,.145,0,ht-.31+t*peak,0,P.woodD,40);
+    }
+    b.cyl(.18,.45,1.16,0,ht+peak-.49,0,P.woodD,10);
+    d.cyl(.52,.28,.59,0,ht+peak+.44,0,fiber,14);
+    // 门旁陶罐与藤编盛粮筐。
+    for(let j=0;j<3;j++) {
+      const u=2.88+j*.71,z=w+.76-j*.49;
+      d.ball(.46,u,.75,z,j%2?fiber:ochre,1,1.28,1,1);
+      d.cyl(.31,.22,.21,u,1.23,z,ink,12);
+      d.cyl(.34,.31,.1,u,1.41,z,lime,12);
+    }
+  }
+  for(let i=0;i<5;i++) {
+    const a=.35+i*1.29;
+    b.at(s.x+Math.sin(a)*23,s.h,s.z+Math.cos(a)*23,a);
+    for(const x of [-1.28,1.28]) for(const z of [-1.28,1.28]) b.cyl(.18,.24,1.84,x,0,z,P.woodD,7);
+    b.cyl(2.33,1.97,3.47,0,1.28,0,reed,24);
+    for(let j=0;j<11;j++) b.detail().cyl(2.05+j*.035,2.065+j*.035,.073,0,1.43+j*.313,0,P.woodD,24);
+    b.cone(3.01,2.22,0,4.73,0,P.hay,20);
+    b.box(1.11,1.34,.19,0,2.24,2.29,P.woodD);
   }
 }
 
@@ -253,7 +310,7 @@ function buildLandmarks(scene) {
   buildVillage(places, SITE.village);
   buildLakeVillage(places, SITE.lakeVillage);
   buildPagoda(places, SITE.pagoda);
-  buildFarm(places, SITE.farm);
+  buildFarm(places,SITE.farm,scene);
   buildHarbor(places, SITE.harbor);
   buildBeach(places, SITE.beach);
   buildLighthouse(places, SITE.lighthouse);
@@ -266,12 +323,14 @@ function buildLandmarks(scene) {
   buildRome(places, SITE.rome);
   buildChinaGarden(places, SITE.garden);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
+  const waterworks=buildDashuifa(places,SITE.dashuifa,scene);
   buildMosque(places, SITE.mosque);
   buildMesaTown(places, SITE.mesa);
-  buildGrassVillage(places, SITE.savanna);
+  buildGrassVillage(places,SITE.savanna,scene);
   buildRapaNui(places,scene,SITE.moai);
   buildKukulkan(places,scene,SITE.maya);
   buildMachuPicchu(places,scene,SITE.machu);
+  buildAlpineRocks(places,scene);
   buildIsland(places);
   const volcano = buildVolcano(places, scene);
   const mills = buildWindmills(places, SITE.windmill, scene);
@@ -283,5 +342,5 @@ function buildLandmarks(scene) {
   for(const n of places.collision.p) places.p.push(n);
   places.collision=null;
   const buildingDetails = places.addDetails(scene);
-  return { places, volcano, mills, buildingDetails, waterClock };
+  return { places, volcano, mills, buildingDetails, waterClock, waterworks };
 }

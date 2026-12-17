@@ -12,12 +12,12 @@ function createWorldMap(grid, host, miniHost, travel) {
   const base = mk(BASE_PX), bg = base.getContext('2d');   // 地形底图只画一次
   const mini = mk(MINI_PX), mg = mini.getContext('2d');    // 右上角小地图
   if (miniHost) miniHost.appendChild(mini);
-  // 全岛视图默认居中于两岛之间，驶入远海后平移以保留玩家标记。
+  // 全岛视图默认覆盖三座岛，驶入远海后平移以保留玩家标记。
   let left, north;
   const px = x => (x-left)*ATLAS_SCALE, py = z => (z-north)*ATLAS_SCALE;
-  const destinations=[...SITES,INARI,{...SPHINX,id:'sphinx',name:'狮身人面像',r1:49,ang:1.04}];
+  const destinations=[...SITES,...SKI_STARTS,INARI,{...SPHINX,id:'sphinx',name:'狮身人面像',r1:49,ang:1.04}];
   const landmarks = [
-    ...FORESTS, STEPPE, SAVANNA, ...LAKES, ...MOUNTAINS.filter(m=>m.name),
+    ...FORESTS, STEPPE, SAVANNA, ...LAKES,
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
     {name:CANYON.name,x:-812,z:431}
   ];
@@ -117,6 +117,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z),'#214e48',18);
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
+      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[57,23],
       moai:[48,23], maya:[-69,-18], machu:[-57,-24],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
       lakeVillage:[26,27], garden:[12,-23], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],

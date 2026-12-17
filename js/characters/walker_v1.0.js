@@ -1,81 +1,149 @@
 /* 云端漫游 v1.0 · 行人：在机场出生的人物，可在地面行走（碰撞规则与载具一致，另外会被停着的载具挡住） */
 'use strict';
 
+// 按骨骼合并几何时保留曲面的顶点法线，避免脸和关节出现平面三角斑。
+const PERSON_MAT=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+class FigurePart extends GeoBuilder {
+  constructor(){super();this.normals=[];}
+  add(geo,tint,matrix) {
+    const shape=geo.index?geo.toNonIndexed():geo;
+    super.add(shape,tint,matrix);
+    for(const n of shape.attributes.normal.array) this.normals.push(n);
+    return this;
+  }
+  geometry() {
+    const g=super.geometry();
+    g.setAttribute('normal',new THREE.Float32BufferAttribute(this.normals,3));
+    return g;
+  }
+  oval(x,y,z,w,h,d,color,angle=0,n=16) {
+    this.add(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),color,this.xf(x,y,z,0,0,angle,w,h,d));
+  }
+  seam(points,r,color) {
+    const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+    this.add(new THREE.TubeGeometry(path,Math.max(6,points.length*3),r,6),color);
+  }
+  profile(rows,tint,depth=1) {
+    const line=new THREE.SplineCurve(rows.map(([y,r])=>new THREE.Vector2(r,y)));
+    this.add(new THREE.LatheGeometry(line.getPoints(rows.length*3),36),tint,this.xf(0,0,0,0,0,0,1,1,depth));
+  }
+}
+
 function buildPerson(scene) {
-  const group = new THREE.Group();
-  group.rotation.order = 'YXZ';
-  const SKIN = col(0xf7c9a3), SKIN_D = col(0xe0a87a), SHIRT = col(0xf2703f), SHIRT_D = col(0xd95a2a);
-  const PANTS = col(0x4f6b8f), PANTS_D = col(0x3a5270), CAP = col(0xffd23f), CAP_D = col(0xe0b820);
-  const HAIR = col(0x5a3a20), SHOE = col(0x3a2a1e), SHOE_D = col(0x2a1a0e);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
-
-  // 躯干：上身 + 衣领 + 腰带（上身从腰 1.15 到肩 2.15）
-  b.bevel(0.9, 1.0, 0.55, 0, 1.15, 0, SHIRT);                           // 上身
-  b.box(0.95, 0.13, 0.58, 0, 2.02, 0, SHIRT_D);                       // 衣领
-  b.box(0.95, 0.2, 0.6, 0, 1.1, 0, PANTS);                            // 腰带
-  b.box(0.15, 0.15, 0.05, 0, 1.12, 0.31, col(0xc9a832));              // 皮带扣
-
-  // 脖子
-  b.cyl(0.2, 0.23, 0.25, 0, 2.13, 0, SKIN, 8);
-
-  // 头：脸 + 头发 + 耳朵 + 眼睛 + 鼻子 + 嘴（头心在 2.8，脖子以上）
-  b.ball(0.5, 0, 2.8, 0, SKIN, 1, 1, 1, 1);                           // 脸
-  b.ball(0.52, 0, 2.81, -0.08, HAIR, 1, 0.72, 1, 1);                 // 头发（后脑）
-  b.ball(0.45, 0, 2.95, 0.15, HAIR, 1, 0.7, 0.9, 1);                 // 头发（头顶）
-  for (const sx of [-1, 1]) {
-    b.ball(0.12, sx * 0.48, 2.8, 0, SKIN_D, 1, 0.8, 0.9, 1);          // 耳朵
-    b.ball(0.07, sx * 0.18, 2.95, 0.42, P.dark, 1, 1, 1, 0);          // 眼睛
-    b.ball(0.04, sx * 0.12, 2.92, 0.44, P.white, 1, 1, 1, 0);         // 眼白
-  }
-  b.box(0.12, 0.15, 0.1, 0, 2.7, 0.48, SKIN_D);                       // 鼻子
-  b.box(0.2, 0.06, 0.05, 0, 2.55, 0.47, col(0xc97070));               // 嘴
-
-  // 帽子：帽身 + 帽檐 + 帽顶装饰
-  b.ball(0.56, 0, 3.01, -0.04, CAP, 1, 0.67, 1, 2);                   // 帽身
-  b.bevel(0.75, 0.08, 0.5, 0, 2.85, 0.42, CAP);                         // 帽檐
-  b.box(0.75, 0.04, 0.3, 0, 2.88, 0.42, CAP_D);                       // 帽檐下沿
-  b.ball(0.1, 0, 3.38, -0.1, col(0xf25f4c), 1, 1, 1, 1);              // 帽顶小球
-
-  // 帆布背包、卷毯与皮扣
-  const canvas = col(0x247f83), seam = col(0x174659);
-  b.bevel(0.77, 0.82, 0.38, 0, 1.26, -0.41, seam);
-  b.bevel(0.71, 0.72, 0.32, 0, 1.31, -0.48, canvas);
-  b.bevel(0.56, 0.31, 0.13, 0, 1.36, -0.66, seam);
-  b.bevel(0.58, 0.13, 0.15, 0, 1.57, -0.66, canvas);
-  b.box(0.12, 0.09, 0.03, 0, 1.54, -0.74, P.gold);
-  b.add(new THREE.CylinderGeometry(0.14, 0.14, 0.88, 12), P.wallCream, b.xf(0, 2.02, -0.49, 0, 0, Math.PI/2));
-  for (const s of [-1, 1]) {
-    b.add(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 12), P.woodD, b.xf(s*0.24, 2.02, -0.49, 0, 0, Math.PI/2));
-    b.bevel(0.11, 0.82, 0.1, s*0.31, 1.34, 0.26, seam);
-    b.box(0.12, 0.08, 0.11, s*0.31, 1.62, 0.26, P.gold);
-  }
-  group.add(b.mesh(MAT));
-
-  // 四肢：髋/肩 → 膝/肘 → 踝/腕，逐级嵌套，走路时关节依次摆动
-  const joint = (parent, x, y) => { const g = new THREE.Group(); g.position.set(x, y, 0); parent.add(g); return g; };
-  const part = (parent, fn) => { const lb = new GeoBuilder().at(0, 0, 0, 0); fn(lb); parent.add(lb.mesh(MAT)); };
-  const leg = (sx) => {
-    const hip = joint(group, sx * 0.24, 1.15);
-    part(hip, (lb) => lb.bevel(0.38, 0.55, 0.4, 0, -0.55, 0, PANTS));                   // 大腿
-    const knee = joint(hip, 0, -0.55);
-    part(knee, (lb) => { lb.box(0.34, 0.42, 0.36, 0, -0.42, 0, PANTS_D); lb.box(0.36, 0.08, 0.38, 0, -0.45, 0, PANTS); });   // 小腿 + 裤脚
-    const ankle = joint(knee, 0, -0.45);
-    part(ankle, (lb) => { lb.bevel(0.36, 0.15, 0.5, 0, -0.15, 0.06, SHOE); lb.box(0.38, 0.06, 0.52, 0, -0.15, 0.06, SHOE_D); });   // 鞋
-    return { hip, knee, ankle };
+  const group=new THREE.Group();
+  group.rotation.order='YXZ';
+  const skin=col(0xffc69a),warm=col(0xe89a73),hair=col(0x452c24),brown=col(0x73432a);
+  const orange=col(0xf67536),rust=col(0xb94428),cream=col(0xffefce);
+  const blue=col(0x476a92),navy=col(0x253851),gold=col(0xffbb2e),lemon=col(0xffd541);
+  const teal=col(0x208a8d),trim=col(0x134558);
+  const joint=(parent,x,y,z=0)=>{
+    const node=new THREE.Group();
+    node.position.set(x,y,z);parent.add(node);return node;
   };
-  const arm = (sx) => {
-    const shoulder = joint(group, sx * 0.62, 2.0);
-    part(shoulder, (lb) => { lb.bevel(0.26, 0.42, 0.28, 0, -0.42, 0, SHIRT); lb.box(0.28, 0.1, 0.3, 0, -0.1, 0, SHIRT_D); });   // 上臂 + 袖口
-    const elbow = joint(shoulder, 0, -0.42);
-    part(elbow, (lb) => lb.box(0.22, 0.4, 0.24, 0, -0.4, 0, SKIN));                  // 前臂
-    const wrist = joint(elbow, 0, -0.4);
-    part(wrist, (lb) => lb.box(0.2, 0.2, 0.2, 0, -0.2, 0, SKIN_D));                  // 手
-    return { shoulder, elbow, wrist };
-  };
-  const legL = leg(-1), legR = leg(1), armL = arm(-1), armR = arm(1);
-
+  function part(parent,draw) {
+    const b=new FigurePart();
+    draw(b);
+    parent.add(b.mesh(PERSON_MAT));
+  }
+  part(group,b=>{
+    b.profile([[1.12,.05],[1.16,.43],[1.38,.41],[1.88,.48],[2.04,.47],[2.14,.31],[2.16,.01]],orange,.66);
+    b.profile([[1.11,.41],[1.15,.46],[1.26,.45],[1.29,.41]],navy,.69);
+    b.bevel(.156,.115,.054,0,1.13,.32,P.gold);
+    b.cyl(.167,.204,.29,0,2.1,0,skin,24);
+    b.oval(0,2.126,0,.36,.09,.266,rust);
+    b.oval(0,2.16,0,.29,.071,.24,cream);
+    b.seam([[0,1.28,.288],[0,1.78,.33],[0,1.99,.326],[0,2.12,.247]],.012,rust);
+    b.bevel(.056,.082,.042,0,1.926,.329,P.gold);
+    b.bevel(.79,.87,.37,0,1.22,-.421,trim);
+    b.bevel(.715,.78,.35,0,1.266,-.49,teal);
+    b.bevel(.594,.347,.134,0,1.305,-.67,trim);
+    b.bevel(.619,.137,.176,0,1.55,-.666,teal);
+    b.bevel(.097,.123,.039,0,1.51,-.761,gold);
+    b.add(new THREE.CylinderGeometry(.145,.145,.88,28),cream,b.xf(0,2.045,-.513,0,0,Math.PI/2));
+    for(const s of [-1,1]) {
+      b.add(new THREE.CylinderGeometry(.157,.157,.064,24),brown,b.xf(s*.25,2.045,-.513,0,0,Math.PI/2));
+      for(const r of [.055,.109]) b.add(new THREE.TorusGeometry(r,.009,5,22),brown,b.xf(s*.443,2.045,-.513,Math.PI/2));
+      b.seam([[s*.34,1.31,.175],[s*.308,1.77,.247],[s*.35,2.094,.16],[s*.33,2.14,-.161],[s*.32,1.9,-.37]],.062,trim);
+      b.bevel(.125,.087,.054,s*.314,1.61,.282,gold);
+      b.oval(s*.353,1.506,-.469,.082,.2,.151,trim);
+      b.seam([[s*.247,1.58,-.75],[s*.243,1.364,-.75],[s*.13,1.339,-.75],[0,1.34,-.75]],.007,cream);
+    }
+  });
+  const head=joint(group,0,2.76);
+  part(head,b=>{
+    b.profile([[-.464,.01],[-.436,.16],[-.35,.314],[-.217,.436],[-.074,.477],
+      [.112,.486],[.273,.43],[.428,.25],[.48,.001]],skin,.969);
+    b.oval(0,.014,-.14,.515,.462,.416,hair,0,32);
+    for(let i=-4;i<=4;i++) b.oval(i*.091,-.137,-.427+i*i*.012,.127,.208,.095,i%2?hair:brown,.17*i);
+    for(const s of [-1,1]) {
+      b.oval(s*.479,-.043,-.007,.103,.134,.084,skin);
+      b.oval(s*.506,-.046,.053,.049,.074,.035,warm);
+      b.oval(s*.44,.101,.132,.079,.174,.127,hair,s*.15);
+      b.oval(s*.176,.025,.435,.099,.116,.043,cream,0,24);
+      b.oval(s*.17,.022,.461,.068,.093,.038,brown,0,24);
+      b.oval(s*.17,.032,.483,.049,.072,.023,col(0x24191a));
+      b.oval(s*.17-.017,.068,.504,.018,.022,.01,P.white);
+      b.oval(s*.17+.018,.002,.504,.009,.009,.006,cream);
+      b.seam([[s*.085,.061,.463],[s*.168,.14,.447],[s*.27,.05,.422]],.013,hair);
+      b.seam([[s*.097,.174,.452],[s*.174,.195,.421],[s*.264,.17,.381]],.019,brown);
+      for(let i=0;i<3;i++) b.oval(s*(.223+i*.031),-.099+i%2*.02,.409-i*.02,.012,.011,.01,warm);
+    }
+    b.oval(0,-.091,.451,.062,.055,.061,skin);
+    b.oval(0,-.115,.475,.044,.021,.021,warm);
+    b.seam([[-.127,-.185,.429],[-.069,-.216,.429],[0,-.224,.427],[.069,-.216,.429],[.127,-.185,.429]],.012,col(0x9f493d));
+    // 帽身只保留上半球，帽沿和眉毛之间留出完整额头。
+    b.add(new THREE.SphereGeometry(1,40,14,0,Math.PI*2,0,1.73),lemon,b.xf(0,.313,-.067,0,0,0,.566,.368,.575));
+    b.oval(0,.277,.429,.467,.047,.386,gold,0,36);
+    b.oval(0,.297,.429,.469,.04,.388,lemon,0,36);
+    for(let j=0;j<6;j++) {
+      const a=j*Math.PI/3;
+      b.seam(Array.from({length:8},(_,i)=>{
+        const t=i*.226;return [.568*Math.sin(a)*Math.cos(t),.313+.37*Math.sin(t),-.067+.577*Math.cos(a)*Math.cos(t)];
+      }),.008,gold);
+    }
+    b.oval(0,.689,-.067,.073,.048,.073,rust);
+    b.oval(0,.459,.461,.116,.101,.041,trim);
+    b.seam([[-.069,.432,.501],[0,.498,.503],[.069,.432,.501]],.015,cream);
+  });
+  function leg(side) {
+    const hip=joint(group,side*.228,1.15),knee=joint(hip,0,-.55),ankle=joint(knee,0,-.45);
+    part(hip,b=>{
+      b.profile([[-.61,.02],[-.55,.158],[-.271,.19],[-.04,.21],[.078,.183],[.098,.01]],blue,1.11);
+      b.seam([[side*.208,-.011,0],[side*.185,-.297,.024],[side*.153,-.538,.018]],.011,navy);
+      b.bevel(.071,.194,.218,side*.174,-.371,.012,navy);
+      b.bevel(.085,.061,.23,side*.177,-.247,.012,blue);
+    });
+    part(knee,b=>{
+      b.profile([[-.45,.118],[-.346,.168],[-.136,.16],[.022,.16],[.104,.008]],blue,1.09);
+      b.cyl(.177,.184,.089,0,-.435,0,navy,22);
+    });
+    part(ankle,b=>{
+      b.oval(0,-.055,.062,.196,.106,.301,navy);
+      b.oval(0,-.012,.058,.186,.116,.289,brown);
+      for(let i=0;i<3;i++) b.oval(0,.095-i*.009,.079+i*.047,.109,.011,.014,cream);
+    });
+    return {hip,knee,ankle};
+  }
+  function arm(side) {
+    const shoulder=joint(group,side*.537,1.995),elbow=joint(shoulder,0,-.42),wrist=joint(elbow,0,-.4);
+    part(shoulder,b=>{
+      b.profile([[-.423,.119],[-.348,.152],[-.063,.179],[.066,.145],[.12,.002]],orange,1.09);
+      b.cyl(.167,.161,.078,0,-.414,0,rust,20);
+      b.cyl(.165,.165,.022,0,-.383,0,cream,20);
+    });
+    part(elbow,b=>{
+      b.profile([[-.429,.085],[-.27,.107],[-.063,.124],[.053,.091],[.079,.008]],skin);
+      if(side<0){b.cyl(.123,.116,.071,0,-.389,0,trim,18);b.oval(-.113,-.35,0,.021,.064,.065,gold);}
+    });
+    part(wrist,b=>{
+      b.oval(0,-.076,0,.096,.127,.117,skin);
+      b.oval(-side*.065,-.078,.093,.046,.078,.057,skin,.35*side);
+      for(let i=0;i<4;i++) b.oval(0,-.156,(i-1.5)*.049,.074,.069,.031,skin);
+    });
+    return {shoulder,elbow,wrist};
+  }
   scene.add(group);
-  return { group, legL, legR, armL, armR };
+  return {group,head,legL:leg(-1),legR:leg(1),armL:arm(-1),armR:arm(1)};
 }
 
 // 同一个角色骨架，通过髋、膝和肩部的姿态适配不同坐骑。
@@ -104,7 +172,7 @@ function createWalker(scene, grid, start, blockers) {
   // 这个位置能不能站：不能进水、不能太陡、不能压到建筑或树、不能撞上停着的载具
   function canStand(x, z) {
     if (Math.hypot(x, z) > LIMIT - 40) return false;                   // 世界边缘
-    if (!grid.dry(x,z) || grid.slope(x,z)>0.95) return false;
+    if (!grid.dry(x,z) || grid.slope(x,z)>(snowCover(x,z)>.28?1.52:0.95)) return false;
     return !grid.solid(x,z,HW,3.45) && !parkedOverlap(blockers,x,z,HW);
   }
   w.canStand = canStand;
