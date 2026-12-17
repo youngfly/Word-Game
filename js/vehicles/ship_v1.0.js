@@ -1,7 +1,7 @@
 /* 云端漫游 v1.0 · 轮船：只能在水面上行驶的载具（水太浅会搁浅，码头、栈桥、礁石都会挡住） */
 'use strict';
 
-const SHIP_DIMS = { HW: 3.0, HL: 7.5, maxF: 24, maxR: 8, maxBoost: 34, acc: 9, brake: 14, reverse: 6, drag: 3.5, turn: 0.75, camDist: 30, camH: 12 };
+const SHIP_DIMS = vehicleDynamics({ HW: 3.0, HL: 7.5, draft:1.2, stride:1.2, response:7, maxF: 10, maxR: 3, maxBoost: 15, acc: 1.9, brake: 1.9, reverse: 1.1, drag: .22, resistance: .004, radius: 17, turn: 1.14, camDist: 30, camH: 12 });
 
 function buildShipModel(scene) {
   const group = new THREE.Group();
@@ -80,11 +80,15 @@ function buildShipModel(scene) {
   return { group };
 }
 
-function createShip(scene, grid, start) {
-  const model = buildShipModel(scene);
-  const group = model.group;
-  const { HW, HL } = SHIP_DIMS;
-  const s = { group, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, steer: 0, blocked: false, camDist: SHIP_DIMS.camDist, camH: SHIP_DIMS.camH };
+function createShip(scene, grid, start, blockers=[]) {
+  return createWatercraft(grid,start,SHIP_DIMS,buildShipModel(scene),blockers);
+}
+
+// 船体尺寸与吃水各自定义，水深、航道、碰撞和驾驶输入共用。
+function createWatercraft(grid,start,dims,model,blockers) {
+  const {group}=model;
+  const {HW,HL,draft}=dims;
+  const s = { group, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, steer: 0, blocked: false, camDist: dims.camDist, camH: dims.camH };
 
   // 当地水面高度：河里是河面（上游高、下游低），湖里是各自的湖面，海面是 0
   function waterSurfaceAt(x, z) {
@@ -93,39 +97,36 @@ function createShip(scene, grid, start) {
   s.waterSurfaceAt = waterSurfaceAt;
 
   // 能不能漂在这里：船身各处都要有足够深的水（相对当地水面算），而且不能撞上码头、栈桥、礁石
-  function canFloat(x, z, yaw) {
+  const samples=[[0,0],[HL,0],[-HL,0],[HL*.6,HW],[HL*.6,-HW],[-HL*.6,HW],[-HL*.6,-HW],[0,HW],[0,-HW]];
+  function canFloat(x, z, yaw=s.yaw) {
     if (Math.hypot(x, z) > LIMIT - 40) return false;                     // 世界边缘
     const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = fz, rz = -fx;      // 前方与右方
-    for (const [lf, ls] of [[0,0], [HL, 0], [-HL, 0], [HL * 0.6, HW], [HL * 0.6, -HW], [-HL * 0.6, HW], [-HL * 0.6, -HW], [0, HW], [0, -HW]]) {
+    for (const [lf, ls] of samples) {
       const px = x + fx * lf + rx * ls, pz = z + fz * lf + rz * ls;
-      if (waterSurfaceAt(px, pz) - getHeight(px, pz) < 1.2) return false;   // 水太浅，会搁浅
+      if (waterSurfaceAt(px, pz) - getHeight(px, pz) < draft) return false;   // 水太浅，会搁浅
       if (grid.deckAt(px,pz)>-Infinity) return false;                              // 码头、栈桥、礁石
     }
     // 中央船体也不能穿过窄桥墩；首尾逐渐收窄。
     for(let i=-3;i<=3;i++) {
       const d=i*(HL-0.75)/3, r=Math.min(HW,HL-Math.abs(d));
       const u=x+fx*d, v=z+fz*d;
-      if(grid.top(u,v,r,waterSurfaceAt(u,v)-1.2)>-Infinity) return false;
+      if(parkedOverlap(blockers,u,v,r) || grid.top(u,v,r,waterSurfaceAt(u,v)-draft)>-Infinity) return false;
     }
     return true;
   }
   s.canFloat = canFloat;
 
   s.step = function (dt, keys) {
-    if (keys.up) s.speed += SHIP_DIMS.acc * dt;
-    if (keys.down) s.speed -= (s.speed > 0 ? SHIP_DIMS.brake : SHIP_DIMS.reverse) * dt;
-    if (keys.brake) s.speed -= Math.sign(s.speed) * Math.min(Math.abs(s.speed), SHIP_DIMS.brake * 1.2 * dt);
-    if (!keys.up && !keys.down && !keys.brake) s.speed -= Math.sign(s.speed) * Math.min(Math.abs(s.speed), SHIP_DIMS.drag * dt);
-    if (keys.boost && s.speed > 0) s.speed += 6 * dt;
-    s.speed = clamp(s.speed, -SHIP_DIMS.maxR, keys.boost ? SHIP_DIMS.maxBoost : SHIP_DIMS.maxF);
-
+    const initial=s.speed;
+    s.speed=driveSpeed(initial,keys,dims,dt);
     const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-    s.steer = lerp(s.steer, steerIn, 1 - Math.exp(-dt * 3));
-    const nextYaw=s.yaw+s.steer * SHIP_DIMS.turn * clamp(Math.abs(s.speed) / 8, 0, 1) * (s.speed < 0 ? -1 : 1) * dt;
+    s.steer = lerp(s.steer,steerIn,1-Math.exp(-dt*dims.response));
+    const rate=turnRate(s.speed,dims);
+    const nextYaw=s.yaw+s.steer*rate*dt;
     if(nextYaw!==s.yaw && canFloat(s.pos.x,s.pos.z,nextYaw)) s.yaw=nextYaw;
 
     // 前进拆成小步走，撞上浅滩或码头就沿着它滑
-    const dist = s.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 1.2));
+    const dist = (initial+s.speed)*.5*dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / dims.stride));
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     let hit = false, stuck = true;
     for (let i = 0; i < steps; i++) {
@@ -135,7 +136,7 @@ function createShip(scene, grid, start) {
       else if (Math.abs(sz)>1e-7 && canFloat(s.pos.x, s.pos.z + sz, s.yaw)) { s.pos.z += sz; hit = true; stuck = false; }
       else { hit=true; break; }
     }
-    if (stuck && Math.abs(s.speed) > 0.5) { s.speed *= -0.2; hit = true; }
+    if (stuck) { s.speed=0; hit=true; }
     else if (hit) s.speed *= Math.exp(-dt * 4);
     s.blocked = hit;
   };
@@ -144,8 +145,9 @@ function createShip(scene, grid, start) {
   s.sync = function (dt, t) {
     const base = waterSurfaceAt(s.pos.x, s.pos.z);
     s.pos.y = base;                                                    // 高度表读的是当地水面
+    if(model.animate) { model.animate(s,dt,t); return; }
     group.position.set(s.pos.x, base + Math.sin(t * 1.2) * 0.18, s.pos.z);
-    group.rotation.set(Math.sin(t * 1.1) * 0.02, s.yaw, Math.sin(t * 0.9) * 0.035 + s.steer * clamp(s.speed / SHIP_DIMS.maxF, 0, 1) * 0.06);
+    group.rotation.set(Math.sin(t * 1.1) * 0.02, s.yaw, Math.sin(t * 0.9) * 0.035 + s.steer * clamp(s.speed / dims.maxF, 0, 1) * 0.06);
   };
   s.sync(0, 0);
   return s;

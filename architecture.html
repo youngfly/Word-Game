@@ -27,7 +27,7 @@
   <button id="reset">复位</button>
   <a href="index.html">进入游戏</a>
 </nav>
-<aside>拖动旋转 · 滚轮缩放 · ← → 切换地点</aside>
+<aside>拖动旋转 · 滚轮缩放 · A D 或 ← → 切换地点</aside>
 <script src="js/lib/three.min.js"></script>
 <script src="js/models/GLTFLoader.js"></script>
 <script src="js/models/models_v1.0.js"></script>
@@ -36,6 +36,7 @@
 <script src="js/core/sand_v1.0.js"></script>
 <script src="js/buildings/architecture_v1.0.js"></script>
 <script src="js/buildings/haiyan_v1.0.js"></script>
+<script src="js/buildings/qiniandian_v1.0.js"></script>
 <script src="js/buildings/dashuifa_v1.0.js"></script>
 <script src="js/buildings/launch_v1.0.js"></script>
 <script src="js/buildings/launchFlight_v1.0.js"></script>
@@ -48,6 +49,9 @@
 <script src="js/buildings/heritage_v1.0.js"></script>
 <script src="js/buildings/buildings_d_v1.0.js"></script>
 <script src="js/characters/walker_v1.0.js"></script>
+<script src="js/vehicles/car_v1.0.js"></script>
+<script src="js/vehicles/ship_v1.0.js"></script>
+<script src="js/vehicles/jetboat_v1.0.js"></script>
 <script src="js/vehicles/snowboard_v1.0.js"></script>
 <script>
 'use strict';
@@ -89,6 +93,8 @@ const views = [
   ['haiyan','贝壳水景',-7,5.1,0,19,-1.34,0.12],
   ...ZODIAC.map(({name,x,z,yaw})=>['haiyan','生肖铜像 · '+name,-z,3.34,x,9.8,yaw+SITE.haiyan.ang+0.55,0.12]),
   ['garden','园林大殿',0,10,-34,52,0.54,0.27],
+  ['qiniandian','祈年殿 · 三重檐与圜坛',0,10,0,116,.21,.32],
+  ['qiniandian','祈年殿 · 和玺彩画与匾额',0,24,5,43,.12,.08],
   ['garden','月洞门',0,4.6,64,18,0.12,0.04],
   ['pagoda','山寺宝塔',0,23,0,78,0.51,0.18],
   ['japan','天守阁',0,32,-42,125,0.33,0.16],
@@ -114,6 +120,7 @@ const views = [
   ['farm','谷仓与筒仓',-44,8,-10,51,0.74,0.25],
   ['windmill','风车',11.7,12,27.6,46,0.99,0.19],
   ['harbor','港口仓库',0,6,12,45,0.5,0.26],
+  ['jetboat','快艇码头 · 摩托快艇',0,1.12,0,8.5,1.04,.25],
   ['lighthouse','灯塔',0,21,0,75,0.68,0.17],
   ['runway','机场机库',-34,7,40,45,2.15,0.2],
   ['runway','机场塔台',-34,13,-20,49,1.07,0.18],
@@ -132,6 +139,7 @@ const views = [
   ['machu','马丘比丘 · 山脊全景',0,55,-10,366,-0.32,0.49],
   ['machu','马丘比丘 · 梯田与石城',0,20,20,192,0.31,0.31],
   ['machu','马丘比丘 · 太阳神殿',-25,26,9,48,0.74,0.34],
+  ['meadow','高地草甸 · 雪山与野花',0,2.8,0,8,-1.52,-.18],
   ['savanna','稀树草原 · 风吹草浪',-210,3.1,215,22,0.31,0.115],
   ['savanna','草原村寨',0,6,0,141,0.8,0.52],
   ['japan','白笠山 · 雪顶火山锥',120,132,-606,940,-0.37,0.13],
@@ -164,15 +172,17 @@ sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.normalBias = 0.2;
 sun.shadow.bias = -0.00024;
 scene.add(sun,sun.target,new THREE.HemisphereLight(0xe2f2ff,0xcac3b2,0.55));
-buildTerrain(scene);
+const terrain=buildTerrain(scene);
 const sandstorm=buildSandstorm(scene);
 let lastStormFrame=0;
 const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
-const trees = buildTrees(scene);
-const {buildingDetails,waterClock,waterworks,launch}=buildLandmarks(scene);
+const trees = buildTrees(scene,terrain);
+const {places,buildingDetails,waterClock,waterworks,launch,qiniandian}=buildLandmarks(scene);
+const grid=buildObstacleGrid(places);
+const jetboat=createJetboat(scene,grid,JET_BERTH);
 const aside=document.querySelector('aside'),tourHelp=aside.textContent;
 let launchFrame=0;
-const previewSites={...SITE,portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...RIVER[0],h:RIVER[0].s}};
+const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917,z:-1376,h:getHeight(917,-1376)},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...RIVER[0],h:RIVER[0].s}};
 for(const start of SKI_STARTS) previewSites[start.id]=start;
 const visitor=buildPerson(scene);
 visitor.group.position.set(SITE.runway.x,previewSites.portrait.h,SITE.runway.z);
@@ -187,8 +197,9 @@ function draw() {
     pending = false;
     const radius = distance*Math.max(1,1.13/camera.aspect);
     const [key]=views[select.selectedIndex];
-    const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : 0.01;
+    const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : key==='meadow' ? -.3 : .01;
     camera.position.setFromSphericalCoords(radius,Math.PI/2-Math.max(pitch,minPitch),yaw).add(target);
+    if(key==='meadow') camera.position.y=Math.max(camera.position.y,getHeight(camera.position.x,camera.position.z)+1.15);
     camera.lookAt(target);
     if(key==='launch') {
       if(launch.active) {
@@ -198,12 +209,14 @@ function draw() {
       }
       aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
-    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['source','launch','desert','karnak','luxor','simbel','japan','moai','maya','machu','savanna'].includes(views[select.selectedIndex][0]);
+    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['source','launch','desert','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
     scene.fog.near = landscape ? 520 : 130;
     scene.fog.far = landscape ? 2150 : 600;
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
     const t=ms*0.001;
-    const animateWind=(key==='japan' && distance<650) || ['savanna','dashuifa','farm','ski1'].includes(key);
+    const animateWind=(key==='japan' && distance<650) || ['savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
+    jetboat.rider.visible=key==='jetboat';
+    jetboat.sync(0,animateWind?t:0);
     WIND.time.value=blowing||animateWind?t:0;
     if(blowing) WIND.vector.value.set(7.2+0.9*Math.sin(t),2.4+Math.sin(t*0.61));
     else WIND.vector.value.set(0,0);
@@ -218,7 +231,8 @@ function draw() {
     applySandFog(scene.fog,1);
     if(blowing) scene.background.copy(scene.fog.color);
     sun.intensity=0.75*(1-SAND.haze*0.53);
-    trees.update(camera.position);
+    trees.update(camera.position,grid);
+    qiniandian.update(camera.position,draw);
     waterClock.update(12,t,target);
     waterworks.update(t,target);
     for (const m of buildingDetails) {
@@ -278,15 +292,16 @@ window.onkeydown = event=>{
     }
     if(event.code==='Escape') { show(select.selectedIndex); return; }
   }
-  if (event.target === select) return;
-  if (event.key === 'ArrowLeft') show(select.selectedIndex-1);
-  if (event.key === 'ArrowRight') show(select.selectedIndex+1);
+  if (event.target === select || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'ArrowLeft' || event.code === 'KeyA') show(select.selectedIndex-1);
+  if (event.key === 'ArrowRight' || event.code === 'KeyD') show(select.selectedIndex+1);
 };
 canvas.onpointerdown = event=>canvas.setPointerCapture(event.pointerId);
 canvas.onpointermove = event=>{
   if (!canvas.hasPointerCapture(event.pointerId)) return;
   yaw -= event.movementX*0.007;
-  pitch = clamp(pitch+event.movementY*0.006,views[select.selectedIndex][0]==='simbel'?-0.55:0.01,1.5);
+  const [key]=views[select.selectedIndex];
+  pitch = clamp(pitch+event.movementY*0.006,key==='simbel' ? -.55 : key==='meadow' ? -.3 : .01,1.5);
   draw();
 };
 canvas.onwheel = event=>{

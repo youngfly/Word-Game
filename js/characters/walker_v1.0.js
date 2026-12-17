@@ -148,13 +148,19 @@ function buildPerson(scene) {
 
 // 同一个角色骨架，通过髋、膝和肩部的姿态适配不同坐骑。
 function buildRider(parent, mount) {
-  const p = buildPerson(parent), horse = mount === 'horse';
-  p.group.position.set(0,horse ? 2.68 : 0.48,horse ? -0.3 : -0.68);
+  const p = buildPerson(parent), horse = mount === 'horse', jet=mount==='jetboat';
+  if(jet) p.group.position.set(0,.19,-.97);
+  else p.group.position.set(0,horse ? 2.68 : 0.48,horse ? -0.3 : -0.68);
   if (!horse) p.group.rotation.x=0.36;
   for (const [leg, arm, side] of [[p.legL,p.armL,-1], [p.legR,p.armR,1]]) {
     leg.hip.position.x = side * (horse ? 0.53 : 0.38);
     leg.hip.rotation.set(horse ? -0.69 : -1.12, 0, side * (horse ? 0.6 : 0.35));
     leg.knee.rotation.set(horse ? 0.9 : 1.4, 0, -leg.hip.rotation.z);
+    if(jet) {
+      leg.hip.rotation.set(-1.28,0,side*.48);
+      leg.knee.rotation.z=-side*.16;
+      leg.ankle.rotation.x=-.49;
+    }
     arm.shoulder.rotation.x = horse ? -1.08 : -1.48;
     arm.elbow.rotation.x = -0.38;
   }
@@ -166,7 +172,7 @@ function createWalker(scene, grid, start, blockers) {
   const model = buildPerson(scene);
   const group = model.group;
   const HW = 0.5;
-  const w = { group, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, camDist: 9, camH: 4.6, blocked: false, phase: 0 };
+  const w = { group, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, vy: 0, camDist: 9, camH: 4.6, blocked: false, phase: 0 };
   w.pos.y = grid.ground(w.pos.x, w.pos.z);
 
   // 这个位置能不能站：不能进水、不能太陡、不能压到建筑或树、不能撞上停着的载具
@@ -177,16 +183,65 @@ function createWalker(scene, grid, start, blockers) {
   }
   w.canStand = canStand;
 
+  // 起跳后保留水平惯性，空中可以小幅调整速度和方向。
+  const takeoff=w.pos.clone();
+  // 仅缩放徒步水平运动，同步加减速，保持原来的起步与刹停时间。
+  const moveScale=2;
+  const pace=keys=>moveScale*(keys.up?(keys.boost?5.6:1.65):keys.down?-1.15:0);
+  w.beginJump = function (impulse=3.9,keys={}) {
+    takeoff.copy(w.pos);
+    w.vy=impulse;
+    // 向前蹬地起跳，助跑时保留已有速度。
+    if(impulse>0 && keys.up) w.speed=Math.max(w.speed,moveScale*(keys.boost?4.6:3.6));
+    w.blocked=false;
+  };
+  w.stepJump = function (dt,keys) {
+    const p=w.pos,gravity=GRAVITY;
+    if((keys.up || keys.down) && w.speed*pace(keys)<=0) w.speed=approachSpeed(w.speed,pace(keys),1.6*moveScale,dt);
+    else w.speed*=Math.exp(-dt*.08);
+    w.yaw+=(Number(keys.left)-Number(keys.right))*1.65*dt;
+    const y=p.y+w.vy*dt-gravity*dt*dt/2;
+    w.vy-=gravity*dt;
+    const x=p.x+Math.sin(w.yaw)*w.speed*dt,z=p.z+Math.cos(w.yaw)*w.speed*dt;
+    const ground=grid.ground(x,z);
+    // 跃过崖边时不沿地面吸附。高墙、树干和停放的载具仍会挡住角色。
+    const feet=Math.max(y,ground);
+    w.blocked=Math.hypot(x,z)>LIMIT-40 || ground>Math.max(p.y,y)+.1 ||
+      grid.top(x,z,HW,Math.max(feet+.05,ground+1.28),feet+3.45)>-Infinity ||
+      (feet-ground<4.5 && parkedOverlap(blockers,x,z,HW));
+    if(!w.blocked) {p.x=x;p.z=z;}
+    else w.speed=0;
+    const floor=Math.max(grid.ground(p.x,p.z),waterLevelAt(p.x,p.z));
+    p.y=y;
+    if(w.vy<0 && y-floor>1.5 && w.speed>2) {
+      // 陡坡、阶梯高台：检查前方滑翔路线的净落差，避免先落到下一级台阶。
+      const clearance=(x,z)=>y-Math.max(grid.ground(x,z),waterLevelAt(x,z),grid.top(x,z,HW));
+      if(clearance(p.x,p.z)>1.5 &&
+         clearance(p.x+Math.sin(w.yaw)*11,p.z+Math.cos(w.yaw)*11)>=8) return 'chute';
+    }
+    if(w.vy<0 && y-floor>=8 && y-grid.top(p.x,p.z,HW)>=8) return 'chute';
+    if(y>floor && grid.top(p.x,p.z,HW,Math.max(floor+1.28,y+.05),y+3.45)===-Infinity) return 'jump';
+
+    // 水面、陡坡或障碍物顶端不能站立，优先落在邻近的可行走地面。
+    if(!canStand(p.x,p.z)) {
+      const spot=drySpot(w,p.x,p.z,0,w.yaw,15) || takeoff;
+      p.x=spot.x;p.z=spot.z;
+      w.speed=0;
+    }
+    p.y=grid.ground(p.x,p.z);
+    w.vy=0;
+    return 'walk';
+  };
+
   w.step = function (dt, keys) {
-    const max = keys.boost ? 15 : 8;                                   // 走路 / 跑步
-    if (keys.up) w.speed = lerp(w.speed, max, 1 - Math.exp(-dt * 8));
-    else if (keys.down) w.speed = lerp(w.speed, -max * 0.6, 1 - Math.exp(-dt * 8));
-    else w.speed = lerp(w.speed, 0, 1 - Math.exp(-dt * 10));
+    const target=pace(keys);
+    w.speed=approachSpeed(w.speed,target,moveScale*(Math.abs(target)<Math.abs(w.speed)?6:4.8),dt);
     w.yaw += ((keys.left ? 1 : 0) - (keys.right ? 1 : 0)) * 2.4 * dt;
 
     // 前进拆成小步，撞上东西就沿着它滑
     const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw);
-    const dist = w.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.6));
+    const grade=clamp(grid.ground(w.pos.x+fx,w.pos.z+fz)-w.pos.y,-.8,.8);
+    const dist = w.speed * dt / Math.hypot(1,grade), steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.6));
     let hit = false;
     for (let i = 0; i < steps; i++) {
       const sx = (fx * dist) / steps, sz = (fz * dist) / steps;
@@ -197,12 +252,19 @@ function createWalker(scene, grid, start, blockers) {
     }
     if (hit) w.speed *= 0.6;
     w.blocked = hit;
-    w.pos.y = grid.ground(w.pos.x, w.pos.z);
+    const floor=grid.ground(w.pos.x,w.pos.z);
+    if(w.pos.y-floor>1.5) {
+      w.beginJump(0);
+      return 'jump';
+    }
+    w.pos.y=floor;
+    return 'walk';
   };
 
-  w.sync = function (dt, suspended = false) {
-    const k = clamp(Math.abs(w.speed) / 8, 0, 1);
-    w.phase += Math.abs(w.speed) * dt * 1.15;
+  w.sync = function (dt, state = 'walk') {
+    const speed=Math.abs(w.speed)/moveScale,run=smoothstep(1.65,5.6,speed);
+    const k=clamp(speed/1.65,0,1)*lerp(.54,1,run);
+    if(state==='walk') w.phase+=dt*speed*Math.sqrt(moveScale)*Math.PI/lerp(.79,1.55,run);
     const sw = Math.sin(w.phase) * k * 0.75;                           // 迈腿摆臂
     const knee = Math.max(0, Math.sin(w.phase + 1.2)) * k * 0.9;       // 抬腿时膝盖弯曲
     const elbow = (0.35 + Math.max(0, Math.sin(w.phase * 1 + 0.8)) * 0.5) * k;   // 跑步时手肘弯曲
@@ -213,10 +275,21 @@ function createWalker(scene, grid, start, blockers) {
     }
     for (const [arm, s] of [[model.armL, -1], [model.armR, 1]]) {
       arm.shoulder.rotation.x = sw * s * 0.8;
+      arm.shoulder.rotation.z = 0;
       arm.elbow.rotation.x = elbow;
       arm.wrist.rotation.x = 0;
     }
-    if (suspended) {
+    if (state==='jump') {
+      const lift=smoothstep(-3.9,3.9,w.vy);
+      for(const [leg,arm,side] of [[model.legL,model.armL,-1],[model.legR,model.armR,1]]) {
+        leg.hip.rotation.x=-.24-lift*(side<0 ? .78 : .24);
+        leg.knee.rotation.x=.48+lift*.64;
+        leg.ankle.rotation.x=.18;
+        arm.shoulder.rotation.x=side*(.44+.66*lift);
+        arm.shoulder.rotation.z=side*(1.14-.73*lift);
+        arm.elbow.rotation.x=-.36;
+      }
+    } else if (state==='chute') {
       for (const arm of [model.armL,model.armR]) {
         arm.shoulder.rotation.x = -2.42;
         arm.elbow.rotation.x = -0.68;
@@ -224,9 +297,11 @@ function createWalker(scene, grid, start, blockers) {
       for (const leg of [model.legL,model.legR]) {
         leg.hip.rotation.x = -0.58;
         leg.knee.rotation.x = 0.94;
+        leg.ankle.rotation.x = 0;
       }
     }
-    group.position.set(w.pos.x, w.pos.y + Math.abs(Math.sin(w.phase)) * 0.12 * k, w.pos.z);
+    const bob=state==='walk'?Math.abs(Math.sin(w.phase))*.12*k:0;
+    group.position.set(w.pos.x, w.pos.y + bob, w.pos.z);
     group.rotation.set(0, w.yaw, 0);
   };
   w.sync(0);

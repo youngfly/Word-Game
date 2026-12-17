@@ -1,6 +1,18 @@
 /* 云端漫游 v1.0 · 主程序：渲染器、键盘操控、自动起飞、飞行、镜头、界面 */
 'use strict';
 
+// 以显示器回调时间排帧，保留不足一帧的余量，避免高刷屏累计误差。
+function createFrameGate(fps=60) {
+  const interval=1000/fps;
+  let next;
+  return now=>{
+    if(next===undefined || now-next>=interval) next=now; // 首帧或长时间暂停后不补帧
+    if(now+.75<next) return false; // 容忍浏览器时间戳取整
+    next+=interval;
+    return true;
+  };
+}
+
 // 默认跟随相机独立更新。鼠标只改变渲染相机，松手时回到此刻的跟随视角。
 function createFreeLook(canvas, camera, enabled) {
   const base = new THREE.PerspectiveCamera();
@@ -59,7 +71,7 @@ function createFreeLook(canvas, camera, enabled) {
     camera.quaternion.premultiply(inverse.setFromAxisAngle(up,-azimuth)).premultiply(rotation);
   }
   const up=new THREE.Vector3(0,1,0), inverse=new THREE.Quaternion();
-  return {base,update,reset};
+  return {base,update,reset,release};
 }
 
 function boot() {
@@ -84,7 +96,7 @@ function boot() {
   scene.fog = new THREE.Fog(HORIZON, 700, 6500);
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 1, 40000);
 
-  buildTerrain(scene);
+  const terrain=buildTerrain(scene);
   const water = buildWater(scene);
   const lakes = buildLakes(scene);
   const river = buildRiver(scene);
@@ -93,9 +105,9 @@ function boot() {
   const storm = buildStorm(scene);
   const weather = buildWeather(scene);
   const sandstorm = buildSandstorm(scene);
-  const trees = buildTrees(scene);
+  const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
-  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks } = buildLandmarks(scene);
+  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, qiniandian } = buildLandmarks(scene);
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
   const glow = GLOW.mesh(glowMat, false);
@@ -118,42 +130,64 @@ function boot() {
     car: { x: rw.x + 26, z: rw.z + 40, r: 4.2 },
     moto: { x: rw.x + 36, z: rw.z + 40, r: 2.4 },
     ship: { x: dockX, z: dockZ, r: 8 },
+    jetboat: { x: JET_BERTH.x, z: JET_BERTH.z, r: 3.5 },
     heli: { x: rw.x + 40, z: rw.z + 60, r: 6 },
     horse: { x: rw.x + 22, z: rw.z + 22, r: 2.2 },
   };
   const grid = buildObstacleGrid(places, trees.obstacles);
-  const worldMap = createWorldMap(grid, $('map'), $('mini'), travel);   // 按 M 打开的全岛地图 + 右上角小地图
-  const car = createCar(scene, grid, { x: rw.x + 26, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.moto, blockers.ship, blockers.heli, blockers.horse]);
-  const moto = createMoto(scene, grid, { x: rw.x + 36, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.car, blockers.ship, blockers.heli, blockers.horse]);
-  const ship = createShip(scene, grid, { x: dockX, z: dockZ, yaw: hb.ang });
+  const car = createCar(scene, grid, { x: rw.x + 26, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);
+  const moto = createMoto(scene, grid, { x: rw.x + 36, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.car, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);
+  const ship = createShip(scene, grid, { x: dockX, z: dockZ, yaw: hb.ang }, [blockers.jetboat]);
+  const jetboat=createJetboat(scene,grid,JET_BERTH,[blockers.ship]);
+  const boatsById={ship,jetboat};
   const heli = createHeli(scene, grid, { x: rw.x + 40, z: rw.z + 60, yaw: Math.PI });
-  const horse = createHorse(scene, grid, { x: rw.x + 22, z: rw.z + 22, yaw: Math.PI }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.heli]);
-  for(const [id,body,dims] of [['car',car,CAR_DIMS],['moto',moto,MOTO_DIMS],['horse',horse,HORSE_DIMS],['ship',ship,SHIP_DIMS]]) {
+  const horse = createHorse(scene, grid, { x: rw.x + 22, z: rw.z + 22, yaw: Math.PI }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli]);
+  for(const [id,body,dims] of [['car',car,CAR_DIMS],['moto',moto,MOTO_DIMS],['horse',horse,HORSE_DIMS],['ship',ship,SHIP_DIMS],['jetboat',jetboat,JET_DIMS]]) {
     Object.assign(blockers[id],{body,dims});
   }
-  const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
+  const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
+  // 在挂载滑翔伞前测量人物站立高度，避免把隐藏的装备算入身高。
+  const standingHeight=new THREE.Box3().setFromObject(walker.group).getSize(new THREE.Vector3()).y;
+  const trex=createLakeTrex(scene,grid,standingHeight);
+  const worldMap=createWorldMap(grid,$('map'),$('mini'),travel,trex.site);
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
-  let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / heli 直升机 / horse 马
-  const gv = () => (vehicle==='board' ? board : vehicle === 'moto' ? moto : vehicle === 'ship' ? ship : vehicle === 'horse' ? horse : car);   // 当前驾驶的地面/水面载具
+  let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / jetboat 摩托快艇 / heli 直升机 / horse 马
+  const vehicles={board,moto,ship,jetboat,horse,car};
+  const gv=()=>vehicles[vehicle];
   const focusPos = () => (vehicle === 'plane' ? plane.pos : vehicle === 'heli' ? heli.pos : vehicle ? gv().pos : walker.pos);
   const focusYaw = () => (vehicle === 'plane' ? plane.yaw : vehicle === 'heli' ? heli.yaw : vehicle ? gv().yaw : walker.yaw);
-  let state = 'ready';   // ready 等待开始 → walk 步行 → takeoff 自动起飞 → fly 飞行 / drive 驾驶 / landing 降落 / chute 跳伞
+  let state = 'ready';   // ready 等待开始 / walk 步行 / jump 腾空 / chute 滑翔 / takeoff 起飞 / fly 飞行 / drive 驾驶 / landing 降落
   let watching=false;
-  const view = createFreeLook(renderer.domElement,camera,()=>!watching && state!=='ready' && !worldMap.visible && !bag.visible);
+  const timeDial=createTimeDial(camera);
+  const view = createFreeLook(renderer.domElement,camera,()=>!timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
   const follow = view.base;
   let nearVeh = null;
   let time = 0, orbit = 0.6, region = '';
   let clockH = 9;        // 游戏内时间（小时，0~24 循环）；游戏里 24 小时 = 现实 10 分钟
+  let climateTime=0;     // 风雨和云层跟随岛上时间，粒子和载具保留正常帧间隔
   let shownMin = -1;
 
   const keys = { up: false, down: false, left: false, right: false, boost: false, brake: false };
-  const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'brake' };
+  const KEYMAP = {
+    ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
+    KeyW:'up', KeyS:'down', KeyA:'left', KeyD:'right',
+    ShiftLeft:'boost', ShiftRight:'boost', Space:'brake'
+  };
+  // 同方向可同时按下两个键，最后一个松开时才停止动作。
+  const held = new Set();
+  function controlCode(e) {
+    if (KEYMAP[e.code]) return e.code;
+    if (e.key===' ') return 'Space';
+    return /^[wasd]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
+  }
   const HINT = {
     board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
-    walk: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 跑步　F 上载具　B 物品　M 地图　E 火山喷发　H 火箭发射',
+    walk: 'WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　B 物品　M 地图　E 火山喷发　H 火箭发射',
+    jump: 'WASD / 方向键 调整方向　高处下落自动开伞',
     plane: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　P 跳伞　F 降落下机　B 物品　M 地图　E 火山喷发',
     ground: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下车　B 物品　M 地图　E 火山喷发',
+    jetboat: 'W / ↑ 油门　S / ↓ 减速或倒艇　A D / ← → 转向　Shift 加速　空格 制动　F 靠岸下艇　M 地图',
     ship: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下船　B 物品　M 地图　E 火山喷发',
     heli: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 前进　空格 后退　P 跳伞　F 垂直降落下机　B 物品　M 地图　E 火山喷发',
     horse: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 奔跑　空格 停下　F 下马　B 物品　M 地图　E 火山喷发',
@@ -163,6 +197,7 @@ function boot() {
     { id: 'car', name: '小汽车', reach: 9, pos: () => car.pos },
     { id: 'moto', name: '摩托车', reach: 7, pos: () => moto.pos },
     { id: 'ship', name: '轮船', reach: 44, pos: () => ship.pos },
+    { id:'jetboat', name:'摩托快艇', reach:36, pos:()=>jetboat.pos },
     { id: 'heli', name: '直升机', reach: 12, pos: () => heli.pos },
     { id: 'horse', name: '马', reach: 7, pos: () => horse.pos },
   ];
@@ -204,19 +239,25 @@ function boot() {
     walker.group.visible = false;
     nearVeh = null;
     if (v.id === 'plane') { state = 'takeoff'; $('edge').textContent = '已到世界边缘，正在自动返航'; $('hint').textContent = HINT.plane; toast('正在起飞…'); }
-    else if (v.id === 'ship') { state = 'drive'; $('edge').textContent = '已到世界边缘'; $('hint').textContent = HINT.ship; toast('轮船起航，按住 ↑ 前进'); }
+    else if (boatsById[v.id]) {
+      state='drive';
+      $('edge').textContent='已到世界边缘';
+      $('hint').textContent=HINT[v.id];
+      toast(v.name+'起航，按住 W 或 ↑ 前进');
+    }
     else if (v.id === 'heli') { state = 'drive'; $('edge').textContent = '已到世界边缘'; $('hint').textContent = HINT.heli; toast('按住 ↑ 垂直起飞，Shift 前进'); }
     else if (v.id === 'horse') { state = 'drive'; $('edge').textContent = '已到世界边缘'; $('hint').textContent = HINT.horse; toast('上马了，按住 ↑ 前进，Shift 奔跑'); }
     else { state = 'drive'; $('edge').textContent = '已到世界边缘'; $('hint').textContent = HINT.ground; toast('按住 ↑ 前进，用 ← → 转向'); }
   }
-  // 轮船下船：在船周围一圈圈找能站人的岸
-  function placeWalkerOnShore() {
-    for (let r = 10; r <= 46; r += 2) {
+  // 靠岸下船：在船周围一圈圈找能站人的岸
+  function placeWalkerOnShore(craft) {
+    const reach=VEH.find(v=>v.id===vehicle).reach;
+    for (let r = craft===jetboat ? 4 : 10; r <= reach; r += 2) {
       for (let k = 0; k < 24; k++) {
-        const a = (k / 24) * 6.283, x = ship.pos.x + Math.sin(a) * r, z = ship.pos.z + Math.cos(a) * r;
+        const a = (k / 24) * 6.283, x = craft.pos.x + Math.sin(a) * r, z = craft.pos.z + Math.cos(a) * r;
         if (walker.canStand(x, z)) {
           walker.pos.set(x,grid.ground(x, z), z);
-          walker.yaw = Math.atan2(x - ship.pos.x, z - ship.pos.z); walker.speed = 0;
+          walker.yaw = Math.atan2(x - craft.pos.x, z - craft.pos.z); walker.speed = 0;
           return true;
         }
       }
@@ -225,6 +266,7 @@ function boot() {
   }
   function leaveToWalk(msg) {
     if(vehicle==='board') board.hide();
+    if(vehicle==='jetboat') jetboat.rider.visible=false;
     vehicle = null; state = 'walk';
     walker.group.visible = true;
     $('edge').textContent = '已到世界边缘';
@@ -233,7 +275,7 @@ function boot() {
   }
   const canopy = buildParachute(walker.group);
   const berths = { plane: plane.pos.clone(), heli: heli.pos.clone() };
-  let jumpTime = 0;
+  let jumpTime=0, cliffGlide=false, openingSpeed=0;
   function parkAircraft() {
     const craft = vehicle === 'plane' ? plane : heli;
     const home = berths[vehicle];
@@ -256,8 +298,9 @@ function boot() {
     view.reset();
     walker.pos.set(spot.x,grid.ground(spot.x,spot.z),spot.z);
     walker.yaw=spot.yaw;
-    walker.speed=walker.phase=0;
+    walker.speed=walker.phase=walker.vy=0;
     canopy.visible=false;
+    cliffGlide=false;
     nearVeh=null;
     leaveToWalk(message);
     walker.sync(0);
@@ -267,6 +310,7 @@ function boot() {
   }
 
   function travel(site) {
+    if(timeDial.mode) return;
     if (bag.visible) return;
     if (!site) { worldMap.toggle(); return; }
     leaveLaunchView();
@@ -274,6 +318,7 @@ function boot() {
     const spot=drySpot(walker,site.x,site.z,runway?20:site.arrivalRadius??site.r1*0.76,
       runway?Math.PI/2:site.id==='harbor'?Math.PI:site.ang||0);
     if (!spot) { toast('附近没有安全落点'); return; }
+    if(site.id==='trex')spot.yaw-=.14; // 将霸王龙置于画面偏左，避开右上角小地图
     if (state==='ready') start();
     if (vehicle==='plane'||vehicle==='heli') parkAircraft();
     else if (vehicle) { gv().speed=0; gv().steer=0; }
@@ -281,7 +326,7 @@ function boot() {
     arrive(spot,'已抵达'+site.name+(site.id?.startsWith('ski')?'，按 F 穿上滑雪板':''));
   }
 
-  function jump() {
+  function bailOut() {
     if (vehicle!=='plane' && vehicle!=='heli') return;
     const p=focusPos();
     if (p.y-Math.max(getHeight(p.x,p.z),waterLevelAt(p.x,p.z))<15) {
@@ -291,33 +336,47 @@ function boot() {
     walker.pos.copy(p);
     walker.yaw=focusYaw();
     walker.speed=0;
-    canopy.rotation.z=0;
     parkAircraft();
     vehicle=null;
+    openCanopy(false);
+  }
+
+  function openCanopy(fromCliff) {
+    cliffGlide=fromCliff;
+    openingSpeed=fromCliff?clamp(-walker.vy,4,15):15;
+    if(fromCliff && walker.speed<0) {
+      walker.yaw+=Math.PI;
+      walker.speed=-walker.speed;
+    }
+    if(!fromCliff) walker.vy=0;
+    canopy.rotation.z=0;
+    canopy.scale.set(.12,.55,.3);
     state='chute';
     jumpTime=0;
     walker.group.visible=canopy.visible=true;
     $('edge').classList.remove('show');
-    $('hint').textContent='← → 转向　↑ 向前滑翔　↓ 减速　空格 快速下降　M 地图';
-    toast('已开伞，飞行器已返回机场');
+    $('hint').textContent='A D / ← → 转向　W / ↑ 加速滑翔　S / ↓ 减速　空格 快速下降　M 地图';
+    toast(fromCliff?'滑翔伞已自动展开':'已开伞，飞行器已返回机场');
   }
 
   function glide(dt) {
     const p=walker.pos;
     jumpTime+=dt;
-    const open=smoothstep(0,0.85,jumpTime);
-    canopy.scale.set(0.12+0.88*open,0.55+0.45*open,0.3+0.7*open);
+    const open=smoothstep(0,cliffGlide ? .55 : .85,jumpTime);
+    canopy.scale.set(lerp(.12,cliffGlide?1.24:1,open),.55+.45*open,.3+.7*open);
     const turn=Number(keys.left)-Number(keys.right);
     canopy.rotation.z=lerp(canopy.rotation.z,-turn*0.15,dt*4);
-    walker.yaw+=turn*dt*1.55;
-    walker.speed=lerp(walker.speed,keys.up?24:keys.down?2:10,dt*4);
+    walker.yaw+=turn*dt*Math.min(1,6/Math.max(1,walker.speed));
+    const cruise=cliffGlide?10:8;
+    walker.speed=approachSpeed(walker.speed,keys.up?15:keys.down?4:cruise,5,dt);
     const dx=Math.sin(walker.yaw), dz=Math.cos(walker.yaw);
     const x=p.x+dt*(walker.speed*dx+WIND.vector.value.x);
     const z=p.z+dt*(walker.speed*dz+WIND.vector.value.y);
     // 接近树木、楼顶时先挡住水平移动，让玩家还能转向和继续下降。
     const roof=grid.top(x,z,0.6,grid.ground(x,z)+1.28);
     if (Math.hypot(x,z)<LIMIT-30 && p.y>roof) { p.x=x; p.z=z; }
-    p.y-=dt*(keys.brake?22:lerp(15,6,open));
+    walker.vy=approachSpeed(walker.vy,keys.brake?-10:-lerp(openingSpeed,cliffGlide?2.4:5,open),GRAVITY,dt);
+    p.y+=dt*walker.vy;
     let floor=Math.max(grid.ground(p.x,p.z),waterLevelAt(p.x,p.z));
     if (p.y<=grid.top(p.x,p.z,0.6,floor+1.28)+1) {
       const clearing=drySpot(walker,p.x,p.z,3,walker.yaw,150);
@@ -375,11 +434,12 @@ function boot() {
       return;
     }
     const g = gv();
-    if (Math.abs(g.speed) > 5) { toast('先停稳再按 F 下车'); return; }
+    if (Math.abs(g.speed) > 1) { toast(boatsById[vehicle]?'先减速靠岸再按 F':'先停稳再按 F 下车'); return; }
     g.speed = 0;
-    if (vehicle === 'ship') {   // 轮船：要在附近找到能站人的岸才能下船
-      if (!placeWalkerOnShore()) { toast('船离岸太远，靠岸后再按 F 下船'); return; }
-      leaveToWalk('已下船');
+    if (boatsById[vehicle]) {
+      if (!placeWalkerOnShore(g)) { toast('船离岸太远，靠岸后再按 F 下船'); return; }
+      g.steer=0;
+      leaveToWalk(vehicle==='jetboat'?'已下艇':'已下船');
       return;
     }
     if (!placeWalkerNear(g.pos.x, g.pos.z, g.yaw, vehicle === 'car' ? 6.2 : 4)) { toast('这里太挤了，换个地方下车'); return; }
@@ -402,9 +462,17 @@ function boot() {
     view.update(0,focusPos(),0);
   }
   renderer.domElement.addEventListener('click',leaveLaunchView);
+  $('timeButton').addEventListener('click',()=>{
+    if(timeDial.mode || watching || state==='ready' || worldMap.visible || bag.visible) return;
+    clearControls();
+    view.release();
+    timeDial.open(clockH,focusPos());
+  });
   window.addEventListener('keydown', (e) => {
+    if(timeDial.mode) { timeDial.keydown(e); return; }
     // 用 e.code 判断按键位置：Shift 的 e.key 是 "Shift"、空格的 e.key 是 " "，不能直接当键名用
-    const k = KEYMAP[e.code] || KEYMAP[e.key];
+    const code = controlCode(e), k = KEYMAP[code];
+    if (k && code.startsWith('Key') && (e.ctrlKey || e.metaKey || e.altKey)) return;
     if(e.code==='KeyH' || e.key?.toLowerCase()==='h') {
       if(e.repeat || e.ctrlKey || e.altKey || e.metaKey || worldMap.visible || bag.visible) return;
       if(state==='ready') start();
@@ -417,7 +485,21 @@ function boot() {
       return;
     }
     if(watching && (e.code==='Escape' || k || e.code==='KeyF' || e.code==='KeyP')) leaveLaunchView();
-    if (k) { keys[k] = true; e.preventDefault(); }
+    if (k) {
+      e.preventDefault();
+      const first=!e.repeat && !held.has(code);
+      held.add(code);
+      if(k==='brake') {
+        // 同一次空格只负责起跳，长按到开伞时不触发快速下降。
+        if(!first || worldMap.visible || bag.visible || state==='jump') return;
+        if(state==='walk') {
+          walker.beginJump(undefined,keys);
+          state='jump';
+          return;
+        }
+      }
+      keys[k]=true;
+    }
     if (e.code === 'KeyE' || e.key === 'e' || e.key === 'E') toast(volcano.trigger());
     if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') {   // M：全岛地图（不触发开始）
       const on = worldMap.toggle();
@@ -425,16 +507,17 @@ function boot() {
       toast(on ? '点击建筑、雪坡名称或圆点传送' : '地图已关闭');
       return;
     }
-    if (state==='chute' && (e.code==='KeyB' || e.key?.toLowerCase()==='b')) { toast('请先安全着陆'); return; }
+    const airborne=state==='jump'||state==='chute';
+    if (airborne && (e.code==='KeyB' || e.key?.toLowerCase()==='b')) { toast('请先安全着陆'); return; }
     if (e.code === 'KeyB' || e.key === 'b' || e.key === 'B') {   // B：物品栏（不触发开始）
       const on = bag.toggle();
       if (on && worldMap.visible) worldMap.toggle();              // 地图和物品栏只能同时开一个
       toast(on ? '物品栏已打开，游戏已暂停' : '物品栏已关闭');
       return;
     }
-    if (worldMap.visible || bag.visible || state==='chute') return;
+    if (worldMap.visible || bag.visible || airborne) return;
     if (e.code === 'KeyP' || e.key?.toLowerCase()==='p') {
-      if (!e.repeat) jump();
+      if (!e.repeat) bailOut();
       return;
     }
     if (e.code === 'KeyF' || e.key === 'f' || e.key === 'F') {   // F：上下载具
@@ -443,8 +526,17 @@ function boot() {
     }
     if (state === 'ready' && !e.ctrlKey && !e.metaKey && !e.altKey) start();
   });
-  window.addEventListener('keyup', (e) => { const k = KEYMAP[e.code] || KEYMAP[e.key]; if (k) keys[k] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  window.addEventListener('keyup', e => {
+    const code = controlCode(e);
+    if (!held.delete(code)) return;
+    const action = KEYMAP[code];
+    keys[action] = [...held].some(other => KEYMAP[other] === action);
+  });
+  function clearControls() {
+    held.clear();
+    for (const k in keys) keys[k] = false;
+  }
+  window.addEventListener('blur',clearControls);
   $('startBtn').addEventListener('click', start);
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -459,14 +551,17 @@ function boot() {
     const flying = state === 'fly';
     const turnIn = flying ? (keys.left ? 1 : 0) - (keys.right ? 1 : 0) : 0;
     const pitchIn = flying ? (keys.up ? 1 : 0) - (keys.down ? 1 : 0) : 0;
-    const base = flying ? (keys.boost ? 96 : keys.brake ? 22 : 48) : 48;
-    // 爬升会掉速，俯冲会加速，所以速度读数会一直有变化
-    const targetSpeed = base * (1 - plane.pitch * 0.28);
-    plane.speed = lerp(plane.speed, targetSpeed, 1 - Math.exp(-dt * (flying ? 1.6 : 0.8)));
-    plane.turn = lerp(plane.turn, turnIn * 0.95, 1 - Math.exp(-dt * 4));
-    plane.yaw += plane.turn * dt;
+    // 小型固定翼：滑跑、巡航和爬升共用有限推力，转弯率由倾角与空速决定。
+    const target=flying?(keys.brake?28:keys.boost?82:51):46;
+    const baseSpeed=plane.speed/VEHICLE_SPEED;
+    const thrust=clamp((target-baseSpeed)*.65,-5.5,6.2);
+    const drag=.00055*baseSpeed*baseSpeed;
+    const accel=thrust-drag-GRAVITY*Math.sin(plane.pitch);
+    plane.speed=VEHICLE_SPEED*Math.max(0,baseSpeed+accel*dt);
+    const turnLimit=1.28-.53*smoothstep(24,82,baseSpeed);
+    let turnTarget=turnIn*turnLimit;
     // 按住上下键改变俯仰，松开后自动改平
-    const targetPitch = flying ? pitchIn * 0.6 : (plane.speed > 30 ? 0.2 : 0);
+    const targetPitch = flying ? pitchIn * 0.35 : (baseSpeed > 26 ? 0.23 : 0);
     plane.pitch = lerp(plane.pitch, targetPitch, 1 - Math.exp(-dt * 2.2));
 
     // 飞到世界边缘时自动掉头返航
@@ -474,8 +569,10 @@ function boot() {
     if (edge) {
       let diff = Math.atan2(-plane.pos.x, -plane.pos.z) - plane.yaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      plane.yaw += clamp(diff, -1, 1) * 1.1 * dt;
+      turnTarget=clamp(diff,-turnLimit,turnLimit);
     }
+    plane.turn=lerp(plane.turn,turnTarget,1-Math.exp(-dt*9));
+    plane.yaw+=plane.turn*dt;
 
     const cp = Math.cos(plane.pitch);
     fwd.set(Math.sin(plane.yaw) * cp, Math.sin(plane.pitch), Math.cos(plane.yaw) * cp);
@@ -485,9 +582,9 @@ function boot() {
     const floor = Math.max(getHeight(plane.pos.x, plane.pos.z), waterLevelAt(plane.pos.x, plane.pos.z)) + (flying ? 4 : 2.6);
     const minAlt = Math.max(floor,grid.top(plane.pos.x,plane.pos.z,9,floor-1.3)+3);
     if (plane.pos.y < minAlt) plane.pos.y = minAlt;
-    if (plane.pos.y < minAlt + 14 && plane.pitch < 0.12) plane.pitch = lerp(plane.pitch, 0.12, 1 - Math.exp(-dt * 5));
+    if (flying && plane.pos.y < minAlt + 14 && plane.pitch < 0.12) plane.pitch = lerp(plane.pitch, 0.12, 1 - Math.exp(-dt * 5));
     if (plane.pos.y > 620 && plane.pitch > 0) plane.pitch = lerp(plane.pitch, 0, 1 - Math.exp(-dt * 4));
-    plane.roll = lerp(plane.roll, -plane.turn * 0.75, 1 - Math.exp(-dt * 5));
+    plane.roll = lerp(plane.roll, -.88*plane.turn/turnLimit, 1 - Math.exp(-dt * 5));
 
     if (state === 'takeoff' && plane.pos.y - floor > 35) {
       state = 'fly';
@@ -526,23 +623,31 @@ function boot() {
 
   // ---------- 步行 ----------
   function walk(dt) {
-    walker.step(dt, keys);
+    state=state==='jump'?walker.stepJump(dt,keys):walker.step(dt,keys);
+    if(state==='chute') { openCanopy(true); return; }
     // 追尾镜头
     // 入山后收近尾随镜头，随脚下坡度抬降，避开连续的鸟居横梁。
     const trail=1-smoothstep(3.6,9,inariDistance(walker.pos.x,walker.pos.z));
     const distance=lerp(walker.camDist,5.3,trail);
     want.set(walker.pos.x-Math.sin(walker.yaw)*distance,walker.pos.y+walker.camH,walker.pos.z-Math.cos(walker.yaw)*distance);
     if(trail>0) want.y=lerp(want.y,getHeight(want.x,want.z)+4.2,trail);
+    const dock=1-smoothstep(4,14,siteDistance(JET_DOCK,walker.pos.x,walker.pos.z));
+    want.y+=dock*4;
     const camFloor = Math.max(getHeight(want.x, want.z), waterLevelAt(want.x, want.z)) + 2;
     if (want.y < camFloor) want.y = camFloor;
     follow.position.lerp(want, 1 - Math.exp(-dt * 8));
     look.set(walker.pos.x + Math.sin(walker.yaw) * 4, walker.pos.y + 2.4, walker.pos.z + Math.cos(walker.yaw) * 4);
+    look.y-=dock*2.5;
     follow.lookAt(look);
     $('edge').classList.toggle('show', Math.hypot(walker.pos.x, walker.pos.z) > LIMIT - 60);
+    if(state==='jump') {
+      if($('hint').textContent!==HINT.jump) $('hint').textContent=HINT.jump;
+      return;
+    }
     const near = nearestVehicle();
     if (near && near !== nearVeh) toast('按 F 上' + near.name);
     nearVeh = near;
-    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　B 物品　M 地图':HINT.walk;
+    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　空格 跳跃　B 物品　M 地图':HINT.walk;
     if($('hint').textContent!==hint) $('hint').textContent=hint;
   }
 
@@ -562,8 +667,8 @@ function boot() {
   }
   // 自动垂直降落：减速、慢慢降下来，落地后下机；脚下是建筑或树时降不下去
   function landHeli(dt) {
-    heli.speed = lerp(heli.speed, 0, 1 - Math.exp(-dt * 2));
-    heli.vy = lerp(heli.vy, -9, 1 - Math.exp(-dt * 3));
+    heli.speed=approachSpeed(heli.speed,0,HELI_DIMS.brake,dt);
+    heli.vy=approachSpeed(heli.vy,-VEHICLE_SPEED*clamp((heli.pos.y-heli.minHeight(heli.pos.x,heli.pos.z).minY)*.8,.6,5),5*VEHICLE_SPEED,dt);
     heli.steer = lerp(heli.steer, 0, 1 - Math.exp(-dt * 4));
     heli.pos.x += Math.sin(heli.yaw) * heli.speed * dt;
     heli.pos.z += Math.cos(heli.yaw) * heli.speed * dt;
@@ -585,39 +690,45 @@ function boot() {
   // ---------- 降落：飞机自动减速降到地面，落地后下机 ----------
   function landing(dt) {
     if (vehicle === 'heli') { landHeli(dt); return; }
-    plane.speed = lerp(plane.speed, 0, 1 - Math.exp(-dt * 1.4));
+    const airSpeed=plane.speed;
     plane.turn = 0;
     plane.roll = lerp(plane.roll, 0, 1 - Math.exp(-dt * 4));
-    plane.pos.x += Math.sin(plane.yaw) * plane.speed * dt;
-    plane.pos.z += Math.cos(plane.yaw) * plane.speed * dt;
+    plane.pos.x += Math.sin(plane.yaw) * airSpeed * dt;
+    plane.pos.z += Math.cos(plane.yaw) * airSpeed * dt;
     const {x,z}=plane.pos;
     const floor=Math.max(getHeight(x,z),waterLevelAt(x,z))+2.6;
     const minAlt=Math.max(floor,grid.top(x,z,9,floor-1.3)+3);
+    plane.speed=approachSpeed(airSpeed,plane.pos.y>minAlt+1?Math.min(25*VEHICLE_SPEED,airSpeed):0,5.5*VEHICLE_SPEED,dt);
     plane.pitch=lerp(plane.pitch,plane.pos.y>minAlt+1?-0.1:0,1-Math.exp(-dt*3));
-    plane.pos.y = Math.max(minAlt, plane.pos.y - 24 * dt);
+    plane.pos.y = Math.max(minAlt, plane.pos.y - VEHICLE_SPEED*clamp((plane.pos.y-minAlt)*.75,.7,6)*dt);
     want.set(plane.pos.x - Math.sin(plane.yaw) * 22, plane.pos.y + 7, plane.pos.z - Math.cos(plane.yaw) * 22);
     const camFloor = Math.max(getHeight(want.x, want.z), waterLevelAt(want.x, want.z)) + 3;
     if (want.y < camFloor) want.y = camFloor;
     follow.position.lerp(want, 1 - Math.exp(-dt * 4.5));
     look.set(plane.pos.x + Math.sin(plane.yaw) * 14, plane.pos.y + 2, plane.pos.z + Math.cos(plane.yaw) * 14);
     follow.lookAt(look);
-    if (plane.pos.y <= minAlt + 0.05 && plane.speed < 6) {
+    if (plane.pos.y <= minAlt + 0.05 && plane.speed < 1) {
       plane.speed = 0; plane.pitch = 0; plane.roll = 0;
-      if (!planeSpotOk(x,z)) { state='fly'; toast('这里无法降落，请选择平坦开阔的陆地'); return; }
+      if (!planeSpotOk(x,z)) { state='takeoff'; toast('这里无法降落，请选择平坦开阔的陆地'); return; }
       if (placeWalkerNear(plane.pos.x, plane.pos.z, plane.yaw, 10)) leaveToWalk('已降落下机');
-      else { state = 'fly'; toast('这里没法下机，飞机重新起飞'); }
+      else { state = 'takeoff'; toast('这里没法下机，飞机重新起飞'); }
     }
   }
 
-  // ---------- 轮船 ----------
+  // ---------- 水上载具 ----------
   function sail(dt) {
-    ship.step(dt, keys);
-    const wl = ship.waterSurfaceAt(ship.pos.x, ship.pos.z);   // 镜头跟着当地水面走（上游高、下游低）
-    want.set(ship.pos.x - Math.sin(ship.yaw) * ship.camDist, wl + ship.camH, ship.pos.z - Math.cos(ship.yaw) * ship.camDist);
-    follow.position.lerp(want, 1 - Math.exp(-dt * 3.5));
-    look.set(ship.pos.x + Math.sin(ship.yaw) * 10, wl + 3, ship.pos.z + Math.cos(ship.yaw) * 10);
+    const craft=gv(), fast=craft===jetboat;
+    craft.step(dt,keys);
+    const {pos,yaw,camDist,camH}=craft;
+    const wl=waterLevelAt(pos.x,pos.z), dx=Math.sin(yaw), dz=Math.cos(yaw);
+    const distance=camDist+(fast?Math.abs(craft.speed)*.075:0);
+    want.set(pos.x-dx*distance,wl+camH,pos.z-dz*distance);
+    want.y=Math.max(want.y,getHeight(want.x,want.z)+2);
+    follow.position.lerp(want,1-Math.exp(-dt*(fast?6:3.5)));
+    const ahead=fast?5:10;
+    look.set(pos.x+dx*ahead,wl+(fast?1.25:3),pos.z+dz*ahead);
     follow.lookAt(look);
-    $('edge').classList.toggle('show', Math.hypot(ship.pos.x, ship.pos.z) > LIMIT - 60);
+    $('edge').classList.toggle('show',Math.hypot(pos.x,pos.z)>LIMIT-60);
   }
 
   // ---------- 物品栏（B 键）：点击载具 → 确认 → 立刻加载到自己身边 ----------
@@ -626,6 +737,7 @@ function boot() {
     { id: 'plane', icon: '✈️', name: '小飞机', rule: '需要一块比较平整的地面', fail: '附近没有平整的空地，飞机需要一块平地' },
     { id: 'car', icon: '🚗', name: '小汽车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
     { id: 'moto', icon: '🏍️', name: '摩托车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
+    { id:'jetboat', icon:'🚤', name:'摩托快艇', rule:'在海岸、湖边或河边下水', fail:'附近水太浅或没有空位，试试靠近水边' },
     { id: 'ship', icon: '🚢', name: '轮船', rule: '只能放在水面上', fail: '附近没有足够深的水面，轮船只能放在水上' },
     { id: 'heli', icon: '🚁', name: '直升机', rule: '需要一块平整的陆地', fail: '附近没有平整的陆地放直升机' },
     { id: 'horse', icon: '🐎', name: '马', rule: '不能放在水上', fail: '附近没有能放马的陆地' },
@@ -650,18 +762,20 @@ function boot() {
   // 飞机要放得下：周围一小圈都得是平地、没有水、没有建筑和树，也没有别的载具
   function planeSpotOk(x, z) {
     return grid.clearPad(x,z,9,0.12) &&
-      !parkedOverlap([blockers.car,blockers.moto,blockers.ship,blockers.heli,blockers.horse],x,z,9);
+      !parkedOverlap([blockers.car,blockers.moto,blockers.ship,blockers.jetboat,blockers.heli,blockers.horse],x,z,9);
   }
   // 直升机落点：能停的陆地，并且不压到别的载具
   function heliSpotOk(x, z) {
     return heli.canLand(x,z) &&
-      !parkedOverlap([blockers.plane,blockers.car,blockers.moto,blockers.ship,blockers.horse],x,z,6);
+      !parkedOverlap([blockers.plane,blockers.car,blockers.moto,blockers.ship,blockers.jetboat,blockers.horse],x,z,6);
   }
   // 按物理规则找一个能放的位置：飞机要平地，汽车摩托不能下水，轮船只能在水面
   function findSpot(id, x, z, yaw) {
-    const ok = id === 'plane' ? planeSpotOk : id === 'heli' ? heliSpotOk : id === 'ship' ? (cx, cz) => ship.canFloat(cx, cz, yaw) : (cx, cz) => (id === 'car' ? car : id === 'horse' ? horse : moto).canStand(cx, cz, yaw);
-    const far = id === 'ship' ? 46 : 80;
-    for (let r = 12; r <= far; r += 4) {
+    const craft=boatsById[id];
+    const ok=id==='plane'?planeSpotOk:id==='heli'?heliSpotOk:craft?
+      (cx,cz)=>craft.canFloat(cx,cz,yaw):(cx,cz)=>vehicles[id].canStand(cx,cz,yaw);
+    const far=craft?VEH.find(v=>v.id===id).reach:80;
+    for (let r = id==='jetboat' ? 8 : 12; r <= far; r += 4) {
       for (let k = 0; k < 16; k++) {
         const a = yaw + (k / 16) * 6.283, cx = x + Math.sin(a) * r, cz = z + Math.cos(a) * r;
         if (ok(cx, cz)) return { x: cx, z: cz };
@@ -678,15 +792,34 @@ function boot() {
     const spot = findSpot(id, p.x, p.z, yaw);
     if (!spot) { toast(it.fail); return; }
     if (id === 'plane') { plane.pos.set(spot.x, getHeight(spot.x, spot.z) + 2.6, spot.z); plane.yaw = yaw; plane.speed = 0; plane.pitch = 0; plane.roll = 0; plane.turn = 0; }
-    else if (id === 'ship') { ship.pos.set(spot.x, 0, spot.z); ship.yaw = yaw; ship.speed = 0; ship.steer = 0; }
+    else if (boatsById[id]) {
+      const craft=boatsById[id];
+      craft.pos.set(spot.x,waterLevelAt(spot.x,spot.z),spot.z);
+      craft.yaw=yaw;
+      craft.speed=craft.steer=0;
+      craft.blocked=false;
+      Object.assign(blockers[id],spot);
+      craft.sync(0,time);
+    }
     else if (id === 'heli') { heli.pos.set(spot.x, heli.minHeight(spot.x, spot.z).ground, spot.z); heli.yaw = yaw; heli.speed = 0; heli.vy = 0; heli.steer = 0; heli.pitch = 0; heli.roll = 0; heli.landed = true; }
     else { const v = id === 'car' ? car : id === 'horse' ? horse : moto; v.pos.set(spot.x, grid.ground(spot.x, spot.z), spot.z); v.yaw = yaw; v.speed = 0; v.steer = 0; }
     bag.toggle();   // 关掉物品栏，直接看到载具出现在身边
     toast('已把' + it.name + '加载到身边，走过去按 F 驾驶');
   }
 
-  function updateHud() {
-    const ap = focusPos(), sp = vehicle === 'plane' ? plane.speed : vehicle === 'heli' ? Math.hypot(heli.speed,heli.vy) : vehicle ? Math.abs(gv().speed) : Math.abs(walker.speed);
+  const previousPos=new THREE.Vector3();
+  function updateHud(dt,subject,beforeState) {
+    const ap=focusPos();
+    // 用本帧实际位移计算速度，包含跳跃和风漂，排除换乘和传送。
+    const landingOnFoot=state==='walk' && beforeState!=='walk';
+    const distance=previousPos.distanceTo(ap);
+    // 台阶吸附、着陆避障的瞬时位置修正不计入行驶速度。
+    const actor=vehicle==='plane'?plane:vehicle==='heli'?heli:vehicle?gv():walker;
+    const vertical=actor.vy || 0;
+    const wind=state==='chute'?WIND.vector.value.length():0;
+    const expected=Math.hypot(actor.speed,vertical)+wind;
+    const measured=dt>0?distance/dt:0;
+    const sp=ap!==subject || landingOnFoot?0:measured>expected+2?expected:measured;
     $('speed').textContent = Math.round(sp * 3.6);
     $('alt').textContent = Math.round(ap.y);
     const r = regionAt(ap.x, ap.z);
@@ -704,22 +837,32 @@ function boot() {
     const condition=sky.phase+(WIND.rain.value>0.12?' · 下雨':
       SAND.haze>0.55?' · 沙尘暴':SAND.lift.value>0.25?' · 风沙':'');
     if ($('daynight').textContent!==condition) $('daynight').textContent=condition;
+    if(timeDial.mode==='play' && $('timeWeather').textContent!==condition) $('timeWeather').textContent=condition;
   }
 
   function update(dt) {
+    if(timeDial.mode==='edit') return;
+    const lapse=timeDial.mode==='play' ? timeDial.advance(dt) : null;
+    const climateDt=lapse ? lapse.seconds : dt;
+    climateTime+=climateDt;
     time += dt;
     launch.update(dt,sky.night);
     if(watching && !launch.active) leaveLaunchView();
-    clockH = (clockH + dt * 24 / DAY_SECONDS) % 24;
+    clockH = lapse ? lapse.hour : (clockH + dt * 24 / DAY_SECONDS) % 24;
     const focus = focusPos();
+    const beforeState=state;
+    previousPos.copy(focus);
     // 载具的当前位置同步给碰撞圆盘，行人和载具互相都撞不进去
     blockers.plane.x = plane.pos.x; blockers.plane.z = plane.pos.z;
     blockers.car.x = car.pos.x; blockers.car.z = car.pos.z;
     blockers.moto.x = moto.pos.x; blockers.moto.z = moto.pos.z;
     blockers.ship.x = ship.pos.x; blockers.ship.z = ship.pos.z;
+    blockers.jetboat.x=jetboat.pos.x; blockers.jetboat.z=jetboat.pos.z;
     blockers.heli.x = heli.pos.x; blockers.heli.z = heli.pos.z;
     blockers.horse.x = horse.pos.x; blockers.horse.z = horse.pos.z;
-    if(watching) {
+    if(lapse) {
+      // 播放期间人物和载具保持原位，跟随相机保留进入前的姿态。
+    } else if(watching) {
       // 观测期间保留玩家和载具的位置，避免镜头移开时载具继续前行。
       $('launchStatus').textContent='镜湖发射场　'+launch.phase+'　·　Esc 返回';
     } else if (state === 'ready') {   // 等待开始：镜头绕着人物缓缓转
@@ -728,26 +871,34 @@ function boot() {
       follow.position.lerp(want, 1 - Math.exp(-dt * 3));
       look.copy(focus); look.y += 2;
       follow.lookAt(look);
-    } else if (state === 'chute') {
-      for (let left=dt; left>1e-4 && state==='chute'; left-=0.05) glide(Math.min(left,0.05));
+    } else if (!vehicle) {
+      // 一帧内可能完成起跳、开伞或着陆，按当前状态逐小步更新。
+      for(let left=dt;left>1e-5;left-=1/40) {
+        const step=Math.min(left,1/40);
+        if(state==='chute') glide(step);
+        else walk(step);
+      }
     } else if (state === 'landing') {
-      landing(dt);
+      for(let left=dt;left>1e-4 && state==='landing';left-=.025) landing(Math.min(left,.025));
     } else {
       // 帧率低时把一帧拆成若干小步，驾驶手感与碰撞才稳定
-      const act = vehicle === 'plane' ? fly : vehicle === 'heli' ? heliFly : vehicle === 'ship' ? sail : vehicle ? drive : walk;
-      for (let left = dt; left > 1e-4; left -= 0.05) act(Math.min(left, 0.05));
+      const act = vehicle === 'plane' ? fly : vehicle === 'heli' ? heliFly : boatsById[vehicle] ? sail : drive;
+      for (let left=dt; left>1e-4 && vehicle; left-=.025) act(Math.min(left,.025));
     }
     // 载具的模型始终跟着自己的状态走（停着的也要摆好）
     group.position.copy(plane.pos);
     group.rotation.set(-plane.pitch, plane.yaw, plane.roll);
     car.sync(dt);
     moto.sync(dt);
+    moto.updateBoost(time,vehicle==='moto' && keys.up && keys.boost && !keys.brake && !keys.down && !lapse && !watching);
     ship.sync(dt, time);
+    jetboat.rider.visible=vehicle==='jetboat';
+    jetboat.sync(dt,time);
     heli.sync(dt, vehicle === 'heli' ? 26 : 0);   // 旋翼只在驾驶时转动
     horse.sync(dt);
     if (moto.rider) moto.rider.visible = vehicle === 'moto';   // 骑手只在玩家骑车时出现
     if (horse.rider) horse.rider.visible = vehicle === 'horse';
-    if (!vehicle) walker.sync(dt,state==='chute');
+    if (!vehicle) walker.sync(dt,state);
     prop.rotation.z += dt * (vehicle === 'plane' ? 38 : 6);
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
@@ -760,23 +911,24 @@ function boot() {
     water.update(time);
     lakes.update(time);
     river.update(time);
-    clouds.update(dt, time, sky.night);
     if(watching) launch.watch(camera);
-    else view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
-    weather.update(dt,time,camera);
+    else if(!lapse) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
+    trex.update(dt,focusPos());
+    weather.update(dt,time,camera,climateDt,climateTime);
     sandstorm.update(dt,time,camera);
+    sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
+    clouds.update(climateDt, time, sky.night);
     storm.update(dt, time, camera, sky.night);
     snow.update(dt, time, sky.night);
     board.sync(dt,time);
     avalanche.update(dt,focus);
-    sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     const beam = smoothstep(0.12, 0.45, sky.night);   // 驾驶中的地面载具在夜里自动开灯
     car.setBeam(vehicle === 'car' ? beam : 0);
     moto.setBeam(vehicle === 'moto' ? beam : 0);
-    worldMap.update(focus, focusYaw(), time);
+    if(!timeDial.mode) worldMap.update(focus, focusYaw(), time);
     glowMat.opacity = sky.night * 0.95;
     glow.visible = sky.night > 0.03;
-    updateHud();
+    updateHud(dt,focus,beforeState);
   }
 
   camera.position.set(walker.pos.x + Math.sin(orbit) * 30, walker.pos.y + 9, walker.pos.z + Math.cos(orbit) * 30);
@@ -787,8 +939,10 @@ function boot() {
   $('start').classList.remove('hidden');
 
   const clock = new THREE.Clock();
-  window.__dbg = { scene, camera, renderer, walker, plane, ship, car, moto, heli, horse, worldMap, bag, freeze: false };   // 调试用，验证完删掉
-  renderer.setAnimationLoop(() => {
+  window.__dbg = { scene, camera, renderer, walker, plane, ship, jetboat, car, moto, heli, horse, worldMap, bag, freeze: false };   // 调试用，验证完删掉
+  const frameDue=createFrameGate();
+  renderer.setAnimationLoop(now => {
+    if(!frameDue(now)) return;
     // 按真实经过的时间推进，帧率低时游戏时间也不会变慢；上限 0.5 秒，避免切回标签页时一次跳太多
     const dt = Math.min(clock.getDelta(), 0.5);
     // 打开全岛地图或物品栏时游戏暂停：只刷新地图，不推进任何模拟
@@ -801,7 +955,8 @@ function boot() {
       const bounds = mesh.geometry.boundingSphere;
       mesh.visible = camera.position.distanceTo(bounds.center) < bounds.radius + 650;
     }
-    trees.update(camera.position);
+    trees.update(camera.position,grid);
+    qiniandian.update(camera.position);
     renderer.render(scene, camera);
   });
 }

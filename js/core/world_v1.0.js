@@ -310,6 +310,7 @@ const SITES = [
   // 亚洲：雪山东侧山麓与园林
   { id:'launch', name:'火箭发射塔', x:205,z:-548,r1:83,r2:106,clear:134,arrivalRadius:69 },
   { id:'pagoda', name:'山寺', x:645,z:-765,r1:48,r2:127,lift:17,clear:52 },
+  { id:'qiniandian', name:'祈年殿', x:1170,z:-615,h:25.2,r1:92,r2:136,clear:39,arrivalRadius:108 },
   { id:'garden', name:'中式园林', x:1060,z:-475,r1:108,r2:180,clear:36 },
   { id:'haiyan', name:'西洋楼', x:1100,z:-274,r1:90,r2:137,clear:36,ang:-Math.PI/2 },
   { id:'japan', name:'天守阁', x:89*CELL,z:-60*CELL,r1:162,r2:248,clear:79,arrivalRadius:74 },
@@ -337,6 +338,11 @@ for (const s of SITES) {
   if (s.h === undefined) s.h = baseHeight(s.x, s.z) + (s.lift || 0);
   SITE[s.id] = s;
 }
+
+// 东侧栈桥的落脚点，快艇初始停在栈桥外侧。
+const JET_DOCK={id:'jetDock',name:'快艇码头',x:SITE.harbor.x+50,z:SITE.harbor.z+132,
+  h:2.8,r1:6,arrivalRadius:0,ang:-Math.PI/2};
+const JET_BERTH={x:JET_DOCK.x+9,z:JET_DOCK.z-5,h:SEA,yaw:SITE.harbor.ang};
 
 // 城郭内外岸对齐地形网格，水位、落脚判定、地图和水面共用这段河床。
 const MOAT={inner:7*CELL,outer:10*CELL,level:SITE.japan.h-3.2};
@@ -396,6 +402,9 @@ const ROADS = [
   [[645,-729],[694,-639],[897,-503],[970,-382],[1060,-382]],
   [[1060,-382],[1160,-384],[1230,-480],[1362,-660],[SITE.japan.x,SITE.japan.z+159]],
   [[1060,-410],[1060,-382],[1060,-326]],
+  // 祈年殿南御路接园林东侧主路，西侧支路通往园林大殿后院。
+  [[1170,-561],[1170,-485],[1160,-384]],
+  [[1170,-530],[1112,-530]],
   [[-1342,533],[-1420,623],[-1502,702],[-1510,834],[-1348,1130],[-1180,1332],[-1020,1436]],
   [[-1020,1602],[-916,1708],[-813,1794],[PORT_X, SITE.runway.z-115]],
   [[PORT_X+55,SITE.runway.z-110],[PORT_X+55,SITE.runway.z+97],
@@ -671,9 +680,8 @@ for (let iz = 0; iz < N1; iz++) {
       h = carveGorge(h,x,z,r);
       RD[i] = r.d; RS[i] = r.p.s;
       const sh = riverShape(h, r.d, r.p.s, r.p.hw);
-      // 湖里已经有湖盆了，只把河床往下挖通、不筑堤（否则会在湖面上堆出一道横堤，把湖切成两半）；
-      // 湖外照常筑堤，河水才漫不出去
-      h = lakeAt(x, z) ? Math.min(h, sh) : sh;
+      // 入湖、入海只疏通浅处。河床不能抬高原有深水区，也不向海中延伸河堤。
+      h = lakeAt(x,z) || (r.p.s<=SEA && h<=SEA) ? Math.min(h,sh) : sh;
     }
     H[i] = shapeCastleGround(h,x,z);
   }
@@ -741,6 +749,7 @@ function forestDensity(x,z) {
 
 // 当前所在区域名称
 function landformAt(x,z) {
+  if(Math.abs(x-JET_DOCK.x)<5 && Math.abs(z-JET_DOCK.z)<10) return JET_DOCK.name;
   for (const p of GIZA) if (Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<p.base/2+27) return p.name;
   if (Math.hypot(x-SPHINX.x,z-SPHINX.z)<41) return '狮身人面像';
   if (Math.abs(x-SITE.karnak.x)<24 && z>810 && z<935) return '狮身像大道';

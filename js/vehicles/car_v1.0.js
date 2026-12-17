@@ -80,6 +80,10 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     for(const d of decks) {
       const dx=x-d.x, dz=z-d.z;
       if(Math.abs(dx)>d.range || Math.abs(dz)>d.range) continue;
+      if(d.radius) {
+        if(dx*dx+dz*dz<=d.radius*d.radius) y=Math.max(y,d.y);
+        continue;
+      }
       const u=dx*d.c-dz*d.s, v=dx*d.s+dz*d.c;
       if(Math.abs(u)<=d.hw && Math.abs(v)<=d.hl) y=Math.max(y,d.y+d.slope*u);
     }
@@ -288,6 +292,7 @@ function buildMotoModel(scene) {
   b.ball(0.22, 0, 1.55, 1.62, P.lamp, 1, 1, 0.5, 1);                  // 灯芯
   b.add(new THREE.CylinderGeometry(0.13, 0.16, 1.5, 8), METAL, b.xf(0.4, 0.75, -0.9, 0, Math.PI / 2, 0));   // 排气管
   b.add(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 8), CHROME, b.xf(0.4, 0.75, -1.75, 0, Math.PI / 2, 0));    // 消音器
+  b.add(new THREE.CylinderGeometry(0.15,0.15,0.04,16),0x161925,b.xf(0.4,0.75,-2.09,0,Math.PI/2));
   b.add(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), METAL, b.xf(0.3, 1.0, -1.35, 0.25, 0, 0));           // 后避震
   b.box(0.5, 0.15, 0.9, 0, 0.75, -0.3, METAL_D);                      // 链罩
   group.add(b.mesh(MAT));
@@ -324,8 +329,8 @@ function parkedOverlap(blockers,x,z,r) {
   return false;
 }
 
-const CAR_DIMS = { height:4.1, HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 46, maxR: 14, maxBoost: 66, acc: 24, brake: 46, reverse: 14, drag: 7, turn: 1.5, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 };
-const MOTO_DIMS = { height:3.9, HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 58, maxR: 10, maxBoost: 82, acc: 30, brake: 52, reverse: 8, drag: 6, turn: 2.1, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 };
+const CAR_DIMS = vehicleDynamics({ height:4.1, HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 30, maxR: 5, maxBoost: 46, acc: 4.8, brake: 7.8, reverse: 2.7, drag: .45, resistance: .00065, radius: 6, turn: 2.05, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 });
+const MOTO_DIMS = vehicleDynamics({ height:3.9, HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 36, maxR: 1.8, maxBoost: 58, acc: 6.6, brake: 8.2, reverse: 1.6, drag: .55, resistance: .0007, radius: 3.6, turn: 2.55, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 });
 
 function createVehicle(scene, grid, start, model, dims, blockers) {
   const { group, wheels, lensMat, beamMat, poolMat, cones, pool } = model;
@@ -358,21 +363,19 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
 
   v.step = function (dt, keys) {
     // 油门：↑ 前进，↓ 刹车/倒车，Shift 加速；松开后慢慢滑行停下
-    if (keys.up) v.speed += dims.acc * dt;
-    if (keys.down) v.speed -= (v.speed > 0 ? dims.brake : dims.reverse) * dt;
-    if (keys.brake) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), dims.brake * 1.4 * dt);
-    if (!keys.up && !keys.down && !keys.brake) v.speed -= Math.sign(v.speed) * Math.min(Math.abs(v.speed), dims.drag * dt);
-    if (keys.boost && v.speed > 0) v.speed += 16 * dt;
-    v.speed = clamp(v.speed, -dims.maxR, keys.boost ? dims.maxBoost : dims.maxF);
+    const dx=Math.sin(v.yaw)*HL,dz=Math.cos(v.yaw)*HL;
+    const grade=(grid.ground(v.pos.x+dx,v.pos.z+dz)-grid.ground(v.pos.x-dx,v.pos.z-dz))/(2*HL);
+    const initial=v.speed;
+    v.speed=driveSpeed(initial,keys,dims,dt,grade);
 
     // 转向：速度越快转得越慢，倒车时方向相反
     const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-    v.steer = lerp(v.steer, steerIn, 1 - Math.exp(-dt * 7));
-    const nextYaw = v.yaw + v.steer * dims.turn * clamp(Math.abs(v.speed) / 12, 0, 1) * (v.speed < 0 ? -1 : 1) * dt;
+    v.steer = lerp(v.steer, steerIn, 1 - Math.exp(-dt * 13));
+    const nextYaw = v.yaw + v.steer * turnRate(v.speed,dims) * dt;
     if(nextYaw!==v.yaw && canStand(v.pos.x,v.pos.z,nextYaw)) v.yaw=nextYaw;
 
-    // 前进：拆成小步走，高速时也不会穿过薄的墙；撞上后沿着墙滑，撞死则弹回一点
-    const dist = v.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.65));
+    // 前进：拆成小步走，高速时也不会穿过薄的墙；撞上后沿着墙滑，正面受阻时停下
+    const dist = (initial+v.speed)*.5*dt / Math.hypot(1,grade), steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.65));
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     let hit = false, stuck = true;
     for (let i = 0; i < steps; i++) {
@@ -382,7 +385,7 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
       else if (Math.abs(sz)>1e-7 && canStand(v.pos.x, v.pos.z + sz, v.yaw)) { v.pos.z += sz; hit = true; stuck = false; }
       else { hit=true; break; }
     }
-    if (stuck && Math.abs(v.speed) > 0.5) { v.speed *= -0.25; hit = true; }
+    if (stuck) { v.speed=0; hit=true; }
     else if (hit) v.speed *= Math.exp(-dt * 6);
     v.blocked = hit;
 
@@ -428,4 +431,52 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
 }
 
 function createCar(scene, grid, start, blockers) { return createVehicle(scene, grid, start, buildCarModel(scene), CAR_DIMS, blockers || []); }
-function createMoto(scene, grid, start, blockers) { return createVehicle(scene, grid, start, buildMotoModel(scene), MOTO_DIMS, blockers || []); }
+function createMoto(scene, grid, start, blockers) {
+  const moto=createVehicle(scene, grid, start, buildMotoModel(scene), MOTO_DIMS, blockers || []);
+  const jet=new THREE.Group();
+  jet.name='摩托车 · 加速尾焰';
+  jet.position.set(0.4,0.75,-2.11);
+  jet.visible=false;
+  moto.group.add(jet);
+
+  // 沿排气管的局部 -Z 轴构造双层火焰，随车身一起倾斜。
+  function flame(radius,length,start,end,opacity) {
+    const profile=[[0.75,0],[1,0.13],[0.63,0.48],[0.46,0.68],[0,1]];
+    const geo=new THREE.LatheGeometry(profile.map(([r,t])=>new THREE.Vector2(r*radius,t*length)),16);
+    const pos=geo.attributes.position, colors=[], hot=new THREE.Color(start), tip=new THREE.Color(end);
+    for(let i=0;i<pos.count;i++) colors.push(...hot.clone().lerp(tip,pos.getY(i)/length).toArray());
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.rotateX(-Math.PI/2);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
+      vertexColors:true,transparent:true,opacity,depthWrite:false
+    }));
+    mesh.renderOrder=opacity===1?1:2;
+    jet.add(mesh);
+    return mesh;
+  }
+  const core=flame(0.125,0.72,0xffffff,0xffed91,1);
+  const plume=flame(0.215,1,0x31bcff,0xff5a08,0.68);
+  const sparks=new THREE.BufferGeometry();
+  const dots=new THREE.BufferAttribute(new Float32Array(12*3),3);
+  sparks.setAttribute('position',dots);
+  const spray=new THREE.Points(sparks,new THREE.PointsMaterial({
+    color:0xffce62,size:0.065,transparent:true,depthWrite:false
+  }));
+  spray.frustumCulled=false;
+  jet.add(spray);
+  moto.updateBoost=(time,boost)=>{
+    jet.visible=boost && moto.speed>0;
+    if(!jet.visible) return;
+    const power=moto.speed/MOTO_DIMS.maxBoost;
+    jet.scale.z=1.35+2.35*power+0.13*Math.sin(41*time)+0.08*Math.cos(67*time);
+    jet.rotation.x=0.055+0.032*Math.sin(28*time);
+    plume.rotation.y=0.04*Math.sin(37*time);
+    core.scale.z=1+0.12*Math.sin(53*time);
+    for(let i=0;i<dots.count;i++) {
+      const t=(time*(3+i%4*0.3)+i*0.618)%1, r=0.07+0.23*t;
+      dots.setXYZ(i,r*Math.sin(i*2.4),r*Math.cos(i*2.4),-t*1.15);
+    }
+    dots.needsUpdate=true;
+  };
+  return moto;
+}

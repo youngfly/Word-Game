@@ -4,8 +4,16 @@
 const MAP_PX = 1152, MAP_HEIGHT = 960, BASE_PX = 1152, MAP_SPAN = WORLD+400;
 const ATLAS_WIDTH = 7920, ATLAS_SCALE = MAP_PX/ATLAS_WIDTH;
 const MINI_PX = 220, MINI_RANGE = 650;                // 小地图画布边长 / 显示半径（世界单位）
+const MAP_DEEP_WATER='rgb('+mapWaterColor(24).join(',')+')';
 
-function createWorldMap(grid, host, miniHost, travel) {
+// 河、湖和海按同一水深连续着色，底图外的深海与最深色一致。
+function mapWaterColor(depth) {
+  const shallow=smoothstep(0,7,depth), deep=smoothstep(4,24,depth);
+  return [lerp(lerp(113,52,shallow),23,deep),lerp(lerp(207,149,shallow),79,deep),
+    lerp(lerp(225,199,shallow),133,deep)];
+}
+
+function createWorldMap(grid, host, miniHost, travel, trex) {
   const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
   const cv = mk(MAP_PX); cv.height=MAP_HEIGHT; cv.className = 'mapcv'; host.appendChild(cv);
   const g = cv.getContext('2d');
@@ -15,7 +23,7 @@ function createWorldMap(grid, host, miniHost, travel) {
   // 全岛视图默认覆盖三座岛，驶入远海后平移以保留玩家标记。
   let left, north;
   const px = x => (x-left)*ATLAS_SCALE, py = z => (z-north)*ATLAS_SCALE;
-  const destinations=[...SITES,...SKI_STARTS,INARI,{...SPHINX,id:'sphinx',name:'狮身人面像',r1:49,ang:1.04}];
+  const destinations=[...SITES,trex,JET_DOCK,...SKI_STARTS,INARI,{...SPHINX,id:'sphinx',name:'狮身人面像',r1:49,ang:1.04}];
   const landmarks = [
     ...FORESTS, STEPPE, SAVANNA, ...LAKES,
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
@@ -33,16 +41,16 @@ function createWorldMap(grid, host, miniHost, travel) {
         const x = (px / BASE_PX - 0.5) * MAP_SPAN, h = getHeight(x, z);
         const wl = waterLevelAt(x, z), depth = wl - h;                  // 当地水面与水深
         let r, gg, b;
-        if (riverDist(x, z) < RIVER_HW || depth > 0) {                  // 河、湖、海
-          const t = smoothstep(0, 14, depth);
-          r = lerp(0.42, 0.13, t); gg = lerp(0.75, 0.42, t); b = lerp(0.90, 0.66, t);
-        } else { const c = terrainColor(x, z, h, getSlope(x, z)); r = c[0]; gg = c[1]; b = c[2]; }   // 陆地：与场景地形同色
-        if (depth <= 0 && solid(x, z)) { r = lerp(r, 0.78, 0.8); gg = lerp(gg, 0.42, 0.8); b = lerp(b, 0.30, 0.8); }   // 建筑
-        if (depth<=0) {
-          const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012,0.68,1.24);
-          r*=relief; gg*=relief; b*=relief;
-        }
         const k = (py * BASE_PX + px) * 4;
+        if (depth>0) {
+          const water=mapWaterColor(depth);
+          d[k]=water[0]; d[k+1]=water[1]; d[k+2]=water[2]; d[k+3]=255;
+          continue;
+        }
+        [r,gg,b]=terrainColor(x,z,h,getSlope(x,z));
+        if (solid(x, z)) { r = lerp(r, 0.78, 0.8); gg = lerp(gg, 0.42, 0.8); b = lerp(b, 0.30, 0.8); }   // 建筑
+        const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012,0.68,1.24);
+        r*=relief; gg*=relief; b*=relief;
         d[k] = r * 255; d[k + 1] = gg * 255; d[k + 2] = b * 255; d[k + 3] = 255;
       }
     }
@@ -93,7 +101,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     pins.length=0;
     left=clamp(-3540,pos.x-ATLAS_WIDTH+280,pos.x-280);
     north=clamp(-3650,pos.z-MAP_HEIGHT/ATLAS_SCALE+280,pos.z-280);
-    g.fillStyle='#206aa2'; g.fillRect(0,0,MAP_PX,MAP_HEIGHT);
+    g.fillStyle=MAP_DEEP_WATER; g.fillRect(0,0,MAP_PX,MAP_HEIGHT);
     g.drawImage(base,px(-MAP_SPAN/2),py(-MAP_SPAN/2),MAP_SPAN*ATLAS_SCALE,MAP_SPAN*ATLAS_SCALE);
     g.lineJoin='round'; g.textBaseline='middle'; g.textAlign='center';
     // 经纬参考线只绘制在外海边缘，避免遮挡山脊和公路。
@@ -118,10 +126,10 @@ function createWorldMap(grid, host, miniHost, travel) {
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
       ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[57,23],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25],
+      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25], trex:[-32,-28],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
-      lakeVillage:[26,27], garden:[12,-23], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],
-      farm:[-24,25], runway:[54,-3], harbor:[0,29], mesa:[-39,-25],
+      lakeVillage:[26,27], garden:[-54,-13], qiniandian:[56,1], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],
+      farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
       savanna:[47,-25], desert:[-43,-28], sphinx:[76,-22], lighthouse:[-42,21], beach:[47,16],
       karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[-58,-15]
     };
@@ -163,7 +171,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     mg.save();
     mg.clearRect(0, 0, MINI_PX, MINI_PX);
     mg.beginPath(); mg.arc(R, R, R, 0, 6.283); mg.clip();
-    mg.fillStyle = '#2a6fa8'; mg.fillRect(0, 0, MINI_PX, MINI_PX);                    // 底图范围之外是海
+    mg.fillStyle = MAP_DEEP_WATER; mg.fillRect(0, 0, MINI_PX, MINI_PX);
     mg.translate(R, R);
     mg.rotate(rot);
     const half = (MINI_RANGE / MAP_SPAN) * BASE_PX;                                   // 在底图上要取的范围

@@ -1,8 +1,10 @@
-# 编辑器导出的分享快照（内容与本目录源码重复）
-.trae-html-share-packages/
-
-# Blender 源工程与历史版本快照（体积过大，不纳入版本库）
+# 建模源文件和 Blender 自动备份仅保留在本地
 blender/
+*.blend[0-9]*
+*.glb
+
+# 游戏与建筑巡览使用的打包模型需要随代码发布
+!*.glb.js
 
 # macOS 系统垃圾文件
 .DS_Store

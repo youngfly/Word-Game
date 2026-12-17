@@ -76,8 +76,7 @@ function verify() {
   const samples=foam.attributes.position.array.slice();
   river.update(2);
   assert.ok(foam.drawRange.count>1000 && samples.some((v,i)=>v!==foam.attributes.position.array[i]));
-  const trees = buildTrees(scene);
-  for (const {x,h,z} of SITES) trees.update(new THREE.Vector3(x,h+10,z));
+  const trees = buildTrees(scene,terrain);
   const {places, mills, buildingDetails, waterClock,waterworks} = buildLandmarks(scene);
   for(const name of ['作物 · 玉米','作物 · 麦穗','作物 · 南瓜']) {
     const plants=scene.children.filter(m=>m.name===name);
@@ -120,6 +119,7 @@ function verify() {
   });
 
   const grid = buildObstacleGrid(places,trees.obstacles);
+  for (const {x,h,z} of SITES) trees.update(new THREE.Vector3(x,h+10,z),grid);
   const cover=terrain.geometry.attributes.cover;
   let snowVertices=0;
   for(let i=0;i<H.length;i++) {

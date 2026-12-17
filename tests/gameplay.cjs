@@ -2,9 +2,10 @@
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
 const read=file=>fs.readFileSync(path.resolve(__dirname,'..',file),'utf8');
 const scripts=[...read('index.html').matchAll(/<script src="([^"]+_v1\.0\.js)"/g)].map(m=>read(m[1]));
+scripts.unshift(read('js/models/GLTFLoader.js'));
 const events={}, elements=new Map();
 function element(id) {
-  const classes=new Set(['map','bag','hud'].includes(id)?['hidden']:[]);
+  const classes=new Set(['map','bag','hud','timePanel'].includes(id)?['hidden']:[]);
   const ctx=new Proxy({
     createRadialGradient:()=>({addColorStop(){}}),
     createImageData:(w,h)=>({data:new Uint8Array(w*h*4)}),
@@ -16,6 +17,7 @@ function element(id) {
     captured:null,setPointerCapture(id){this.captured=id;},hasPointerCapture(id){return this.captured===id;},
     releasePointerCapture(){this.captured=null;},
     style:{},appendChild(c){this.child=c;},addEventListener(k,f){this[k]=f;},
+    focus(){},blur(){},setAttribute(k,v){this[k]=String(v);},
     getContext:()=>ctx,clientLeft:0,clientTop:0,getBoundingClientRect:()=>({left:80,top:50}),
     get clientWidth(){return this.width/2;},get clientHeight(){return this.height/2;}
   };
@@ -23,7 +25,13 @@ function element(id) {
 const THREE={...require('../js/lib/three.min.js'),WebGLRenderer:class {
   domElement=element(); shadowMap={}; setSize(){} setPixelRatio(){} setAnimationLoop(){}
 }};
-const document={body:element(),createElement:element,getElementById(id){
+const document={body:element(),createElement:element,
+  head:{appendChild(script){
+    assert.equal(script.src,'models/trex_walk.glb.js');
+    script.remove=()=>{};
+    new Function('window',read(script.src))(window);
+    script.onload();
+  }},getElementById(id){
   if(!elements.has(id)) elements.set(id,element(id));
   return elements.get(id);
 }};
@@ -37,7 +45,16 @@ new Function('THREE','window','document','events','assert','setTimeout',code+'\n
   THREE,window,document,events,assert,()=>0);
 
 function verify() {
+  for(const hz of [30,60,90,120,144,165,240]) {
+    const due=createFrameGate();
+    let frames=0;
+    for(let i=0;i<hz*10;i++) if(due(Math.round(i*1000/hz))) frames++;
+    assert.equal(frames,Math.min(hz,60)*10,hz+' Hz 渲染次数');
+    assert.ok(due(60000) && !due(60004),'切回游戏后不补帧');
+  }
+  console.log('默认 60 FPS、低刷新率及后台恢复检查通过');
   const key=code=>events.keydown({code,preventDefault(){}});
+  const releaseKey=code=>events.keyup({code});
   const step=(n=1)=>{for(let i=0;i<n;i++) update(0.05);};
   const safe=()=>{
     assert.equal(state,'walk');
@@ -48,6 +65,92 @@ function verify() {
   };
   start();
   step();
+  {
+    const roads=scene.getObjectByName('道路与参道'), ray=new THREE.Raycaster();
+    for(const [x,z] of [[1060,-382],[PORT_X+55,SITE.runway.z+6],[1720,866],[1000,783],[1450,618],[694,-639]]) {
+      for(const offset of [-5.15,-4.81,-2.11,0.21,2.37,4.84,5.22]) {
+        const dx=x===1060?offset:0.13, dz=x===1060?0.13:offset;
+        if(x!==1060 && x!==PORT_X+55 && Math.abs(offset)>4) continue;
+        ray.set(new THREE.Vector3(x+dx,500,z+dz),new THREE.Vector3(0,-1,0));
+        const hits=ray.intersectObject(roads,false);
+        assert.equal(hits.length,1,'路口重复或缺失 '+[x+dx,z+dz]);
+        assert.ok(Math.abs(roads.geometry.attributes.color.getX(hits[0].face.a)-col(0xbfa27b).r)<1e-5);
+      }
+    }
+    for(let d=1;d<=24;d++) assert.ok(mapWaterColor(d).every((c,i)=>c<mapWaterColor(d-1)[i]));
+    for(const p of RIVER.slice(-12)) assert.ok(getHeight(p.x,p.z)<SEA-23);
+  }
+  {
+    const fleet=[CAR_DIMS,MOTO_DIMS,HORSE_DIMS,SHIP_DIMS,JET_DIMS];
+    assert.deepEqual(fleet.map(d=>d.maxBoost),[92,116,30,30,58]);
+    assert.deepEqual(fleet.map(d=>d.maxF),[60,72,13,20,38]);
+    assert.deepEqual([HELI_DIMS.maxF,HELI_DIMS.vy],[96,16]);
+    for(const d of fleet) {
+      const full={up:true,boost:true};
+      function run(hz) {
+        const dt=1/hz;
+        let speed=0,dist=0;
+        for(let i=0;i<5*hz;i++) speed=driveSpeed(speed,full,d,dt);
+        const peak=speed;
+        for(let i=0;i<20*hz && speed>0;i++) {
+          const next=driveSpeed(speed,{brake:true,...full},d,dt);
+          assert.ok(next>=0 && next<speed);
+          dist+=(speed+next)*.5*dt;
+          speed=next;
+        }
+        assert.equal(speed,0);
+        return {peak,dist};
+      }
+      const slow=run(30),fast=run(120);
+      assert.ok(slow.peak>0 && slow.peak<=d.maxBoost);
+      assert.ok(Math.abs(slow.peak-fast.peak)<.2 && Math.abs(slow.dist-fast.dist)<1);
+      const coast=driveSpeed(d.maxBoost,{up:true},d,.05);
+      assert.ok(coast<d.maxBoost && coast>d.maxBoost-.5);
+      assert.equal(turnRate(0,d),0);
+      assert.ok(turnRate(d.maxBoost,d)>.6);
+      assert.ok(turnRate(d.maxF,d)>turnRate(d.maxBoost,d));
+      assert.equal(turnRate(-d.maxR,d),-turnRate(d.maxR,d));
+      assert.equal(driveSpeed(0,{boost:true},d,.05),0);
+      assert.ok(driveSpeed(1,{down:true},d,.05)>=0);
+    }
+    assert.ok(driveSpeed(10,{up:true},CAR_DIMS,.05,.15)<driveSpeed(10,{up:true},CAR_DIMS,.05,-.15));
+    const old=walker.pos.clone();
+    key('KeyW');step(20);assert.equal(Number($('speed').textContent),12);
+    key('ShiftLeft');step(24);assert.equal(Number($('speed').textContent),40);
+    releaseKey('ShiftLeft');releaseKey('KeyW');step(22);
+    assert.equal(Number($('speed').textContent),0);
+    key('KeyS');step(10);
+    assert.equal(walker.speed,-2.3);
+    assert.equal(Number($('speed').textContent),8);
+    releaseKey('KeyS');step(6);
+    walker.pos.copy(old);step();
+    console.log('步行与跑步时速、坡度、制动距离、加速惯性及 30/120 帧一致性通过');
+  }
+  for(const [letter,arrow,action] of [
+    ['KeyW','ArrowUp','up'],['KeyS','ArrowDown','down'],
+    ['KeyA','ArrowLeft','left'],['KeyD','ArrowRight','right']
+  ]) {
+    for(const [first,second] of [[arrow,letter],[letter,arrow]]) {
+      key(first);
+      assert.ok(keys[action]);
+      key(second);
+      key(second);
+      events.keyup({code:first});
+      assert.ok(keys[action],'仍按住 '+second);
+      events.keyup({code:second});
+      assert.ok(!keys[action]);
+    }
+  }
+  key('KeyW');key('KeyD');key('ShiftLeft');
+  assert.ok(keys.up && keys.right && keys.boost);
+  events.blur();
+  assert.ok(!Object.values(keys).some(Boolean));
+  events.keydown({key:'W',preventDefault(){}});
+  assert.ok(keys.up);
+  events.keyup({key:'w'});
+  events.keydown({code:'KeyW',ctrlKey:true});
+  assert.ok(!keys.up);
+  console.log('WASD 与方向键混用、组合键、重复按键和失焦释放通过');
   const canvas=renderer.domElement;
   const pointer={pointerId:8,button:0,buttons:1,clientX:300,clientY:260,preventDefault(){}};
   function drag() {
@@ -85,6 +188,51 @@ function verify() {
   assert.equal(canvas.captured,null);
   key('KeyM');
   console.log('拖动环视、移动中回正、取消、失焦和地图互斥通过');
+  {
+    const dial=$('timeDial'), open=()=>$('timeButton').click();
+    dial.getBoundingClientRect=()=>({left:20,top:10,width:280,height:280});
+    const hand=a=>({...pointer,clientX:160+63*Math.sin(a),clientY:150-63*Math.cos(a)});
+    const before=clockH, climate=climateTime, pos=walker.pos.clone();
+    const home=camera.position.clone(), rot=camera.quaternion.clone();
+    key('KeyM');open();assert.equal(timeDial.mode,'');key('KeyM');
+    key('KeyW');open();releaseKey('KeyW');
+    key('Space');key('KeyM');key('KeyH');step(2);
+    assert.equal(clockH,before);
+    assert.ok(!worldMap.visible && !watching && !keys.up && state==='walk');
+    assert.ok($('timeGo').disabled);
+    $('time6').click();key('ArrowLeft');
+    assert.equal(dial['aria-valuenow'],'355');
+    key('Escape');assert.equal(timeDial.mode,'');assert.equal(clockH,before);
+
+    open();
+    const a=before*Math.PI/6;
+    dial.pointerdown(hand(a));
+    for(let i=1;i<=17;i++) dial.pointermove(hand(a+i*Math.PI/2));
+    assert.equal(dial['aria-valuenow'],'2880');
+    dial.pointermove(hand(a+8*Math.PI));assert.equal(dial['aria-valuenow'],'2700');
+    dial.pointermove(hand(a+8.5*Math.PI));dial.pointerup(pointer);
+    assert.equal(dial.captured,null);
+    assert.equal($('timeValue').textContent,'后天 '+$('clock').textContent);
+    $('timeGo').click();
+    let nights=0, night=false, zoom=0;
+    for(let i=0;i<100 && timeDial.mode;i++) {
+      update(.2);
+      if(!night && sky.night>.9) nights++;
+      night=sky.night>.9;
+      zoom=Math.max(zoom,camera.position.distanceTo(home));
+    }
+    assert.equal(nights,2);
+    assert.ok(zoom>100 && walker.pos.equals(pos));
+    assert.ok(camera.position.equals(home) && camera.quaternion.equals(rot));
+    assert.equal(timeDial.mode,'');
+    assert.ok(Math.abs(clockH-before)<1e-8 && Math.abs(climateTime-climate-2*DAY_SECONDS)<1e-7);
+    open();$('time12').click();$('timeGo').click();
+    for(let i=0;i<20 && timeDial.mode;i++) update(.5);
+    assert.ok(Math.abs(clockH-(before+12)%24)<1e-8 && sky.phase==='夜晚');
+    assert.ok($('timePanel').classList.contains('hidden'));
+    step();recentred();
+    console.log('调时取消、四圈限位、跨日昼夜与天气推进、镜头拉远和还原通过');
+  }
   // 按实际模型净宽逐段走过以前被整格扩张、上方横梁和水面拦住的通路。
   function lane(s,x,z,dx,dz,n,users) {
     for(let i=0;i<=n;i+=0.5) for(const v of users) {
@@ -101,6 +249,20 @@ function verify() {
   lane(SITE.japan,-81,40,1,0,50,roadUsers);
   lane(SITE.garden,-72,-34,0,1,56,[walker,moto,car]);
   lane(SITE.garden,0,80,0,-1,34,roadUsers);
+  const hall=SITE.qiniandian;
+  for(let i=0;i<8;i++) {
+    const a=i*Math.PI/4;
+    lane(hall,55*Math.sin(a),55*Math.cos(a),-Math.sin(a),-Math.cos(a),38,[walker]);
+  }
+  travel(hall);
+  assert.equal(walker.pos.z,hall.z+hall.arrivalRadius);
+  assert.equal(landformAt(walker.pos.x,walker.pos.z),'祈年殿');
+  lane(hall,0,hall.arrivalRadius,0,-1,hall.arrivalRadius-6,[walker]);
+  for(const [r,y] of [[52,0],[44,2.1],[38,4.2],[30,6.3],[10,7.03]])
+    assert.ok(Math.abs(grid.ground(hall.x,hall.z+r)-hall.h-y)<.02);
+  assert.ok(!walker.canStand(hall.x,hall.z+5) && !walker.canStand(hall.x+11,hall.z));
+  assert.ok(grid.top(hall.x,hall.z,1)>hall.h+38);
+  console.log('祈年殿南御路、八面石阶、三层坛面、门洞、屏风和宝顶净空通过');
   lane(SITE.harbor,0,45,0,1,89,roadUsers);
   lane(SITE.runway,0,-95,0,1,150,roadUsers);
   lane(SITE.moai,0,40,0,-1,30,[walker]);
@@ -123,7 +285,7 @@ function verify() {
 
   const plain=new THREE.Vector3(980,45,1545);
   const grassMeshes=()=>scene.children.filter(m=>m.name==='稀树草原 · 风动草丛');
-  trees.update(plain);
+  trees.update(plain,grid);
   const clumps=grassMeshes();
   assert.ok(clumps.reduce((n,m)=>n+m.count,0)>10000);
   const shader={uniforms:{},vertexShader:'#include <begin_vertex>'};
@@ -140,9 +302,52 @@ function verify() {
       assert.ok(Math.abs(y-getHeight(x,z)+0.09)<0.001);
     }
   }
-  trees.update(walker.pos);
+  trees.update(walker.pos,grid);
   assert.equal(grassMeshes().length,0);
   console.log('草原密度、贴地、避水避路、风场绑定和离区释放通过');
+  // 近景植被可重复生成。离开地图分块后，返回时应看到相同的花色和位置。
+  {
+    const plants=()=>scene.children.filter(o=>o.name==='海岛 · 风动草丛'||o.name==='海岛 · 野花');
+    const sample=(x,z)=>{
+      trees.update(new THREE.Vector3(x,getHeight(x,z)+3,z),grid);
+      let blades=0,buds=0;
+      const colors=new Set(), point=new THREE.Vector3(), color=new THREE.Color();
+      const signatures=[];
+      for(const mesh of plants()) {
+        const flower=mesh.name==='海岛 · 野花';
+        for(let i=0;i<mesh.count;i+=flower?1:13) {
+          mesh.getMatrixAt(i,m);
+          point.setFromMatrixPosition(m).add(mesh.position);
+          const {x:u,y:h,z:v}=point;
+          assert.ok(Math.abs(h+.09-getHeight(u,v))<.001);
+          assert.ok(h>waterLevelAt(u,v)+4 && !nearRoad(u,v,6));
+          assert.ok(desertMask(u,v)<.4 && snowCover(u,v)<.11);
+          assert.equal(grid.top(u,v,.3,h+.08,h+1,true),-Infinity);
+          if(Math.hypot(u-x,v-z)>30) continue;
+          if(flower) {
+            mesh.getColorAt(i,color);
+            colors.add(color.getHex());
+            signatures.push([u,v,color.getHex()]);
+            buds++;
+          } else blades++;
+        }
+      }
+      assert.ok(blades>50 && buds>20 && colors.size>1,'绿地缺少草和野花 '+[x,z,blades,buds]);
+      return signatures;
+    };
+    const meadow=sample(945,-1400);
+    sample(-1810,-1050);sample(-1650,1140);sample(-2930,1350);
+    sample(SITE.runway.x+27,SITE.runway.z);
+    sample(SITE.farm.x,SITE.farm.z);
+    for(const site of [SITE.desert,...SKI_STARTS]) {
+      trees.update(new THREE.Vector3(site.x,getHeight(site.x,site.z)+2,site.z),grid);
+      assert.equal(plants().length,0);
+    }
+    assert.deepEqual(sample(945,-1400),meadow);
+    trees.update(new THREE.Vector3(945,500,-1400),grid);
+    assert.equal(plants().length,0);
+    console.log('高地、森林、雨林、摩艾岛和建筑周边花草覆盖、跨区复现与高空回收通过');
+  }
   const jp=SITE.japan, port=SITE.harbor;
   assert.ok(grid.ground(jp.x,jp.z-22)>jp.h+9,'登阁石阶必须通到门前');
   for(const [x,z] of [[130,0],[-130,0],[42,130],[0,-130],[130,-130]]) {
@@ -200,11 +405,11 @@ function verify() {
     const old=v.pos.clone(), oldYaw=v.yaw;
     v.pos.set(jp.x,jp.h,jp.z+103);
     v.yaw=Math.PI;
-    for(let i=0;i<45;i++) v.step(0.05,{up:true});
+    for(let i=0;i<240 && v.pos.z>=jp.z+88;i++) v.step(0.05,{up:true});
     assert.ok(v.pos.z<jp.z+88 && !v.blocked,'向前穿过城门');
     const stop=v.pos.z;
     v.speed=0;
-    for(let i=0;i<32;i++) v.step(0.05,{down:true});
+    for(let i=0;i<130 && v.pos.z<=stop+4;i++) v.step(0.05,{down:true});
     assert.ok(v.pos.z>stop+4 && !v.blocked,'窄路倒退');
     v.pos.copy(old); v.yaw=oldYaw; v.speed=0;
   }
@@ -216,7 +421,12 @@ function verify() {
   assert.ok(heli.minHeight(town.x,town.z).minY>town.h+5);
   assert.equal(heli.minHeight(town.x,town.z-30).minY,heli.minHeight(town.x,town.z-30).ground);
   console.log('步行与车辆窄道、桥面、码头、机场、通航和飞行净空通过');
-  for(const s of [...SITES,...SKI_STARTS,INARI,{...SPHINX,name:'狮身人面像',r1:49}]) {
+  for(let i=0;i<500;i++){
+    const p=trex.route.getPointAt(i/500);
+    assert.ok(grid.dry(p.x,p.z) && !grid.solid(p.x,p.z,2,4));
+    assert.ok(grid.ground(p.x,p.z)>waterLevelAt(p.x,p.z));
+  }
+  for(const s of [...SITES,trex.site,...SKI_STARTS,INARI,JET_DOCK,{...SPHINX,name:'狮身人面像',r1:49}]) {
     key('KeyM');
     worldMap.update(walker.pos,walker.yaw,time);
     const u=(s.x+3540)*ATLAS_SCALE, v=(s.z+3650)*ATLAS_SCALE;
@@ -234,13 +444,57 @@ function verify() {
   $('mini').child.click({clientX:80+(MINI_PX/2+dz*k)/2,clientY:50+(MINI_PX/2-dx*k)/2});
   assert.ok(!worldMap.visible && siteDistance(SITE.harbor,walker.pos.x,walker.pos.z)<80);
   console.log('全岛地图各站点及旋转小地图传送通过');
+  {
+    const foam=scene.getObjectByName('摩托快艇 · 尾浪'),spray=scene.getObjectByName('摩托快艇 · 飞沫');
+    const boat=jetboat;
+    assert.ok(boat.canFloat(boat.pos.x,boat.pos.z,boat.yaw));
+    assert.ok(!boat.canFloat(JET_DOCK.x,JET_DOCK.z,0));
+    assert.ok(!boat.canFloat(ship.pos.x,ship.pos.z,0) && !ship.canFloat(boat.pos.x,boat.pos.z,0));
+    assert.ok(!findSpot('jetboat',rw.x,rw.z,0));
+    travel(JET_DOCK);step();
+    assert.equal(nearVeh.id,'jetboat');
+    key('KeyF');step();
+    assert.equal(vehicle,'jetboat');
+    assert.ok(boat.rider.visible && !walker.group.visible);
+    assert.equal(boat.rider.children[0].geometry.attributes.position.count,walker.group.children[0].geometry.attributes.position.count);
+    key('KeyF');step();safe();
+    assert.ok(!boat.rider.visible && grid.deckAt(walker.pos.x,walker.pos.z)>0);
+    key('KeyF');key('KeyW');key('ShiftLeft');step(80);
+    assert.ok(boat.speed>37 && boat.speed<40);
+    step(200);
+    assert.ok(Math.abs(boat.speed-JET_DIMS.maxBoost)<.2);
+    assert.ok(boat.pos.z>JET_DOCK.z+100 && !boat.blocked && foam.count>0 && spray.count>0);
+    key('KeyF');assert.equal(vehicle,'jetboat');
+    key('ArrowLeft');step(7);releaseKey('ArrowLeft');
+    assert.ok(boat.yaw>.25 && boat.group.rotation.z<0 && boat.rider.rotation.z<0);
+    releaseKey('KeyW');releaseKey('ShiftLeft');
+    key('Space');step(40);assert.ok(boat.speed>0);
+    step(80);releaseKey('Space');
+    assert.equal(boat.speed,0);
+    key('KeyF');assert.equal(vehicle,'jetboat','外海不能直接下艇');
+    key('KeyS');step(9);releaseKey('KeyS');assert.ok(boat.speed<0);
+    travel(SITE.runway);step(42);safe();
+    assert.ok(!boat.rider.visible && !foam.visible && !spray.visible);
+
+    const lake=LAKES[1];
+    arrive({x:lake.x+lake.r,z:lake.z,yaw:Math.PI},'');safe();
+    key('KeyB');summon('jetboat');step();
+    assert.ok(!bag.visible && nearVeh.id==='jetboat');
+    assert.equal(boat.pos.y,lake.level);
+    assert.ok(boat.canFloat(boat.pos.x,boat.pos.z,boat.yaw));
+    key('KeyF');step();assert.equal(vehicle,'jetboat');
+    key('KeyF');step();safe();
+    travel(JET_DOCK);key('KeyB');summon('jetboat');step();
+    assert.equal(nearVeh.id,'jetboat');
+    console.log('摩托快艇码头上下艇、出港加速、侧倾、制动、倒艇、尾浪、湖边召唤和船体避让通过');
+  }
   for(const [id,craft] of [['plane',plane],['heli',heli]]) {
     travel(SITE.runway);
     enterVehicle(VEH.find(v=>v.id===id));
     key('KeyP');
     assert.equal(vehicle,id);
     keys.up=true;
-    step(id==='plane'?140:58);
+    step(id==='plane'?198:68);
     keys.up=false;
     assert.equal(focusPos(),craft.pos);
     drag();
@@ -272,6 +526,16 @@ function verify() {
     enterVehicle(VEH.find(a=>a.id===id));
     step();
     assert.ok(v.rider.visible && !walker.group.visible);
+    if(id==='moto') {
+      const jet=v.group.getObjectByName('摩托车 · 加速尾焰');
+      key('KeyW');step(4);assert.ok(!jet.visible);
+      for(const shift of ['ShiftLeft','ShiftRight']) {
+        key(shift);step(3);assert.ok(jet.visible && jet.scale.z>0);
+        releaseKey(shift);step();assert.ok(!jet.visible);
+      }
+      key('ShiftLeft');key('Space');step();assert.ok(!jet.visible);
+      releaseKey('Space');releaseKey('ShiftLeft');releaseKey('KeyW');
+    }
     assert.equal(v.rider.children[0].geometry.attributes.position.count,walker.group.children[0].geometry.attributes.position.count);
     travel(SITE.japan);
     step();
@@ -290,6 +554,13 @@ function verify() {
   assert.ok(WIND.rain.value>0.55 && WIND.vector.value.length()>1);
   buildWeather(scene,()=>0.99).update(15,27,camera);
   assert.ok(WIND.rain.value<0.01);
+  // 一次加速跨过完整的晴天时段后进入雨天，雨滴运动仍只经过一帧。
+  const forecast=[.99,0,0,1,0,.99,0];
+  const changing=buildWeather(scene,()=>forecast.shift());
+  changing.update(.05,28,camera,50,50);
+  assert.ok(WIND.rain.value>.95);
+  changing.update(.05,28.05,camera,38,88);
+  assert.ok(WIND.rain.value<.01);
   // 同一片沙地经历静风、阵风、雨天和高空，再传送回岛外，不能残留雾色。
   const desertCamera=camera.clone();
   desertCamera.position.set(DESERT.x,SITE.desert.h+4,DESERT.z);
@@ -346,7 +617,7 @@ function verify() {
     keys.up=true;step(68);keys.up=false;
     assert.ok(board.speed>6);
     assert.ok(scene.getObjectByName('单板 · 刃边溅雪').visible);
-    keys.brake=true;step(40);keys.brake=false;
+    key('Space');step(100);releaseKey('Space');
     assert.equal(board.speed,0);
     key('KeyF');safe();
     key('KeyB');summon('board');
@@ -373,6 +644,49 @@ function verify() {
   travel(SITE.dashuifa);safe();
   assert.ok(!board.group.visible);
   console.log('三座雪山的单板穿脱、滑行、转弯、制动、离雪收板和雪崩通过');
+  // 平地原地跳、助跑跳，按住空格不会连跳或在自动开伞后立刻加速下坠。
+  {
+    arrive({x:SITE.runway.x,z:SITE.runway.z+45,yaw:0},'');
+    const base=walker.pos.clone();
+    key('KeyM');key('Space');releaseKey('Space');key('KeyM');safe();
+    key('Space');step(10);
+    assert.equal(state,'jump');
+    assert.ok(walker.pos.y>base.y+.65 && walker.pos.y<base.y+.8 && !canopy.visible && !keys.brake);
+    key('KeyB');key('KeyF');
+    assert.ok(!bag.visible && !vehicle);
+    releaseKey('Space');key('Space');step(14);
+    events.keydown({code:'Space',repeat:true,preventDefault(){}});
+    safe();releaseKey('Space');
+    key('ShiftLeft');key('KeyW');key('Space');step(24);
+    releaseKey('Space');releaseKey('KeyW');releaseKey('ShiftLeft');
+    safe();assert.ok(walker.pos.z>base.z+10 && walker.pos.z<base.z+14);
+
+    // 同一座高台：原地跳不会开伞，向外跳出边缘才会。
+    arrive({x:SITE.maya.x+13,z:SITE.maya.z+16,yaw:0},'');
+    key('Space');step(24);releaseKey('Space');safe();
+    const parked=plane.pos.clone();
+    key('KeyW');key('Space');step(26);
+    assert.equal(state,'chute');
+    assert.ok(cliffGlide && canopy.visible && plane.pos.equals(parked));
+    events.keydown({code:'Space',repeat:true,preventDefault(){}});
+    assert.ok(!keys.brake);
+    const yaw=walker.yaw;
+    key('ArrowLeft');step(3);releaseKey('ArrowLeft');step(7);
+    assert.ok(walker.yaw>yaw && canopy.scale.x>1);
+    releaseKey('Space');key('Space');assert.ok(keys.brake);
+    for(let i=0;i<200 && state==='chute';i++) step();
+    releaseKey('KeyW');releaseKey('Space');safe();
+    assert.ok(!cliffGlide && walker.vy===0);
+
+    // 斜坡起跳和空中传送都能正确切回步行。
+    travel(SKI_STARTS[0]);key('ShiftLeft');key('KeyW');key('Space');step(30);
+    assert.ok(state==='chute' && canopy.visible);
+    releaseKey('ShiftLeft');releaseKey('KeyW');releaseKey('Space');
+    travel(SITE.runway);safe();
+    key('Space');step(4);assert.ok(walker.vy>0);
+    travel(SITE.dashuifa);releaseKey('Space');safe();assert.equal(walker.vy,0);
+  }
+  console.log('平地跳跃、助跑、高台和雪坡自动开伞、转向、落地收伞、空中传送通过');
   // 从异地发射。退出观测不打断飞行，按住 H 不重复创建火箭。
   const original=walker.pos.clone(),pad=SITE.launch,base=launch.vehicle.position.clone();
   key('KeyM');key('KeyH');assert.ok(!launch.active);key('KeyM');

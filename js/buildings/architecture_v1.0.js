@@ -323,6 +323,7 @@ function buildLandmarks(scene) {
   buildSimbel(places, SITE.simbel, scene);
   buildRome(places, SITE.rome);
   buildChinaGarden(places, SITE.garden);
+  const qiniandian=buildQiniandian(places,SITE.qiniandian,scene);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
   const waterworks=buildDashuifa(places,SITE.dashuifa,scene);
   buildMosque(places, SITE.mosque);
@@ -343,5 +344,5 @@ function buildLandmarks(scene) {
   for(const n of places.collision.p) places.p.push(n);
   places.collision=null;
   const buildingDetails = places.addDetails(scene);
-  return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks };
+  return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks, qiniandian };
 }

@@ -1,7 +1,7 @@
 /* 云端漫游 v1.0 · 马匹：地面载具（走路、小跑、奔跑），碰撞规则与汽车一致；骑手只在玩家骑马时出现 */
 'use strict';
 
-const HORSE_DIMS = { height:6.15, HW: 0.9, HL: 1.9, wheelR: 1, steerWheels: [], maxF: 18, maxR: 6, maxBoost: 27, acc: 12, brake: 30, reverse: 8, drag: 6, turn: 2.0, lean: 0, camDist: 12, camH: 5.5, lampZ: 0, lampY: 0 };
+const HORSE_DIMS = vehicleDynamics({ height:6.15, HW: 0.9, HL: 1.9, wheelR: 1, steerWheels: [], maxF: 6.5, maxR: 1.4, maxBoost: 15, acc: 4.3, brake: 4.2, reverse: 2.6, drag: 1.5, resistance: .003, radius: 2.5, turn: 2.65, lean: 0, camDist: 12, camH: 5.5, lampZ: 0, lampY: 0 });
 
 function buildHorseModel(scene) {
   const group = new THREE.Group();

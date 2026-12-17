@@ -207,15 +207,18 @@ function createSnowboard(scene,walker) {
   v.hide();
   v.step=(dt,keys)=>{
     const steer=Number(keys.left)-Number(keys.right),p=v.pos;
-    v.steer=lerp(v.steer,steer,1-Math.exp(-dt*7));
-    v.yaw+=dt*v.steer*(1.98-.028*v.speed);
+    v.steer=lerp(v.steer,steer,1-Math.exp(-dt*13));
+    v.yaw+=dt*v.steer*(2.8-1.4*smoothstep(0,32*VEHICLE_SPEED,v.speed));
     const u=Math.sin(v.yaw),w=Math.cos(v.yaw);
     const slope=(height(p.x-u,p.z-w)-height(p.x+u,p.z+w))*.5;
-    const pull=9.81*slope/(1+slope*slope);
+    const pull=GRAVITY*slope/Math.hypot(1,slope);
     const brake=keys.brake||keys.down;
-    const push=keys.up&&v.speed<8?4.1:0;
-    v.speed=clamp(v.speed+dt*(pull+push-.38-(brake?20:0)-.006*v.speed*v.speed-.9*Math.abs(v.steer)),0,32);
-    const n=Math.max(1,Math.ceil(dt*v.speed/.4)),step=dt*v.speed/n;
+    const baseSpeed=v.speed/VEHICLE_SPEED;
+    const push=keys.up&&baseSpeed<3?2.4:0;
+    // 横板刹车时切向重力减弱，板刃咬雪，可以在陡坡停住。
+    const drive=brake?Math.min(0,pull)+Math.max(0,pull)*.35-7:pull+push;
+    v.speed=VEHICLE_SPEED*clamp(baseSpeed+dt*(drive-.38-.006*baseSpeed*baseSpeed-.9*Math.abs(v.steer)),0,32);
+    const n=Math.max(1,Math.ceil(dt*v.speed/.4)),step=dt*v.speed/(n*Math.hypot(1,slope));
     for(let i=0;i<n;i++) {
       const x=p.x+step*u,z=p.z+step*w;
       if(!ok(x,z)) {

@@ -66,7 +66,7 @@
     #map p { margin-top: 8px; font-size: 13px; color: #a58c79; }
     #mini {
       position: fixed; right: 18px; top: 16px; z-index: 4; width: 190px; height: 190px; border-radius: 50%; overflow: hidden;
-      cursor: zoom-in; background: #2a6fa8; border: 4px solid #ffd9a8; box-shadow: 0 6px 20px rgba(120, 90, 50, 0.28);
+      cursor: zoom-in; background: #174f85; border: 4px solid #ffd9a8; box-shadow: 0 6px 20px rgba(120, 90, 50, 0.28);
     }
     #mini canvas { display: block; width: 100%; height: 100%; }
     #bag {
@@ -94,12 +94,63 @@
     .bag-confirm button + button { color: #8a6f5d; background: #fff; box-shadow: 0 3px 0 #e8cfa8; }
     #bag p { margin-top: 12px; font-size: 13px; color: #a58c79; }
     .stats { position: absolute; left: 18px; top: 16px; display: flex; gap: 12px; }
-    .stats div {
+    .stats > * {
       min-width: 88px; padding: 8px 16px; border-radius: 16px; text-align: center;
       background: rgba(255, 252, 245, 0.84); box-shadow: 0 4px 14px rgba(120, 90, 50, 0.15);
     }
     .stats b { display: block; font-size: 24px; line-height: 1.15; color: #ef6a3a; }
     .stats span { font-size: 12px; color: #9a8170; }
+    #timeButton {
+      pointer-events: auto; cursor: pointer; font: inherit; border: 0; transition: background .2s, transform .2s;
+    }
+    #timeButton:hover, #timeButton:focus-visible { background: #fffaf2; transform: translateY(-2px); }
+    #clock::after {
+      content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 0 6px 10px;
+      border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+    }
+    #timePanel {
+      position: fixed; inset: 0; z-index: 8; display: grid; place-items: center;
+      background: rgba(31,37,47,.36); backdrop-filter: blur(4px); overflow: auto;
+    }
+    .time-card {
+      width: min(370px,94vw); text-align: center; padding: 20px 24px 24px; border-radius: 28px;
+      background: #fffaf1; border: 2px solid #ffdbaf; box-shadow: 0 18px 55px #39271738;
+    }
+    .time-card h2 { font-size: 20px; letter-spacing: 3px; }
+    .time-card p, #timeStatus { font-size: 13px; color: #886e5b; margin-top: 6px; }
+    #timeDial {
+      width: min(248px,42vh,68vw); margin: 12px auto; border-radius: 50%; touch-action: none;
+      cursor: grab; box-shadow: 0 6px 18px #bc8b5424;
+    }
+    #timeDial:active { cursor: grabbing; }
+    #timeValue { font-size: 30px; line-height: 1.2; font-weight: 700; color: #dc5a26; font-variant-numeric: tabular-nums; }
+    .time-actions, .time-presets { display: flex; gap: 8px; margin-top: 18px; }
+    .time-card button {
+      cursor: pointer; flex: 1; padding: 10px 0; font: inherit; font-weight: 600; border: 0;
+      border-radius: 14px; background: #f6e9d7; color: #77533e;
+    }
+    .time-presets button { background: #fff; border: 1px solid #ecd6bc; font-size: 13px; padding: 7px 0; }
+    .time-card button:hover { background: #ffe1ba; }
+    #timeGo { flex: 1.75; color: white; background: linear-gradient(#ff9952,#ed692f); box-shadow: 0 3px #c9542a; }
+    #timeGo:disabled { opacity: .45; cursor: default; }
+    #timePanel.playing { background: none; backdrop-filter: none; align-items: end; padding-bottom: 5vh; }
+    #timePanel.playing .time-card {
+      display: flex; align-items: center; gap: 16px; text-align: left; padding: 12px 18px;
+      width: min(336px,96vw); background: #fffaf1f2; animation: time-in .32s ease-out;
+    }
+    @keyframes time-in { from { opacity: 0; transform: translateY(16px); } }
+    .playing #timeDial { width: 88px; margin: 0; cursor: default; }
+    .playing .time-edit, #timePanel:not(.playing) .time-progress, #hud.timelapse { display: none; }
+    .playing .time-info { flex: 1; }
+    .playing #timeValue { font-size: 22px; }
+    .time-live { display: flex; align-items: center; gap: 9px; }
+    #timePanel:not(.playing) .time-live { justify-content: center; }
+    #timeWeather { font-size: 12px; color: #77533e; }
+    #timePanel:not(.playing) #timeWeather { display: none; }
+    @media (max-width: 360px) { #timeWeather { display: none; } }
+    .playing #timeStatus { margin-top: 2px; }
+    .time-progress { background: #ecdac5; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+    #timeFill { background: #f17c3f; height: 5px; transform-origin: left; }
     #region {
       position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 24px; border-radius: 999px;
       background: rgba(255, 252, 245, 0.86); box-shadow: 0 4px 14px rgba(120, 90, 50, 0.15);
@@ -131,23 +182,23 @@
   <div id="start" class="overlay hidden">
     <div class="card">
       <h1>探索世界</h1>
-      <p class="sub">在机场出生，走到载具旁按 F 驾驶；按 B 打开物品栏可把载具加载到身边</p>
+      <p class="sub">从高处跳下会自动展开滑翔伞，落地后自动收伞。按 B 可将载具召到身边。</p>
       <ul class="keys">
-        <li><kbd>↑</kbd><span>前进</span></li>
-        <li><kbd>↓</kbd><span>后退</span></li>
-        <li><kbd>←</kbd><span>向左转</span></li>
-        <li><kbd>→</kbd><span>向右转</span></li>
-        <li><kbd>Shift</kbd><span>跑步</span></li>
+        <li><kbd>W / ↑</kbd><span>前进</span></li>
+        <li><kbd>S / ↓</kbd><span>后退</span></li>
+        <li><kbd>A / ←</kbd><span>向左转</span></li>
+        <li><kbd>D / →</kbd><span>向右转</span></li>
+        <li><kbd>Shift</kbd><span>跑步</span><kbd>空格</kbd><span>跳跃</span></li>
         <li><kbd>F</kbd><span>上下载具 / 穿脱滑雪板</span></li>
         <li><kbd>B</kbd><span>物品栏</span></li>
         <li><kbd>M</kbd><span>地图传送</span></li>
-        <li><kbd>P</kbd><span>空中跳伞</span></li>
+        <li><kbd>P</kbd><span>从飞行器跳伞</span></li>
         <li><kbd>E</kbd><span>让火山喷发</span></li>
         <li><kbd>H</kbd><span>发射镜湖火箭</span></li>
         <li><kbd>Esc</kbd><span>退出发射观测</span></li>
       </ul>
       <button id="startBtn">开始游戏</button>
-      <p class="tip">按住鼠标左键拖动环视，松开回正 · 飞机在跑道上，其他载具在跑道东侧，轮船在港口码头</p>
+      <p class="tip">按住鼠标左键拖动环视，松开回正 · 飞机在跑道上，其他载具在跑道东侧，轮船和摩托快艇在港口</p>
     </div>
   </div>
 
@@ -173,13 +224,31 @@
     <div class="stats">
       <div><b id="speed">0</b><span>km/h</span></div>
       <div><b id="alt">0</b><span>高度 米</span></div>
-      <div><b id="clock">09:00</b><span id="daynight">白天</span></div>
+      <button id="timeButton" type="button" title="点击调整时间" aria-haspopup="dialog"><b id="clock">09:00</b><span id="daynight">白天</span></button>
     </div>
     <div id="region">机场</div>
     <div id="toast"></div>
     <div id="launchStatus" class="hint hidden"></div>
     <div id="edge">已到世界边缘，正在自动返航</div>
-    <div class="hint" id="hint">↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　E 火山喷发　M 地图</div>
+    <div class="hint" id="hint">WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　M 地图</div>
+  </div>
+
+  <div id="timePanel" class="hidden" role="dialog" aria-modal="true" aria-label="调整时间">
+    <div class="time-card">
+      <h2 class="time-edit">调整时间</h2>
+      <p class="time-edit">拖动橙色时针，顺时针每圈 12 小时</p>
+      <canvas id="timeDial" width="560" height="560" tabindex="0" role="slider" aria-label="向前调整的分钟数" aria-valuemin="0" aria-valuemax="2880"></canvas>
+      <div class="time-info">
+        <div class="time-live"><div id="timeValue"></div><span id="timeWeather"></span></div>
+        <div id="timeStatus"></div>
+        <div class="time-progress"><div id="timeFill"></div></div>
+      </div>
+      <div class="time-presets time-edit">
+        <button id="time6">6 小时</button><button id="time12">12 小时</button>
+        <button id="time24">24 小时</button><button id="time48">48 小时</button>
+      </div>
+      <div class="time-actions time-edit"><button id="timeCancel">取消</button><button id="timeGo">开始加速</button></div>
+    </div>
   </div>
 
   <script>
@@ -192,10 +261,12 @@
   <script src="js/models/GLTFLoader.js"></script>
   <script src="js/models/models_v1.0.js"></script>
   <script src="js/core/world_v1.0.js"></script>
+  <script src="js/core/motion_v1.0.js"></script>
   <script src="js/core/scene_v1.0.js"></script>
   <script src="js/core/sand_v1.0.js"></script>
   <script src="js/buildings/architecture_v1.0.js"></script>
   <script src="js/buildings/haiyan_v1.0.js"></script>
+  <script src="js/buildings/qiniandian_v1.0.js"></script>
   <script src="js/buildings/dashuifa_v1.0.js"></script>
   <script src="js/buildings/launch_v1.0.js"></script>
   <script src="js/buildings/launchFlight_v1.0.js"></script>
@@ -211,11 +282,14 @@
   <script src="js/vehicles/plane_v1.0.js"></script>
   <script src="js/vehicles/car_v1.0.js"></script>
   <script src="js/characters/walker_v1.0.js"></script>
+  <script src="js/characters/trex_v1.0.js"></script>
   <script src="js/vehicles/ship_v1.0.js"></script>
+  <script src="js/vehicles/jetboat_v1.0.js"></script>
   <script src="js/vehicles/heli_v1.0.js"></script>
   <script src="js/vehicles/horse_v1.0.js"></script>
   <script src="js/core/map_v1.0.js"></script>
   <script src="js/characters/travel_v1.0.js"></script>
+  <script src="js/core/time_v1.0.js"></script>
   <script src="js/core/game_v1.0.js"></script>
 </body>
 </html>
