@@ -144,17 +144,34 @@ const VOLCANO_RIM = VOLCANO.h * Math.pow(1 - VOLCANO.cr / VOLCANO.r, 1.7);   // 
 // ---------- 沙漠与热带雨林 ----------
 const DESERT = { x: 1440, z: 430, r1: 337, r2: 412 };
 // Petrie 测量值（英寸），见 Legon 1988 表 I、II。以胡夫塔为原点，向西为 -X，向南为 +Z。
-const GIZA_SCALE = 0.5;
+// 旅行者站姿包围盒（含帽子），由场景测试与实际人物模型核对。
+const PERSON_HEIGHT = 3.508;
+const GIZA_SCALE = PERSON_HEIGHT*100/146.5;
+// 以哈夫拉塔为锚点，给东北方向的胡夫塔和西南方向的孟卡拉塔留出完整台地。
+const GIZA_CENTER = {x:1170,z:300};
+const GIZA_SPACING = GIZA_SCALE*.72; // 仅将塔心间距缩短 28%，塔高和底边保持不变。
 const GIZA = [
   ['胡夫',0,0,9068.8,146.5,0xe2bd7f],
   ['哈夫拉',13165.8,13931.6,8474.9,143.5,0xc99559],
   ['孟卡拉',22616,29102,4153.6,65,0xd0a372]
 ].map(([name,west,south,edge,h,tint])=>({
-  name:name+'金字塔', x:DESERT.x+144-west*0.0254*GIZA_SCALE,
-  z:DESERT.z-185+south*0.0254*GIZA_SCALE,
-  base:edge*0.0254*GIZA_SCALE, height:h*GIZA_SCALE, tint
+  name:name+'金字塔', x:GIZA_CENTER.x+(13165.8-west)*0.0254*GIZA_SPACING,
+  z:GIZA_CENTER.z+(south-13931.6)*0.0254*GIZA_SPACING,
+  base:edge*0.0254*GIZA_SCALE, height:h*GIZA_SCALE, rows:Math.round(h*GIZA_SCALE/1.8), tint
 }));
-const SPHINX = {x:DESERT.x+280,z:DESERT.z+62};
+// 按方形塔基外缘计算距离，仅在各塔附近整平地面，保留中间的道路与神庙。
+function gizaMargin(x,z) {
+  let d=Infinity;
+  for(const p of GIZA) {
+    const dx=Math.abs(x-p.x)-p.base/2,dz=Math.abs(z-p.z)-p.base/2;
+    if(dx>300 || dz>300) continue;
+    d=Math.min(d,Math.hypot(Math.max(0,dx),Math.max(0,dz)));
+  }
+  return d;
+}
+const SPHINX = {id:'sphinx',name:'狮身人面像',x:1680,z:300,scale:2,r1:98,ang:1.04};
+// 两座神庙以横穿狮身像大道的路口为中心向两端扩展。
+const AVENUE={x:1720,z:866,scale:2};
 // 西南近海的凝灰岩岛。弯曲脊线、海岬和两处侵蚀湾共同决定岸线。
 const RAPA={x:-2960,z:1260};
 function rapaHeight(x,z) {
@@ -174,7 +191,7 @@ const SAVANNA = { x: 1050, z: 1460, rx: 950, rz: 760, name: '稀树草原' };
 const CANYON = { x: -930, z: 472, rx: 645, rz: 735, name: '赤岩峡谷' };
 const FORESTS = [
   { x:-1810, z:-1050, rx:495, rz:560, name:'云杉林海' },
-  { x:1630, z:-415, rx:610, rz:475, name:'常绿阔叶林' },
+  { x:1880, z:-836, rx:490, rz:265, name:'常绿阔叶林' },
   { x:-1690, z:28, rx:380, rz:680, name:'山地松林' }
 ];
 const REGIONS = [
@@ -184,6 +201,7 @@ const REGIONS = [
   { name:'非洲', x:1500, z:1850, color:'#88510e' }
 ];
 function districtAt(x,z) {
+  if(z<100 && gizaMargin(x,z)<90) return REGIONS[3]; // 扩展到分区边界外的吉萨塔基仍属非洲。
   const south = z > 100*Math.sin(x/530);
   const east = x > (south ? 100 : 20) + 75*Math.sin(z/375);
   return REGIONS[(south ? 2 : 0) + (east ? 1 : 0)];
@@ -196,6 +214,9 @@ function zoneWeight(zone,x,z) {
   return 1-smoothstep(0.32+edge,1.18+edge,d);
 }
 function desertMask(x,z) {
+  return Math.max(duneMask(x,z),1-smoothstep(58,248,gizaMargin(x,z)));
+}
+function duneMask(x,z) {
   return Math.max(zoneWeight(DUNE_FIELD,x,z),zoneWeight(TEMPLE_SANDS,x,z));
 }
 const DUNE_FIELD = {x:DESERT.x,z:DESERT.z,rx:850,rz:680};
@@ -221,7 +242,7 @@ function baseHeight(x, z) {
   let h = -24 + mask*(29+fbm(x*0.0024,z*0.0024,5)*33);
   const steppe = zoneWeight(STEPPE,x,z);
   if (steppe) h += steppe*(91+17*Math.sin(x/142)+12*Math.cos(z/98));
-  const dry = desertMask(x,z);
+  const dry = duneMask(x,z); // 平台外沿的覆沙只改变地表，避免沙丘把近海垫成陆地。
   if (dry) {
     const ripple = Math.sin(z*0.051+x*0.026+3.5*vnoise(x*0.004,z*0.003));
     h += dry*(7+14*Math.pow((ripple+1)*0.5,2.25));
@@ -299,6 +320,7 @@ const rBeach = coastRadius(BEACH_ANG);
 const rLight = coastRadius(LIGHT_ANG);
 
 // r1：完全平整的半径；r2：过渡到自然地形的半径；lift：相对原地形抬高；clear：建筑高度参考值，飞行净空按附近模型计算
+const SIMBEL_SCALE=2;
 const SITES = [
   // 欧洲：山城与风车村落向镜湖西岸延伸
   { id:'castle', name:'城堡', x:-1150,z:-1100, r1:108,r2:264, h:70,clear:100 },
@@ -325,10 +347,13 @@ const SITES = [
   { id:'harbor', name:'港口', x:PORT_X,z:rHarbor-62,r1:76,r2:157,h:3,clear:27,ang:0 },
   { id:'lighthouse', name:'灯塔', x:Math.sin(LIGHT_ANG)*(rLight-20),z:Math.cos(LIGHT_ANG)*(rLight-20),r1:31,r2:80,h:5,clear:48,ang:LIGHT_ANG },
   // 非洲：沙海绿洲、稀树草原与海岸
-  { id:'desert', name:'吉萨金字塔群',...DESERT,h:32,clear:86 },
-  { id:'karnak', name:'卡纳克神庙',x:1720,z:724,r1:95,r2:159,seg:57,h:32,clear:42,ang:0 },
-  { id:'luxor', name:'卢克索神庙',x:1720,z:1015,r1:82,r2:140,seg:68,h:32,clear:37,ang:Math.PI },
-  { id:'simbel', name:'阿布辛贝神庙',x:1220,z:910,r1:108,r2:158,h:45,clear:63,ang:Math.PI/2 },
+  { id:'desert', name:'吉萨金字塔群',...DESERT,h:32,clear:GIZA[0].height,ang:2.98 },
+  // 先过渡岩窟后山的坡地，再铺平两座神庙，避免坡脚盖住卢克索西北角。
+  { id:'simbel', name:'阿布辛贝神庙',x:1370,z:950,r1:108*SIMBEL_SCALE,r2:145*SIMBEL_SCALE,h:45,clear:63*SIMBEL_SCALE,ang:Math.PI/2 },
+  { id:'karnak', name:'卡纳克神庙',x:AVENUE.x,z:AVENUE.z-142*AVENUE.scale,
+    scale:AVENUE.scale,r1:190,r2:280,seg:114,h:32,clear:84,ang:0,arrivalRadius:184 },
+  { id:'luxor', name:'卢克索神庙',x:AVENUE.x,z:AVENUE.z+149*AVENUE.scale,
+    scale:AVENUE.scale,r1:164,r2:254,seg:136,h:32,clear:74,ang:Math.PI,arrivalRadius:178 },
   { id:'mosque', name:'穹顶大殿',x:873,z:681,r1:100,r2:176,clear:60 },
   { id:'savanna', name:'草原村寨',x:1190,z:1330,r1:95,r2:158,clear:23 },
   { id:'beach', name:'沙滩',x:Math.sin(BEACH_ANG)*(rBeach-64),z:Math.cos(BEACH_ANG)*(rBeach-64),r1:144,r2:223,h:1.6,clear:18,ang:BEACH_ANG },
@@ -409,10 +434,10 @@ const ROADS = [
   [[-1020,1602],[-916,1708],[-813,1794],[PORT_X, SITE.runway.z-115]],
   [[PORT_X+55,SITE.runway.z-110],[PORT_X+55,SITE.runway.z+97],
     [PORT_X+77,SITE.runway.z+196],[PORT_X+25,SITE.harbor.z-102],[PORT_X+25,SITE.harbor.z+42]],
-  [[873,748],[873,777],[1000,783],[1160,753],[1375,670],[1450,618],[1560,580],[1720,560],[1720,520]],
+  [[873,748],[873,777],[1000,783],[1160,753],[1375,670],[1450,618],[1560,580],[1560,385],[SPHINX.x,353],[SPHINX.x,333]],
   [[1450,618],[1485,748],[1470,866],[1720,866]],
-  [[1260,910],[1350,910],[1470,866]],
-  [[1720,798],[1720,866],[1720,948]],
+  [[SITE.simbel.x+40*SIMBEL_SCALE,SITE.simbel.z],[1470,SITE.simbel.z],[1470,866]],
+  [[AVENUE.x,SITE.karnak.z+74*AVENUE.scale],[AVENUE.x,AVENUE.z],[AVENUE.x,SITE.luxor.z-67*AVENUE.scale]],
   [[1000,783],[1073,948],[1050,1158],[1150,1260],[1166,1272]],
   [[1234,1374],[1256,1385],[1415,1446],[1560,1475],[SITE.beach.x-106,SITE.beach.z-98]]
 ];
@@ -447,16 +472,20 @@ function siteBlend(s, x, z) {
 }
 
 function applySites(h, x, z) {
+  const margin=gizaMargin(x,z);
+  if(margin<160) h=lerp(h,SITE.desert.h,(1-smoothstep(56,160,margin))*smoothstep(0,4,h));
   for (const s of SITES) {
     if (Math.abs(x-s.x) > s.r2 || Math.abs(z-s.z) > s.r2+(s.seg || 0)) continue;
     const w = siteBlend(s, x, z);
     if (w > 0) h = lerp(h, s.h, w);
   }
+  // 邻近站点的缓坡不延伸到塔基下方，留出一个网格的插值余量。
+  if(margin<46) h=lerp(SITE.desert.h,h,smoothstep(22,46,margin));
   // 岩窟的后山直接融入沙丘。保留前方石像、内殿和西侧道路的原始标高。
-  const back=SITE.simbel.x-x,side=z-SITE.simbel.z;
+  const back=(SITE.simbel.x-x)/SIMBEL_SCALE,side=(z-SITE.simbel.z)/SIMBEL_SCALE;
   if(back>-16 && back<158 && Math.abs(side)<136) {
     const toe=1-smoothstep(0,1,Math.hypot((back-48)/109,side/131));
-    const ridge=28*toe*smoothstep(-1,39,back+.4*Math.abs(side));
+    const ridge=28*SIMBEL_SCALE*toe*smoothstep(-1,39,back+.4*Math.abs(side));
     const tunnel=smoothstep(38,62,back+.89*Math.max(0,Math.abs(side)-8));
     h+=ridge*tunnel*
       (1+.14*(fbm(x*.021,z*.023,3)-.5));
@@ -751,8 +780,9 @@ function forestDensity(x,z) {
 function landformAt(x,z) {
   if(Math.abs(x-JET_DOCK.x)<5 && Math.abs(z-JET_DOCK.z)<10) return JET_DOCK.name;
   for (const p of GIZA) if (Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<p.base/2+27) return p.name;
-  if (Math.hypot(x-SPHINX.x,z-SPHINX.z)<41) return '狮身人面像';
-  if (Math.abs(x-SITE.karnak.x)<24 && z>810 && z<935) return '狮身像大道';
+  if (Math.hypot(x-SPHINX.x,z-SPHINX.z)<41*SPHINX.scale) return SPHINX.name;
+  if (Math.abs(x-AVENUE.x)<24*AVENUE.scale && z>SITE.karnak.z+75*AVENUE.scale && z<SITE.luxor.z-78*AVENUE.scale) return '狮身像大道';
+  if (siteDistance(SITE.karnak,x,z)<SITE.karnak.r1) return SITE.karnak.name;
   if (rapaHeight(x,z)>0 && getHeight(x,z)>0) return '摩艾石像岛';
   if (inariDistance(x,z)<17) return '千本鸟居 · 稻荷参道';
   if (siteDistance(SITE.haiyan,x,z)<92) return '圆明园西洋楼 · 海晏堂';

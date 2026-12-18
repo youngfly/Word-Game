@@ -29,8 +29,14 @@ class FigurePart extends GeoBuilder {
   }
 }
 
-function buildPerson(scene) {
+// 衣服只替换各关节的几何体。顺序在创建时记录，滑雪板重组上身后仍能对应到同一关节。
+const figureParts=new WeakMap();
+const figureGeometry=new Map();
+function buildPerson(scene, outfit=null) {
   const group=new THREE.Group();
+  const parts=[],key=outfit?.key || 'traveler';
+  figureParts.set(group,parts);
+  const cached=figureGeometry.get(key);
   group.rotation.order='YXZ';
   const skin=col(0xffc69a),warm=col(0xe89a73),hair=col(0x452c24),brown=col(0x73432a);
   const orange=col(0xf67536),rust=col(0xb94428),cream=col(0xffefce);
@@ -41,11 +47,23 @@ function buildPerson(scene) {
     node.position.set(x,y,z);parent.add(node);return node;
   };
   function part(parent,draw) {
-    const b=new FigurePart();
-    draw(b);
-    parent.add(b.mesh(PERSON_MAT));
+    let geometry=cached?.[parts.length];
+    if(!geometry) {
+      const b=new FigurePart();
+      draw(b);
+      geometry=b.geometry();
+    }
+    const mesh=new THREE.Mesh(geometry,PERSON_MAT);
+    mesh.castShadow=mesh.receiveShadow=true;
+    parts.push(mesh);
+    parent.add(mesh);
   }
   part(group,b=>{
+    if(outfit) {
+      b.cyl(.167,.204,.29,0,2.1,0,skin,24);
+      outfitBody(b,outfit);
+      return;
+    }
     b.profile([[1.12,.05],[1.16,.43],[1.38,.41],[1.88,.48],[2.04,.47],[2.14,.31],[2.16,.01]],orange,.66);
     b.profile([[1.11,.41],[1.15,.46],[1.26,.45],[1.29,.41]],navy,.69);
     b.bevel(.156,.115,.054,0,1.13,.32,P.gold);
@@ -70,6 +88,8 @@ function buildPerson(scene) {
     }
   });
   const head=joint(group,0,2.76);
+  head.name='人物头部';
+  if(outfit?.key==='orbit') head.add(makeVisor());
   part(head,b=>{
     b.profile([[-.464,.01],[-.436,.16],[-.35,.314],[-.217,.436],[-.074,.477],
       [.112,.486],[.273,.43],[.428,.25],[.48,.001]],skin,.969);
@@ -91,6 +111,7 @@ function buildPerson(scene) {
     b.oval(0,-.091,.451,.062,.055,.061,skin);
     b.oval(0,-.115,.475,.044,.021,.021,warm);
     b.seam([[-.127,-.185,.429],[-.069,-.216,.429],[0,-.224,.427],[.069,-.216,.429],[.127,-.185,.429]],.012,col(0x9f493d));
+    if(outfit) return outfitHat(b,outfit,hair);
     // 帽身只保留上半球，帽沿和眉毛之间留出完整额头。
     b.add(new THREE.SphereGeometry(1,40,14,0,Math.PI*2,0,1.73),lemon,b.xf(0,.313,-.067,0,0,0,.566,.368,.575));
     b.oval(0,.277,.429,.467,.047,.386,gold,0,36);
@@ -108,18 +129,25 @@ function buildPerson(scene) {
   function leg(side) {
     const hip=joint(group,side*.228,1.15),knee=joint(hip,0,-.55),ankle=joint(knee,0,-.45);
     part(hip,b=>{
+      if(outfit) return outfitLeg(b,outfit,side);
       b.profile([[-.61,.02],[-.55,.158],[-.271,.19],[-.04,.21],[.078,.183],[.098,.01]],blue,1.11);
       b.seam([[side*.208,-.011,0],[side*.185,-.297,.024],[side*.153,-.538,.018]],.011,navy);
       b.bevel(.071,.194,.218,side*.174,-.371,.012,navy);
       b.bevel(.085,.061,.23,side*.177,-.247,.012,blue);
     });
     part(knee,b=>{
+      if(outfit) return outfitBoot(b,outfit);
       b.profile([[-.45,.118],[-.346,.168],[-.136,.16],[.022,.16],[.104,.008]],blue,1.09);
       b.cyl(.177,.184,.089,0,-.435,0,navy,22);
     });
     part(ankle,b=>{
-      b.oval(0,-.055,.062,.196,.106,.301,navy);
-      b.oval(0,-.012,.058,.186,.116,.289,brown);
+      const sole=outfit?.dark || navy,shoe=outfit?.shoe || brown;
+      b.oval(0,-.055,.062,.196,.106,.301,sole);
+      b.oval(0,-.012,.058,.186,.116,.289,shoe);
+      if(outfit?.key==='aegean') {
+        for(const z of [.064,.202]) b.oval(0,.042,z,.183,.059,.038,sole);
+        return;
+      }
       for(let i=0;i<3;i++) b.oval(0,.095-i*.009,.079+i*.047,.109,.011,.014,cream);
     });
     return {hip,knee,ankle};
@@ -127,23 +155,34 @@ function buildPerson(scene) {
   function arm(side) {
     const shoulder=joint(group,side*.537,1.995),elbow=joint(shoulder,0,-.42),wrist=joint(elbow,0,-.4);
     part(shoulder,b=>{
+      if(outfit) return outfitSleeve(b,outfit,side);
       b.profile([[-.423,.119],[-.348,.152],[-.063,.179],[.066,.145],[.12,.002]],orange,1.09);
       b.cyl(.167,.161,.078,0,-.414,0,rust,20);
       b.cyl(.165,.165,.022,0,-.383,0,cream,20);
     });
     part(elbow,b=>{
+      if(outfit?.key==='kimono') return kimonoCuff(b,outfit,side);
+      if(outfit && outfit.long) {
+        b.profile([[-.423,.114],[-.28,.142],[-.058,.15],[.036,.124],[.079,.008]],outfit.sleeve);
+        b.cyl(.143,.134,.083,0,-.414,0,outfit.dark,24);
+        b.cyl(.146,.146,.023,0,-.34,0,outfit.accent,24);
+        return;
+      }
       b.profile([[-.429,.085],[-.27,.107],[-.063,.124],[.053,.091],[.079,.008]],skin);
-      if(side<0){b.cyl(.123,.116,.071,0,-.389,0,trim,18);b.oval(-.113,-.35,0,.021,.064,.065,gold);}
+      if(side<0 && outfit?.key!=='aegean'){b.cyl(.123,.116,.071,0,-.389,0,trim,18);b.oval(-.113,-.35,0,.021,.064,.065,gold);}
     });
     part(wrist,b=>{
-      b.oval(0,-.076,0,.096,.127,.117,skin);
-      b.oval(-side*.065,-.078,.093,.046,.078,.057,skin,.35*side);
-      for(let i=0;i<4;i++) b.oval(0,-.156,(i-1.5)*.049,.074,.069,.031,skin);
+      const hand=outfit?.gloves ? outfit.dark : skin;
+      b.oval(0,-.076,0,.096,.127,.117,hand);
+      b.oval(-side*.065,-.078,.093,.046,.078,.057,hand,.35*side);
+      for(let i=0;i<4;i++) b.oval(0,-.156,(i-1.5)*.049,.074,.069,.031,hand);
     });
     return {shoulder,elbow,wrist};
   }
   scene.add(group);
-  return {group,head,legL:leg(-1),legR:leg(1),armL:arm(-1),armR:arm(1)};
+  const person={group,head,legL:leg(-1),legR:leg(1),armL:arm(-1),armR:arm(1)};
+  if(!cached) figureGeometry.set(key,parts.map(m=>m.geometry));
+  return person;
 }
 
 // 同一个角色骨架，通过髋、膝和肩部的姿态适配不同坐骑。

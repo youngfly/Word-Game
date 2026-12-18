@@ -190,7 +190,7 @@ function createSnowboard(scene,walker) {
   wind.setAttribute('position',lines);
   const ribbons=new THREE.LineSegments(wind,new THREE.LineBasicMaterial({color:0xe8faff,transparent:true,depthWrite:false}));
   ribbons.frustumCulled=false; board.add(ribbons);
-  const v={pos:new THREE.Vector3(),yaw:0,speed:0,steer:0,camDist:11,camH:5.6,group:board};
+  const v={pos:new THREE.Vector3(),yaw:0,speed:0,steer:0,camDist:11,camH:5.6,group:board,rider:rider.group};
   const height=getHeight;
   const ok=(x,z)=>snowCover(x,z)>.38 && walker.canStand(x,z);
   v.canStand=ok;

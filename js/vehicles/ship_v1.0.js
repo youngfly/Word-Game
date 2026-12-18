@@ -126,11 +126,13 @@ function createWatercraft(grid,start,dims,model,blockers) {
     if(nextYaw!==s.yaw && canFloat(s.pos.x,s.pos.z,nextYaw)) s.yaw=nextYaw;
 
     // 前进拆成小步走，撞上浅滩或码头就沿着它滑
-    const dist = (initial+s.speed)*.5*dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / dims.stride));
+    const dist = (initial+s.speed)*.5*dt;
+    const drift=WIND.gale.value*seaExposure(s.pos.x,s.pos.z)*dt*(model.animate ? .13 : .06);
+    const steps=Math.max(1,Math.ceil((Math.abs(dist)+drift*WIND.vector.value.length())/dims.stride));
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
     let hit = false, stuck = true;
     for (let i = 0; i < steps; i++) {
-      const sx = (fx * dist) / steps, sz = (fz * dist) / steps;
+      const sx=(fx*dist+WIND.vector.value.x*drift)/steps, sz=(fz*dist+WIND.vector.value.y*drift)/steps;
       if (canFloat(s.pos.x + sx, s.pos.z + sz, s.yaw)) { s.pos.x += sx; s.pos.z += sz; stuck = false; }
       else if (Math.abs(sx)>1e-7 && canFloat(s.pos.x + sx, s.pos.z, s.yaw)) { s.pos.x += sx; hit = true; stuck = false; }
       else if (Math.abs(sz)>1e-7 && canFloat(s.pos.x, s.pos.z + sz, s.yaw)) { s.pos.z += sz; hit = true; stuck = false; }
@@ -146,8 +148,10 @@ function createWatercraft(grid,start,dims,model,blockers) {
     const base = waterSurfaceAt(s.pos.x, s.pos.z);
     s.pos.y = base;                                                    // 高度表读的是当地水面
     if(model.animate) { model.animate(s,dt,t); return; }
-    group.position.set(s.pos.x, base + Math.sin(t * 1.2) * 0.18, s.pos.z);
+    const sea=seaExposure(s.pos.x,s.pos.z);
+    group.position.set(s.pos.x, lerp(base + Math.sin(t * 1.2) * 0.18,waveSurface(s.pos.x,s.pos.z,t),sea), s.pos.z);
     group.rotation.set(Math.sin(t * 1.1) * 0.02, s.yaw, Math.sin(t * 0.9) * 0.035 + s.steer * clamp(s.speed / dims.maxF, 0, 1) * 0.06);
+    alignToSwell(group,s.pos,s.yaw,t,9);
   };
   s.sync(0, 0);
   return s;

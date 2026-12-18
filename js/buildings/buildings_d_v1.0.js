@@ -276,7 +276,10 @@ function buildChinaGarden(b, s) {
     const a = rng() * 6.283, d = rng() * 15;
     A(30 + Math.cos(a) * d, 30 + Math.sin(a) * d);
     b.cyl(1.1, 1.1, 0.12, 0, 0.75, 0, LOTUS, 8);
-    if (i % 3 === 0) b.ball(0.45, 0, 1.1, 0, PINK, 1, 0.8, 1, 0);
+    if (i % 3 === 0) {
+      b.ball(0.45, 0, 1.1, 0, PINK, 1, 0.8, 1, 0);
+      b.plantSamples.lotus={x:b.ox,z:b.oz};
+    }
   }
   A(30, 30);
   const zig = [[-22, 0], [-9, 6], [0, 0], [9, -6], [19, 0], [33, 0]];              // 九曲桥两端延伸至池岸

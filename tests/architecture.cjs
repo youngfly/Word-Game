@@ -140,10 +140,10 @@ function verify() {
   const lion=scene.getObjectByName('吉萨 · 狮身人面像');
   assert.ok(lion);
   const size=new THREE.Box3().setFromObject(lion).getSize(new THREE.Vector3());
-  assert.ok(size.x>size.y*3.4 && size.x<56 && size.z<16,'卧狮比例或朝向错误');
+  assert.ok(size.x>size.y*3.4 && size.x>100 && size.x<112 && size.z<32,'卧狮比例或朝向错误');
   assert.ok(grid.solid(SPHINX.x,SPHINX.z),'卧狮缺少碰撞');
-  assert.ok(grid.solid(SPHINX.x+20,SPHINX.z+4),'前爪缺少碰撞');
-  assert.ok(!grid.solid(SPHINX.x+20,SPHINX.z),'两爪之间应可步行');
+  assert.ok(grid.solid(SPHINX.x+40,SPHINX.z+8),'前爪缺少碰撞');
+  assert.ok(!grid.solid(SPHINX.x+40,SPHINX.z),'两爪之间应可步行');
   const blocked = (id,x,z) => grid.solid(SITE[id].x+x,SITE[id].z+z);
   for (let z=SITE.garden.z+64;z<=court.z-52;z++)
     assert.ok(!grid.solid(SITE.garden.x,z),'月洞门至海晏堂受阻 '+z);
@@ -175,11 +175,26 @@ function verify() {
   console.log('镜湖发射场位置、火箭高度、塔架净空和台下通行检查通过');
   // 以胡夫为原点，对照实测的西向、南向距离（米）。三座塔各自的四角都应贴地。
   assert.equal(GIZA.length,3);
+  assert.ok(GIZA_SPACING<GIZA_SCALE);
+  for(let i=1;i<GIZA.length;i++) {
+    const a=GIZA[i-1],b=GIZA[i],half=(a.base+b.base)/2;
+    const dx=Math.max(0,a.x-b.x-half),dz=Math.max(0,b.z-a.z-half);
+    assert.ok(Math.hypot(dx,dz)>40,'塔基之间保留通行空间');
+  }
+  const person=new THREE.Box3().setFromObject(buildPerson(new THREE.Scene()).group);
+  const targetHeight=(person.max.y-person.min.y)*100;
   for (const [i,[west,south]] of [[0,0],[334.41,353.86],[574.45,739.19]].entries()) {
     const p=GIZA[i];
-    assert.ok(Math.abs((GIZA[0].x-p.x)/GIZA_SCALE-west)<0.02);
-    assert.ok(Math.abs((p.z-GIZA[0].z)/GIZA_SCALE-south)<0.02);
+    const bounds=new THREE.Box3().setFromObject(scene.getObjectByName(p.name));
+    const height=targetHeight*[146.5,143.5,65][i]/146.5;
+    assert.ok(Math.abs(bounds.max.y-bounds.min.y-height)<.001,p.name+' 塔高');
+    assert.ok(Math.abs(bounds.max.x-bounds.min.x-p.base)<.001,p.name+' 底边');
+    assert.ok(Math.abs(grid.top(p.x,p.z)-bounds.max.y)<.001,p.name+' 飞行碰撞高度');
+    assert.ok(grid.top(p.x+p.base*.38,p.z)<bounds.max.y*.5,p.name+' 斜面净空');
+    assert.ok(Math.abs((GIZA[0].x-p.x)/GIZA_SPACING-west)<0.02);
+    assert.ok(Math.abs((p.z-GIZA[0].z)/GIZA_SPACING-south)<0.02);
     assert.equal(landformAt(p.x,p.z),p.name);
+    assert.equal(districtAt(p.x,p.z).name,'非洲');
     assert.ok(grid.solid(p.x,p.z));
     for (const u of [-1,1]) for (const v of [-1,1]) {
       assert.ok(Math.abs(getHeight(p.x+p.base*u/2,p.z+p.base*v/2)-SITE.desert.h)<0.01);
@@ -189,17 +204,31 @@ function verify() {
   assert.equal(KARNAK_HALL.filter(p=>p.open).length,12);
   assert.equal(new Set(KARNAK_HALL.map(p=>[p.x,p.z].join())).size,134);
   assert.equal(SITE.luxor.x,SITE.karnak.x);
-  for (let z=SITE.karnak.z-77;z<=SITE.luxor.z+69;z++)
+  const north=SITE.karnak,south=SITE.luxor;
+  for(const [site,w,depth] of [[north,108,187],[south,76,165]]) {
+    assert.equal(landformAt(site.x,site.z),site.name);
+    for(const x of [site.x-w,site.x+w]) for(const z of [site.z-depth,site.z+depth]) {
+      assert.ok(Math.abs(getHeight(x,z)-site.h)<.01,site.name+' 台基未贴地');
+    }
+  }
+  assert.equal(landformAt(AVENUE.x,AVENUE.z),'狮身像大道');
+  assert.ok(grid.top(north.x-34,north.z+78)>=north.h+69.9,'卡纳克方尖碑高度');
+  assert.ok(grid.top(south.x+40,south.z-150)>=south.h+63.9,'卢克索方尖碑高度');
+  assert.ok(grid.solid(north.x+16,north.z+6) && grid.solid(south.x-16,south.z+12),'两座神庙的柱列应同步放大');
+  for (let z=SITE.karnak.z-154;z<=SITE.luxor.z+138;z++)
     assert.ok(car.canStand(SITE.karnak.x,z,0),'神庙中轴线受阻 '+z);
-  for (let dx=-25;dx<=40;dx++) assert.ok(!blocked('simbel',dx,0),'阿布辛贝门道受阻 '+dx);
-  assert.ok(blocked('simbel',6,13) && blocked('simbel',6,-13));
+  for (let dx=-50;dx<=80;dx++) assert.ok(!blocked('simbel',dx,0),'阿布辛贝门道受阻 '+dx);
+  assert.ok(blocked('simbel',12,26) && blocked('simbel',12,-26));
   const facade=scene.getObjectByName('阿布辛贝大神庙');
   const sculpture=scene.getObjectByName('岩窟近景石刻');
   assert.ok(facade && sculpture);
   facade.geometry.computeBoundingBox();
-  assert.ok(facade.geometry.boundingBox.max.y < SITE.simbel.clear);
+  for(const mesh of [facade,sculpture]) assert.deepEqual(mesh.getWorldScale(new THREE.Vector3()).toArray(),[2,2,2]);
+  const roof=new THREE.Box3().setFromObject(facade).max.y;
+  assert.ok(roof-SITE.simbel.h < SITE.simbel.clear);
+  assert.ok(grid.top(SITE.simbel.x,SITE.simbel.z)>=roof);
   assert.ok(facade.position.distanceTo(new THREE.Vector3(SITE.simbel.x,SITE.simbel.h,SITE.simbel.z))<0.01);
-  assert.ok(blocked('simbel',20,15),'落地头冠缺少碰撞');
+  assert.ok(blocked('simbel',40,30),'落地头冠缺少碰撞');
   console.log('吉萨三塔位置、柱厅、狮身像大道和岩窟入口检查通过');
   for (const [i,road] of ROADS.entries()) {
     for (let j=1;j<road.length;j++) {

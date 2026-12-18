@@ -35,12 +35,17 @@ function gableGeo(w, h, d) {
 // 把许多基础几何体拼成一个带顶点色的网格
 class GeoBuilder {
   constructor() { this.p = []; this.c = []; this.ox = 0; this.oy = 0; this.oz = 0; this.ry = 0; }
-  // 设置后续图元的原点与朝向
-  at(x, y, z, ry = 0) { this.ox = x; this.oy = y; this.oz = z; this.ry = ry; return this; }
+  // 设置后续图元的原点、朝向和局部比例。每次切换原点时默认恢复原尺寸。
+  unit = 1;
+  at(x, y, z, ry = 0, unit = 1) { this.ox = x; this.oy = y; this.oz = z; this.ry = ry; this.unit=unit; return this; }
   xf(x, y, z, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     return _m2.compose(_v.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
   }
-  base() { return _m.makeRotationY(this.ry).setPosition(this.ox, this.oy, this.oz); }
+  base() {
+    _m.makeRotationY(this.ry);
+    if(this.unit!==1) _m.scale(_s.setScalar(this.unit));
+    return _m.setPosition(this.ox, this.oy, this.oz);
+  }
   add(geo, color, local) {
     const g = geo.index ? geo.toNonIndexed() : geo;
     // 先做局部变换，再做整体变换（不能分两次应用，否则旋转/缩放会绕世界原点进行）
@@ -169,7 +174,7 @@ function terrainColor(x, z, h, slope) {
     const basalt=mix([0.16,0.14,0.13],[0.41,0.36,0.32],n2);
     c=mix(c,mix(pasture,basalt,smoothstep(0.28,0.87,slope)),smoothstep(0,3,h));
   }
-  const rear=SITE.simbel.x-x,across=z-SITE.simbel.z;
+  const rear=(SITE.simbel.x-x)/SIMBEL_SCALE,across=(z-SITE.simbel.z)/SIMBEL_SCALE;
   if(rear>0 && rear<177 && Math.abs(across)<140) {
     const rockSkirt=(1-smoothstep(.45,1,Math.hypot((rear-21)/145,across/137)))*smoothstep(0,27,rear);
     c=mix(c,mix([.51,.42,.32],[.79,.69,.56],n2),rockSkirt);
@@ -464,21 +469,56 @@ function surfaceLight(shader, strength, river=false) {
 }
 
 const SEA_SPAN=WORLD+1000, SEA_SEGMENTS=420;
+// 与海面顶点着色器使用同一海床深度、波相和三角网格。
+function seaExposure(x,z) {
+  return smoothstep(5,21,-getHeight(x,z));
+}
+function alignToSwell(group,p,yaw,t,r) {
+  const strength=WIND.gale.value*seaExposure(p.x,p.z);
+  if(!strength) return;
+  const dx=r*Math.sin(yaw),dz=r*Math.cos(yaw);
+  const slope=(x,z)=>Math.atan2(waveSurface(p.x+x,p.z+z,t)-waveSurface(p.x-x,p.z-z,t),2*r);
+  group.rotation.x-=strength*slope(dx,dz);
+  group.rotation.z+=strength*slope(dz,-dx);
+}
+function waveSurface(x,z,t) {
+  const level=waterLevelAt(x,z);
+  if(level!==SEA) return level;
+  // 在当前海面三角形内插值，避免艇身和尾迹在浪峰穿过水面。
+  const cell=SEA_SPAN/SEA_SEGMENTS, i=Math.floor(x/cell), j=Math.floor(z/cell);
+  const u=x/cell-i,v=z/cell-j;
+  const a=waveVertex((i+1)*cell,j*cell,t),b=waveVertex(i*cell,(j+1)*cell,t);
+  if(u+v<=1) return a*u+b*v+waveVertex(i*cell,j*cell,t)*(1-u-v);
+  return a*(1-v)+b*(1-u)+waveVertex((i+1)*cell,(j+1)*cell,t)*(u+v-1);
+}
+function waveVertex(x,z,t) {
+  const wave=Math.sin(x*.045+z*.013-t*1.25)*.34+Math.sin(z*.06-x*.02-t*1.05)*.24+
+    Math.sin((x+z)*.028-t*.7)*.51;
+  const storm=WIND.gale.value*seaExposure(x,z);
+  return (wave+storm*(wave*.85+1.12*Math.sin(x*.034+z*.027-t*1.1)))*(.1+.9*smoothstep(60,170,riverDist(x,z)))*
+    (1-smoothstep(4600,5480,Math.max(Math.abs(x),Math.abs(z))));
+}
+
 function buildWater(scene) {
   const field = buildRiverField(riverStripPoints());
   const uniforms = { uTime: { value: 0 }, uRiver: { value: field.tex }, uRiverBox: { value: field.box } };
   const mat = new THREE.MeshLambertMaterial({ color: 0x197ca0, transparent: true, opacity: 0.84, flatShading: true });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uGale=WIND.gale;
     shader.uniforms.uRiver = uniforms.uRiver;
     shader.uniforms.uRiverBox = uniforms.uRiverBox;
-    shader.vertexShader = 'uniform float uTime;\nuniform sampler2D uRiver;\nuniform vec4 uRiverBox;\nvarying float vWave;\nvarying vec2 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    shader.vertexShader = 'uniform float uGale; uniform sampler2D uBed; uniform float uBedScale;\nuniform float uTime;\nuniform sampler2D uRiver;\nuniform vec4 uRiverBox;\nvarying float vWave;\nvarying vec2 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 wp = modelMatrix * vec4(position, 1.0);
       float wx = wp.x, wz = wp.z;
       float amp = 1.0 * (1.0 - smoothstep(4600.0, 5480.0, max(abs(wx), abs(wz))));
       float rd = texture2D(uRiver, (vec2(wx, wz) - uRiverBox.xy) * uRiverBox.zw).r * 255.0;
       amp *= mix(0.1, 1.0, smoothstep(60.0, 170.0, rd));     // 河道附近风平浪静
       float wv = sin(wx*.045+wz*.013-uTime*1.25)*.34 + sin(wz*.06-wx*.02-uTime*1.05)*.24 + sin((wx+wz)*.028-uTime*.7)*.51;
+      vec2 seabed=texture2D(uBed,vec2(.5)+wp.xz*uBedScale).rg;
+      float depth=32.-dot(seabed,vec2(256.,1.))*(255./128.);
+      float gale=uGale*smoothstep(5.,21.,depth);
+      wv+=gale*(wv*.85+1.12*sin(wx*.034+wz*.027-uTime*1.1));
       transformed.y += amp * wv;
       vWave = wv * min(amp, 1.0);
       vWPos = vec2(wx, wz);`);
@@ -490,6 +530,8 @@ function buildWater(scene) {
       float detail = (sin(vWPos.x * 0.31 + uTime * 2.3) + sin(vWPos.y * 0.27 - uTime * 1.9)
                     + sin((vWPos.x * 0.7 + vWPos.y * 0.6) * 0.23 + uTime * 1.5) + sin((vWPos.x * 0.5 - vWPos.y * 0.8) * 0.19 - uTime * 1.2)) * 0.25 * fade * near;
       float crest = vWave + detail * 0.2;
+      float breaker=smoothstep(1.12,2.15,crest);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.48,.66,.73),breaker*near*(.65+.32*detail));
       vec2 swell=vWPos*vec2(.19,.32)-uTime*vec2(.81,.72);
       float glimmer=sin(swell.y+1.3*cos(swell.x*.67)+detail)*.5+.5;
       diffuseColor.rgb+=vec3(.055,.12,.14)*glimmer*near*smoothstep(.36,.78,crest);
@@ -959,11 +1001,12 @@ function buildSky(scene) {
       u.glow.value.setRGB(1.0, 0.45, 0.18).multiplyScalar(dusk * 0.55);
       const wet=WIND.rain.value;
       const gray=tmp.setRGB(0.31,0.39,0.46).multiplyScalar(0.1+day*0.9);
+      gray.multiplyScalar(1-.58*WIND.sea);
       u.mid.value.lerp(gray,wet*0.94);
       u.top.value.lerp(gray,wet*0.86);
       u.horizon.value.lerp(gray,wet);
       scene.fog.near=lerp(700,75,wet);
-      scene.fog.far=lerp(6500,1250,wet);
+      scene.fog.far=lerp(6500,1250,wet)-610*WIND.sea;
       scene.fog.color.copy(u.horizon.value);
       applySandFog(scene.fog,day);
       const haze=SAND.haze;
@@ -1109,6 +1152,7 @@ function buildSnow(scene) {
 
 // 同一风场驱动树冠、地表草叶、雨丝和滑翔。天气由模拟时间推进，暂停不计时。
 const WIND = {
+  gale:{value:0}, sea:0,
   vector:{value:new THREE.Vector2(2,0.8)}, time:{value:0}, rain:{value:0}
 };
 
@@ -1125,13 +1169,13 @@ function buildWeather(scene, random=Math.random) {
   for(let i=0;i<xyz.length;i+=6) {
     xyz[i]=rng()*84-42; xyz[i+1]=rng()*60-30; xyz[i+2]=rng()*84-42;
   }
-  let remaining=0, target=0;
+  let remaining=0, target=0, backgroundRain=0;
   const last=new THREE.Vector3();
   const wrap=(n,w)=>n-w*Math.floor(n/w+0.5);
   return {
-    update(dt,t,camera,climateDt=dt,climateTime=t) {
+    update(dt,t,camera,climateDt=dt,climateTime=t,marine=null) {
       // 加速时一帧可能跨过多段天气，逐段推进降雨强度，雨滴仍按渲染帧移动。
-      let wet=WIND.rain.value;
+      let wet=backgroundRain;
       while(climateDt>0) {
         if(remaining<=0) {
           target=random()<0.36 ? 0.62+random()*0.38 : 0;
@@ -1142,15 +1186,19 @@ function buildWeather(scene, random=Math.random) {
         remaining-=span;
         climateDt-=span;
       }
+      backgroundRain=wet;
+      WIND.sea=marine?.intensity||0;
+      wet=Math.max(wet,marine?.rain||0);
       WIND.rain.value=wet;
       const angle=0.56+0.74*Math.sin(climateTime*0.062)+0.18*Math.sin(t*0.39);
       const speed=(2.6+wet*4.8)*(1+0.24*Math.sin(t*1.2)+0.16*Math.sin(t*0.54))
         +sandGust(climateTime,camera.position,wet);
       const wind=WIND.vector.value.set(Math.cos(angle)*speed,Math.sin(angle)*speed);
+      if(marine) wind.add(marine.wind);
       WIND.time.value=t;
       drops.visible=wet>0.01;
       if(!drops.visible) return;
-      drops.material.opacity=0.44*wet;
+      drops.material.opacity=(0.44+0.31*WIND.sea)*wet;
       const p=camera.position;
       drops.position.copy(p);
       for(let i=0;i<xyz.length;i+=6) {
@@ -1315,7 +1363,7 @@ function buildStorm(scene) {
   }
 
   return {
-    pos, radius: R, drops: NR,
+    pos, radius: R, drops: NR, thunder,
     unlock() { ensureAudio(); if (actx && actx.state === 'suspended') actx.resume(); },   // 第一次按键/点击时调用
     update(dt, t, camera, night = 0) {
       // 在雨林里自由游走：朝随机目标点慢慢飘，到了就换一个
@@ -1796,7 +1844,13 @@ function buildTrees(scene,terrain) {
   const grassMat=windBend(mat.clone(),true);
   grassMat.side=THREE.DoubleSide;
   const updateGrass=buildMeadow(scene,terrain,grassMat);
+  // 只保留每类的一个观察点，优先选择便于步行接近的平缓地面。
+  const plantSamples={};
+  for(const [kind,items] of Object.entries({...stands,palm:palms,jungle:jungles,bush:bushes,acacia:acacias})) {
+    plantSamples[kind]=items.find(p=>getSlope(p.x,p.z)<.12) || items[0];
+  }
   return {
+    plantSamples,
     update(position,grid) {
       updateGrass(position,grid);
       for (const {mesh,near,far,sph} of lod) {

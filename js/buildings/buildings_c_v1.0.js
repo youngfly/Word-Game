@@ -198,11 +198,12 @@ function buildJapan(b, s, scene) {
 }
 
 // ---------- 沙漠 ----------
-function pyramid(b, p, ground, index) {
-  const {x,z,base,height}=p;
+function pyramid(b, p, ground, index, scene) {
+  const {x,z,base,height,rows}=p;
   b.at(x,ground,z);
+  const body=new GeoBuilder().at(x,ground,z);
   const color=col(p.tint), granite=col(0xa76c56);
-  const rows=Math.round(height/1.04), step=height/rows;
+  const step=height/rows;
   const courses=index===1 ? Math.floor(rows*0.8) : rows-2;
   const rng=mulberry32(112+index);
   const d=b.detail();
@@ -210,7 +211,7 @@ function pyramid(b, p, ground, index) {
     const w=base*(1-i/rows);
     const block=index===2 && i<rows*0.25 ? granite : color;
     const tint=block.clone().multiplyScalar(0.86+0.16*rng());
-    b.box(w,step,w,0,i*step,0,tint);
+    body.box(w,step,w,0,i*step,0,tint);
     // 各面交错的石块色差，避免一整圈石墙只有水平条纹。
     for (let face=0;face<4;face++) {
       const onFace=(u,y)=>[[u,y,w/2+0.035],[w/2+0.035,y,-u],[-u,y,-w/2-0.035],[-w/2-0.035,y,u]][face];
@@ -221,10 +222,12 @@ function pyramid(b, p, ground, index) {
       }
     }
   }
-  if (index===1) {
-    const w=base*(1-courses/rows);
-    b.add(frustumGeo(w,w,1.1,1.1,height-courses*step),col(0xffe5b5),b.xf(0,courses*step,0));
-  }
+  // 哈夫拉塔保留浅色包石，其余两座补齐最上方两层，塔尖准确落在目标高度。
+  const w=base*(1-courses/rows);
+  body.add(frustumGeo(w,w,.6,.6,height-courses*step),index===1?col(0xffe5b5):color,body.xf(0,courses*step,0));
+  const mesh=body.mesh(MAT);
+  mesh.name=p.name;
+  scene.add(mesh);
   if (!index) {
     const entry=b.detail(3,7,-base/2+4.8,Math.PI);
     entry.box(3.2,2.6,0.48,0,0,0,P.dark);
@@ -316,11 +319,12 @@ function sphinx(b, x, y, z, ry, scene) {
   mesh.position.set(x,y,z);
   mesh.rotation.y=ry;
   mesh.name='吉萨 · 狮身人面像';
+  mesh.scale.setScalar(SPHINX.scale);
   scene.add(mesh);
   // 简化碰撞体藏在雕像内，爪间可以步行。
-  b.flight.at(x,y,z,ry).box(10,15.2,11,0,0,5,stone);
+  b.flight.at(x,y,z,ry,SPHINX.scale).box(10,15.2,11,0,0,5,stone);
   b.flight.box(13,7.6,33,0,0,-8.2,stone);
-  b=b.collision.at(x,y,z,ry);
+  b=b.collision.at(x,y,z,ry,SPHINX.scale);
   b.box(10.7,4,33,0,0,-8.2,stone);
   for(const side of [-1,1]) b.box(4.3,1.55,22,side*4.08,0,16,stone);
   b.box(2,1.7,0.4,0,0,12.25,lip);
@@ -339,25 +343,30 @@ function camel(b, x, y, z, ry) {
 function buildDesert(b,s,scene) {
   const rng=mulberry32(3141), y=s.h;
   const stone=col(0xdbb87c), ash=col(0xb68c5f);
-  GIZA.forEach((p,i)=>pyramid(b,p,y,i));
+  b.pyramids=GIZA;
+  GIZA.forEach((p,i)=>pyramid(b,p,y,i,scene));
   sphinx(b,SPHINX.x,y,SPHINX.z,Math.PI/2,scene);
   // 狮身像围场与通向第二金字塔的石道。
-  b.at(SPHINX.x,y,SPHINX.z);
+  b.at(SPHINX.x,y,SPHINX.z,0,SPHINX.scale);
   for (const sign of [-1,1]) {
-    for (let j=0;j<8;j++) b.box(7.9,0.68+rng()*0.8,2,-27+8*j,0,sign*15,stone);
+    for (let j=0;j<8;j++) {
+      const h=.68+rng()*.8;
+      if(sign===1 && (j===3 || j===4)) continue; // 南侧道路接入围场的开口
+      b.box(7.9,h,2,-27+8*j,0,sign*15,stone);
+    }
   }
-  const a=GIZA[1], endX=SPHINX.x-31, startX=a.x+a.base/2;
+  const a=GIZA[1], endX=SPHINX.x-31*SPHINX.scale, startX=a.x+a.base/2;
   const dx=endX-startX,dz=SPHINX.z-a.z;
   b.at(startX+dx/2,y,a.z+dz/2,Math.atan2(dx,dz));
   b.box(9,0.28,Math.hypot(dx,dz),0,0,0,stone);
   for (const side of [-1,1]) b.box(0.63,0.45,Math.hypot(dx,dz),side*4.4,0,0,ash);
   // 石砌墓群沿胡夫塔东面排列。
   for (let i=0;i<3;i++) for (let j=0;j<5;j++) {
-    b.at(GIZA[0].x+78+i*19,y,GIZA[0].z+12+j*23);
+    b.at(GIZA[0].x+GIZA[0].base/2+12+i*15,y,GIZA[0].z+12+j*23);
     b.add(frustumGeo(13,18,11,16,3+rng()*2),stone);
     b.box(2.4,2.6,0.55,0,0,8.87,ash);
   }
-  const ox=s.x-212,oz=s.z-65;
+  const ox=s.x+110,oz=s.z-190;
   b.at(ox,y,oz);
   b.cyl(21,21,0.22,0,0,0,ash,24);
   b.cyl(17,17,0.38,0,0.04,0,P.water,24);

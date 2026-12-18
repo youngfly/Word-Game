@@ -25,6 +25,7 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   const tile=v=>Math.floor(v/size);
   const p=places.p, upper=places.roofPoints||[], discs=trees.concat(extras);
   const bottom=places.bottom||[];
+  const pyramids=places.pyramids||[];
   function insert(x0,z0,x1,z1,id) {
     for(let j=tile(z0);j<=tile(z1);j++) for(let i=tile(x0);i<=tile(x1);i++) {
       const k=key(i,j);
@@ -43,9 +44,19 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   // 返回相交障碍物的最高世界坐标。地面检查只考虑角色高度带，飞行检查包含屋顶。
   function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false) {
     let highest=-Infinity;
+    // 直接按方形石层求相交高度，避免把几百层实心底面逐层写入每个网格。
+    for(const tower of pyramids) {
+      const dx=Math.abs(x-tower.x),dz=Math.abs(z-tower.z),half=tower.base/2;
+      if(dx>half+r || dz>half+r || SITE.desert.h>max) continue;
+      if(Math.hypot(Math.max(0,dx-half),Math.max(0,dz-half))>r) continue;
+      const f=1-Math.max(0,Math.max(dx,dz)-r)/half;
+      const layers=Math.min(tower.rows,Math.floor(f*tower.rows)+1);
+      const h=SITE.desert.h+layers*tower.height/tower.rows;
+      if(h>=min) highest=Math.max(highest,h);
+    }
     if(max===Infinity && places.launch) {
       const h=places.launch.top(x,z,r);
-      if(h>=min) highest=h;
+      if(h>=min) highest=Math.max(highest,h);
     }
     for(let j=tile(z-r);j<=tile(z+r);j++) for(let k=tile(x-r);k<=tile(x+r);k++) {
       const ids=cells.get(key(k,j));

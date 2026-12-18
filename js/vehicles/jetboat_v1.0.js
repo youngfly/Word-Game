@@ -84,23 +84,6 @@ function buildJetboatModel(scene) {
 }
 
 // 海浪与海面着色器同相，湖面与河道按当地水位行驶。
-function jetSurface(x,z,t) {
-  const level=waterLevelAt(x,z);
-  if(level!==SEA) return level;
-  // 在当前海面三角形内插值，避免艇身和尾迹在浪峰穿过水面。
-  const cell=SEA_SPAN/SEA_SEGMENTS, i=Math.floor(x/cell), j=Math.floor(z/cell);
-  const u=x/cell-i,v=z/cell-j;
-  const a=jetWave((i+1)*cell,j*cell,t),b=jetWave(i*cell,(j+1)*cell,t);
-  if(u+v<=1) return a*u+b*v+jetWave(i*cell,j*cell,t)*(1-u-v);
-  return a*(1-v)+b*(1-u)+jetWave((i+1)*cell,(j+1)*cell,t)*(u+v-1);
-}
-function jetWave(x,z,t) {
-  const wave=Math.sin(x*.045+z*.013-t*1.25)*.34+Math.sin(z*.06-x*.02-t*1.05)*.24+
-    Math.sin((x+z)*.028-t*.7)*.51;
-  return wave*(.1+.9*smoothstep(60,170,riverDist(x,z)))*
-    (1-smoothstep(4600,5480,Math.max(Math.abs(x),Math.abs(z))));
-}
-
 function jetWake(scene) {
   const rng=mulberry32(3856),drops=Array.from({length:900},()=>({life:0}));
   // 飞沫沿抛物线落水，泡沫在水面横向扩散。边缘以细碎的透明泡孔过渡。
@@ -148,7 +131,7 @@ function jetWake(scene) {
       const thrust=sign*(spray?1:4+rng()*3)*power;
       p.x=lerp(last.x,s.pos.x,f)+v*out-u*back;
       p.z=lerp(last.z,s.pos.z,f)-u*out-v*back;
-      p.y=jetSurface(p.x,p.z,t)+.12;
+      p.y=waveSurface(p.x,p.z,t)+.12;
       p.vx=v*lateral-u*thrust; p.vz=-u*lateral-v*thrust;
       p.vy=spray?(2+rng()*5)*power:0;
       p.life=p.duration=spray ? .72 : 1.75;
@@ -162,7 +145,7 @@ function jetWake(scene) {
       p.life-=dt;
       if(p.life<=0) continue;
       p.x+=p.vx*dt; p.z+=p.vz*dt;
-      const surface=jetSurface(p.x,p.z,t);
+      const surface=waveSurface(p.x,p.z,t);
       if(p.spray) {
         p.vy-=14*dt;
         p.y+=p.vy*dt;
@@ -193,8 +176,9 @@ function createJetboat(scene,grid,start,blockers=[]) {
   model.animate=(s,dt,t)=>{
     const p=s.pos, power=clamp(s.speed/JET_DIMS.maxBoost,0,1);
     const lean=s.steer*power;
-    group.position.set(p.x,jetSurface(p.x,p.z,t)+.12*power,p.z);
+    group.position.set(p.x,waveSurface(p.x,p.z,t)+.12*power,p.z);
     group.rotation.set(-.055*power+.015*Math.sin(t*3),s.yaw,.022*Math.sin(t*1.7)-lean*.21);
+    alignToSwell(group,p,s.yaw,t,3);
     rider.rotation.z=-lean*.13;
     wake(s,dt,t);
   };

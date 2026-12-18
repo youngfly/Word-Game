@@ -441,29 +441,36 @@ function buildSimbel(b,s,scene) {
   const shell=g.mesh(material), details=d.mesh(material);
   shell.name='阿布辛贝大神庙';
   details.name='岩窟近景石刻';
+  const scale=SIMBEL_SCALE;
+  shell.scale.setScalar(scale);
+  details.scale.setScalar(scale);
   const carvings=new THREE.LOD();
   carvings.addLevel(details,0);
-  carvings.addLevel(new THREE.Group(),320);
+  carvings.addLevel(new THREE.Group(),320*scale);
   for (const mesh of [shell,carvings]) {
     mesh.position.set(s.x,s.h,s.z);
     mesh.rotation.y=s.ang;
     scene.add(mesh);
   }
-  b.flight.at(s.x,s.h,s.z,s.ang).box(110,50,62,0,0,-17,NUBIA.shadow);
+  // 以入口地面为缩放原点，碰撞体的尺寸和局部偏移与雕刻同步。
+  function box(builder,w,h,d,x,y,z) {
+    builder.box(w*scale,h*scale,d*scale,x*scale,y*scale,z*scale,NUBIA.shadow);
+  }
+  shell.geometry.computeBoundingBox();
+  box(b.flight.at(s.x,s.h,s.z,s.ang),110,Math.ceil(shell.geometry.boundingBox.max.y),62,0,0,-17);
   // 高处的檐石、头冠和文字不参与平面碰撞。地面用岩体、基座和廊柱的内芯。
   templeOrigin(b,s);
-  const c=NUBIA.shadow;
   for (const side of [-1,1]) {
-    b.box(23.5,4.92,13.26,side*18,0,6.93,c);
-    b.box(1.48,11,4,side*4.99,0,-1.22,c);
-    b.box(1.43,10,29,side*5.43,0,-18.2,c);
-    b.box(50,16,36,side*31,0,-19,c);
-    b.box(21,9,17,side*47,0,2,c);
+    box(b,23.5,4.92,13.26,side*18,0,6.93);
+    box(b,1.48,11,4,side*4.99,0,-1.22);
+    box(b,1.43,10,29,side*5.43,0,-18.2);
+    box(b,50,16,36,side*31,0,-19);
+    box(b,21,9,17,side*47,0,2);
   }
-  b.box(73,10,17,0,0,-41,c);
+  box(b,73,10,17,0,0,-41);
   b.collision.at(s.x,s.h,s.z,s.ang);
-  for(let j=0;j<8;j++) b.collision.box(108-8*j,Math.max(1,32*(1-j/8)**1.6),5.4,0,0,-52-j*5,c);
-  b.box(7.6,2.47,2.66,-14.96,0,20.34,c);
-  b.box(10,9,1,0,0,-33,c);
+  for(let j=0;j<8;j++) box(b.collision,108-8*j,Math.max(1,32*(1-j/8)**1.6),5.4,0,0,-52-j*5);
+  box(b,7.6,2.47,2.66,-14.96,0,20.34);
+  box(b,10,9,1,0,0,-33);
   return {shell,details};
 }

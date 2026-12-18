@@ -8,7 +8,8 @@ const EGYPT = {
 
 function templeOrigin(b,s,x=0,z=0,angle=0) {
   const sn=Math.sin(s.ang), cs=Math.cos(s.ang);
-  return b.at(s.x+x*cs+z*sn,s.h,s.z+z*cs-x*sn,s.ang+angle);
+  const k=s.scale??1;
+  return b.at(s.x+(x*cs+z*sn)*k,s.h,s.z+(z*cs-x*sn)*k,s.ang+angle,k);
 }
 
 function obelisk(b,x,z,h) {
@@ -226,16 +227,17 @@ function buildLuxor(b,s) {
     for (let i=0;i<4;i++) papyrusColumn(b,side*(8+i*6.5),-70,12,false);
   }
   b.box(72,10,3,0,0,-79,sand);
-  const start=SITE.karnak.z+75,end=s.z-79;
-  b.at(s.x,s.h-0.1,start);
-  b.box(31,0.36,end-start,0,0,(end-start)/2,sun);
+  const k=AVENUE.scale,start=SITE.karnak.z+75*k,length=(s.z-78*k-start)/k;
+  b.at(s.x,s.h-0.1*k,start,0,k);
+  b.box(31,0.36,length,0,0,length/2,sun);
   const pavers=b.detail();
-  for (let dz=1;dz<end-start;dz+=3) pavers.box(13.6,0.032,0.075,0,0.26,dz,sand);
-  for (const side of [-1,1]) pavers.box(0.46,0.06,end-start,6.82*side,0.26,(end-start)/2,shade);
+  for (let dz=1;dz<length;dz+=3) pavers.box(13.6,0.032,0.075,0,0.26,dz,sand);
+  for (const side of [-1,1]) pavers.box(0.46,0.06,length,6.82*side,0.26,length/2,shade);
   for (const side of [-1,1]) {
-    for (let z=start+12;z<end-5;z+=10.6) {
-      if (Math.abs(z-866)<12) continue; // 留出横穿大道的通路
-      b.at(s.x+side*11.3,s.h,z,-side*Math.PI/2);
+    for (let dz=12;dz<length-5;dz+=10.6) {
+      const z=start+dz*k;
+      if (Math.abs(z-AVENUE.z)<12*k) continue; // 留出横穿大道的通路
+      b.at(s.x+side*11.3*k,s.h,z,-side*Math.PI/2,k);
       b.box(5.1,1.24,8.8,0,0,0,shade);
       b.box(4.82,0.28,8.52,0,1.24,0,sun);
       b.ball(1.84,0,2.63,-0.68,sand,1,0.82,1.75);

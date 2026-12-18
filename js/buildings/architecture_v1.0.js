@@ -22,6 +22,7 @@ class BuildingBuilder extends SolidGeometry {
     this.flight = new GeoBuilder();
     this.collision = new SolidGeometry();
     this.plants = new Map();
+    this.plantSamples = {};
   }
   // 参数相对当前建筑原点，y 为可通行顶面，slope 为沿局部 X 的坡度。
   deck(w,l,x,y,z,angle=0,slope=0) {
@@ -45,19 +46,25 @@ class BuildingBuilder extends SolidGeometry {
     geos.sakuraPink=sakuraGeometry(false);
     geos.sakuraWhite=sakuraGeometry(true);
     const mat=windBend(new THREE.MeshLambertMaterial({vertexColors:true}));
-    for(const [name,items] of this.plants) scatter(scene,geos[name],mat,items,[],null,800);
+    for(const [name,items] of this.plants) {
+      scatter(scene,geos[name],mat,items,[],null,800);
+      this.plantSamples[name]=items[0];
+    }
     this.plants.clear();
   }
   // 通道上方的结构保留全距离显示，不投影到二维障碍网格。
-  overhead(x = 0, y = 0, z = 0, angle = 0) {
+  localBuilder(builder,x,y,z,angle) {
     const c = Math.cos(this.ry), s = Math.sin(this.ry);
-    return this.upper.at(this.ox+c*x+s*z, this.oy+y, this.oz+c*z-s*x, this.ry+angle);
+    return builder.at(this.ox+(c*x+s*z)*this.unit, this.oy+y*this.unit,
+      this.oz+(c*z-s*x)*this.unit, this.ry+angle, this.unit);
+  }
+  overhead(x = 0, y = 0, z = 0, angle = 0) {
+    return this.localBuilder(this.upper,x,y,z,angle);
   }
   detail(x = 0, y = 0, z = 0, angle = 0) {
     const key = Math.round(this.ox / 320) + ',' + Math.round(this.oz / 320);
     if (!this.blocks.has(key)) this.blocks.set(key, new GeoBuilder());
-    const c = Math.cos(this.ry), s = Math.sin(this.ry);
-    return this.blocks.get(key).at(this.ox + c*x + s*z, this.oy + y, this.oz + c*z - s*x, this.ry + angle);
+    return this.localBuilder(this.blocks.get(key),x,y,z,angle);
   }
   addDetails(scene) {
     if (this.upper.p.length) scene.add(this.upper.mesh(MAT));

@@ -113,6 +113,7 @@ function buildFarm(b,s,scene) {
     const rows=[19,29,14][i];
     for(let j=0;j<rows;j++) b.detail().box(42,.12,24/rows,0,.49,-17+34*(j+.5)/rows,col(0x754225));
     plantField(scene,s.x+fx,s.h,s.z+fz,i);
+    b.plantSamples[['corn','wheat','pumpkin'][i]]={x:s.x+fx,z:s.z+fz+14};
     for (const sz of [-19, 19]) {
       b.box(46, 0.3, 0.3, 0, 1.5, sz, P.woodL); b.box(46, 0.3, 0.3, 0, 0.8, sz, P.woodL);
       for (let k = -23; k <= 23; k += 5.75) b.box(0.4, 2, 0.4, k, 0, sz, P.wood);

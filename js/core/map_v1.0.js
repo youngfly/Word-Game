@@ -13,7 +13,31 @@ function mapWaterColor(depth) {
     lerp(lerp(225,199,shallow),133,deep)];
 }
 
-function createWorldMap(grid, host, miniHost, travel, trex) {
+// 通航河床在湖内仍有一段深槽。地图在岸线附近逐渐改用湖盆水深，
+// 避免把河床的圆形端点画在湖里；实际水位、河床和船只吃水不变。
+function mapWaterDepth(x,z,depth) {
+  const lake=lakeZoneAt(x,z);
+  if(!lake)return depth;
+  const d=lakeDist(lake,x,z);
+  const outer=1+LAKE_BANK;
+  if(d>=outer)return depth;
+  const basin=lake.level-lakeShape(lake.level,Math.min(1,d),lake);
+  const excess=Math.max(0,depth-basin);
+  return depth-excess*(1-smoothstep(1-LAKE_SHORE,outer,d));
+}
+
+// 雪下融水从河心先显露，沿河向下游逐渐拓宽，隐去泉眼的半圆边界。
+function mapSourceSnow(x,z,h) {
+  const start=RIVER[0];
+  if(Math.abs(x-start.x)>190 || Math.abs(z-start.z)>190)return 0;
+  const river=riverAt(x,z);
+  if(!river || river.p.seg!==0)return 0;
+  const along=Math.hypot(river.p.x-start.x,river.p.z-start.z);
+  const exposed=smoothstep(-8,105,along-1.7*river.d);
+  return (1-exposed)*snowCover(x,z,h);
+}
+
+function createWorldMap(grid, host, miniHost, travel) {
   const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
   const cv = mk(MAP_PX); cv.height=MAP_HEIGHT; cv.className = 'mapcv'; host.appendChild(cv);
   const g = cv.getContext('2d');
@@ -23,7 +47,7 @@ function createWorldMap(grid, host, miniHost, travel, trex) {
   // 全岛视图默认覆盖三座岛，驶入远海后平移以保留玩家标记。
   let left, north;
   const px = x => (x-left)*ATLAS_SCALE, py = z => (z-north)*ATLAS_SCALE;
-  const destinations=[...SITES,trex,JET_DOCK,...SKI_STARTS,INARI,{...SPHINX,id:'sphinx',name:'狮身人面像',r1:49,ang:1.04}];
+  const destinations=[...SITES,JET_DOCK,...SKI_STARTS,INARI,SPHINX];
   const landmarks = [
     ...FORESTS, STEPPE, SAVANNA, ...LAKES,
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
@@ -43,7 +67,12 @@ function createWorldMap(grid, host, miniHost, travel, trex) {
         let r, gg, b;
         const k = (py * BASE_PX + px) * 4;
         if (depth>0) {
-          const water=mapWaterColor(depth);
+          const water=mapWaterColor(mapWaterDepth(x,z,depth));
+          const snow=mapSourceSnow(x,z,h);
+          if(snow>0){
+            const surface=terrainColor(x,z,h,getSlope(x,z));
+            for(let i=0;i<3;i++)water[i]=lerp(water[i],surface[i]*255,snow);
+          }
           d[k]=water[0]; d[k+1]=water[1]; d[k+2]=water[2]; d[k+3]=255;
           continue;
         }
@@ -126,7 +155,7 @@ function createWorldMap(grid, host, miniHost, travel, trex) {
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
       ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[57,23],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25], trex:[-32,-28],
+      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
       lakeVillage:[26,27], garden:[-54,-13], qiniandian:[56,1], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],
       farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
@@ -232,6 +261,19 @@ function createWorldMap(grid, host, miniHost, travel, trex) {
 
   return {
     canvas: cv,
+    destinations,
+    drawLocator(canvas,site) {
+      const ctx=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
+      const scale=BASE_PX/MAP_SPAN*6;
+      ctx.drawImage(base,toBase(site.x)-w*scale/2,toBase(site.z)-h*scale/2,w*scale,h*scale,0,0,w,h);
+      ctx.beginPath();
+      ctx.arc(w/2,h/2,9,0,2*Math.PI);
+      ctx.fillStyle='#d34624';
+      ctx.fill();
+      ctx.lineWidth=4;
+      ctx.strokeStyle='white';
+      ctx.stroke();
+    },
     toggle() {
       painted = false;
       host.classList.toggle('hidden');

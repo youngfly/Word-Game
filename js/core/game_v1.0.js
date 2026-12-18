@@ -104,6 +104,7 @@ function boot() {
   const snow = buildSnow(scene);
   const storm = buildStorm(scene);
   const weather = buildWeather(scene);
+  const marine = buildMarineWeather(scene,storm.thunder);
   const sandstorm = buildSandstorm(scene);
   const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
@@ -149,7 +150,7 @@ function boot() {
   // 在挂载滑翔伞前测量人物站立高度，避免把隐藏的装备算入身高。
   const standingHeight=new THREE.Box3().setFromObject(walker.group).getSize(new THREE.Vector3()).y;
   const trex=createLakeTrex(scene,grid,standingHeight);
-  const worldMap=createWorldMap(grid,$('map'),$('mini'),travel,trex.site);
+  const worldMap=createWorldMap(grid,$('map'),$('mini'),travel);
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
   let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / jetboat 摩托快艇 / heli 直升机 / horse 马
@@ -183,14 +184,14 @@ function boot() {
   }
   const HINT = {
     board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
-    walk: 'WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　B 物品　M 地图　E 火山喷发　H 火箭发射',
+    walk: 'WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　B 图鉴　M 地图　E 火山喷发　H 火箭发射',
     jump: 'WASD / 方向键 调整方向　高处下落自动开伞',
-    plane: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　P 跳伞　F 降落下机　B 物品　M 地图　E 火山喷发',
-    ground: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下车　B 物品　M 地图　E 火山喷发',
+    plane: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 加速　空格 减速　P 跳伞　F 降落下机　B 图鉴　M 地图　E 火山喷发',
+    ground: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下车　B 图鉴　M 地图　E 火山喷发',
     jetboat: 'W / ↑ 油门　S / ↓ 减速或倒艇　A D / ← → 转向　Shift 加速　空格 制动　F 靠岸下艇　M 地图',
-    ship: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下船　B 物品　M 地图　E 火山喷发',
-    heli: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 前进　空格 后退　P 跳伞　F 垂直降落下机　B 物品　M 地图　E 火山喷发',
-    horse: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 奔跑　空格 停下　F 下马　B 物品　M 地图　E 火山喷发',
+    ship: '↑ 前进　↓ 刹车 / 倒车　← 左转　→ 右转　Shift 加速　空格 刹车　F 下船　B 图鉴　M 地图　E 火山喷发',
+    heli: '↑ 上升　↓ 下降　← 左转　→ 右转　Shift 前进　空格 后退　P 跳伞　F 垂直降落下机　B 图鉴　M 地图　E 火山喷发',
+    horse: '↑ 前进　↓ 后退　← 左转　→ 右转　Shift 奔跑　空格 停下　F 下马　B 图鉴　M 地图　E 火山喷发',
   };
   const VEH = [
     { id: 'plane', name: '小飞机', reach: 13, pos: () => plane.pos },
@@ -470,6 +471,13 @@ function boot() {
   });
   window.addEventListener('keydown', (e) => {
     if(timeDial.mode) { timeDial.keydown(e); return; }
+    const guideKey=e.code==='KeyB'||e.key?.toLowerCase()==='b';
+    const mapKey=e.code==='KeyM'||e.key?.toLowerCase()==='m';
+    if ((guideKey || mapKey) && (e.repeat || e.ctrlKey || e.metaKey || e.altKey)) return;
+    if (bag.visible && !guideKey && !mapKey) {
+      if(e.code==='Escape') bag.toggle();
+      return;
+    }
     // 用 e.code 判断按键位置：Shift 的 e.key 是 "Shift"、空格的 e.key 是 " "，不能直接当键名用
     const code = controlCode(e), k = KEYMAP[code];
     if (k && code.startsWith('Key') && (e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -501,18 +509,18 @@ function boot() {
       keys[k]=true;
     }
     if (e.code === 'KeyE' || e.key === 'e' || e.key === 'E') toast(volcano.trigger());
-    if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') {   // M：全岛地图（不触发开始）
+    if (mapKey) {   // M：全岛地图（不触发开始）
       const on = worldMap.toggle();
-      if (on && bag.visible) bag.toggle();                        // 地图和物品栏只能同时开一个
+      if (on && bag.visible) bag.toggle();                        // 地图和图鉴只能同时开一个
       toast(on ? '点击建筑、雪坡名称或圆点传送' : '地图已关闭');
       return;
     }
     const airborne=state==='jump'||state==='chute';
-    if (airborne && (e.code==='KeyB' || e.key?.toLowerCase()==='b')) { toast('请先安全着陆'); return; }
-    if (e.code === 'KeyB' || e.key === 'b' || e.key === 'B') {   // B：物品栏（不触发开始）
+    if (airborne && guideKey) { toast('请先安全着陆'); return; }
+    if (guideKey) {   // B：图鉴（不触发开始）
       const on = bag.toggle();
-      if (on && worldMap.visible) worldMap.toggle();              // 地图和物品栏只能同时开一个
-      toast(on ? '物品栏已打开，游戏已暂停' : '物品栏已关闭');
+      if (on && worldMap.visible) worldMap.toggle();              // 地图和图鉴只能同时开一个
+      if (on) { clearControls(); view.release(); $('toast').classList.remove('show'); }
       return;
     }
     if (worldMap.visible || bag.visible || airborne) return;
@@ -647,7 +655,7 @@ function boot() {
     const near = nearestVehicle();
     if (near && near !== nearVeh) toast('按 F 上' + near.name);
     nearVeh = near;
-    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　空格 跳跃　B 物品　M 地图':HINT.walk;
+    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　空格 跳跃　B 图鉴　M 地图':HINT.walk;
     if($('hint').textContent!==hint) $('hint').textContent=hint;
   }
 
@@ -731,7 +739,7 @@ function boot() {
     $('edge').classList.toggle('show',Math.hypot(pos.x,pos.z)>LIMIT-60);
   }
 
-  // ---------- 物品栏（B 键）：点击载具 → 确认 → 立刻加载到自己身边 ----------
+  // ---------- 图鉴（B 键）：点击载具 → 确认 → 立刻加载到自己身边 ----------
   const BAG = [
     {id:'board',icon:'🏂',name:'滑雪板',rule:'仅限雪山积雪区，穿上即可滑行'},
     { id: 'plane', icon: '✈️', name: '小飞机', rule: '需要一块比较平整的地面', fail: '附近没有平整的空地，飞机需要一块平地' },
@@ -742,22 +750,8 @@ function boot() {
     { id: 'heli', icon: '🚁', name: '直升机', rule: '需要一块平整的陆地', fail: '附近没有平整的陆地放直升机' },
     { id: 'horse', icon: '🐎', name: '马', rule: '不能放在水上', fail: '附近没有能放马的陆地' },
   ];
-  const bag = {
-    get visible() { return !$('bag').classList.contains('hidden'); },
-    toggle() { $('bag').classList.toggle('hidden'); $('bagConfirm').classList.add('hidden'); return this.visible; },
-  };
-  $('bagGrid').innerHTML = BAG.map((it) => '<button class="bag-item" data-id="' + it.id + '"><span class="ico">' + it.icon + '</span><b>' + it.name + '</b><i>' + it.rule + '</i></button>').join('');
-  let bagPick = null;
-  $('bagGrid').addEventListener('click', (e) => {
-    const btn = e.target.closest('.bag-item');
-    if (!btn) return;
-    bagPick = BAG.find((it) => it.id === btn.dataset.id);
-    $('bagAsk').textContent = bagPick.id==='board'?'在当前位置穿上滑雪板？':'把「' + bagPick.name + '」立刻加载到自己身边？';
-    $('bagConfirm').classList.remove('hidden');
-    btn.blur();
-  });
-  $('bagYes').addEventListener('click', (e) => { e.target.blur(); $('bagConfirm').classList.add('hidden'); if (bagPick) summon(bagPick.id); });
-  $('bagNo').addEventListener('click', (e) => { e.target.blur(); $('bagConfirm').classList.add('hidden'); });
+  const wardrobe=createWardrobe(renderer,[walker.group,moto.rider,horse.rider,jetboat.rider,board.rider]);
+  const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, trex.site, wardrobe);
 
   // 飞机要放得下：周围一小圈都得是平地、没有水、没有建筑和树，也没有别的载具
   function planeSpotOk(x, z) {
@@ -803,7 +797,7 @@ function boot() {
     }
     else if (id === 'heli') { heli.pos.set(spot.x, heli.minHeight(spot.x, spot.z).ground, spot.z); heli.yaw = yaw; heli.speed = 0; heli.vy = 0; heli.steer = 0; heli.pitch = 0; heli.roll = 0; heli.landed = true; }
     else { const v = id === 'car' ? car : id === 'horse' ? horse : moto; v.pos.set(spot.x, grid.ground(spot.x, spot.z), spot.z); v.yaw = yaw; v.speed = 0; v.steer = 0; }
-    bag.toggle();   // 关掉物品栏，直接看到载具出现在身边
+    bag.toggle();   // 关掉图鉴，直接看到载具出现在身边
     toast('已把' + it.name + '加载到身边，走过去按 F 驾驶');
   }
 
@@ -834,7 +828,7 @@ function boot() {
       shownMin = mins;
       $('clock').textContent = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
     }
-    const condition=sky.phase+(WIND.rain.value>0.12?' · 下雨':
+    const condition=sky.phase+(marine.label?' · '+marine.label:WIND.rain.value>0.12?' · 下雨':
       SAND.haze>0.55?' · 沙尘暴':SAND.lift.value>0.25?' · 风沙':'');
     if ($('daynight').textContent!==condition) $('daynight').textContent=condition;
     if(timeDial.mode==='play' && $('timeWeather').textContent!==condition) $('timeWeather').textContent=condition;
@@ -850,6 +844,7 @@ function boot() {
     if(watching && !launch.active) leaveLaunchView();
     clockH = lapse ? lapse.hour : (clockH + dt * 24 / DAY_SECONDS) % 24;
     const focus = focusPos();
+    marine.update(dt,time,climateDt,camera,watching?launch.focus:focus,focusYaw(),sky.night);
     const beforeState=state;
     previousPos.copy(focus);
     // 载具的当前位置同步给碰撞圆盘，行人和载具互相都撞不进去
@@ -914,7 +909,7 @@ function boot() {
     if(watching) launch.watch(camera);
     else if(!lapse) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     trex.update(dt,focusPos());
-    weather.update(dt,time,camera,climateDt,climateTime);
+    weather.update(dt,time,camera,climateDt,climateTime,marine);
     sandstorm.update(dt,time,camera);
     sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     clouds.update(climateDt, time, sky.night);
@@ -945,10 +940,10 @@ function boot() {
     if(!frameDue(now)) return;
     // 按真实经过的时间推进，帧率低时游戏时间也不会变慢；上限 0.5 秒，避免切回标签页时一次跳太多
     const dt = Math.min(clock.getDelta(), 0.5);
-    // 打开全岛地图或物品栏时游戏暂停：只刷新地图，不推进任何模拟
+    // 打开全岛地图或图鉴时游戏暂停：只刷新地图，不推进任何模拟
     if (window.__dbg.freeze) { if (worldMap.visible) worldMap.update(focusPos(), focusYaw(), time); }
     else if (worldMap.visible) worldMap.update(focusPos(), focusYaw(), time);
-    else if (bag.visible) { /* 物品栏打开：暂停 */ }
+    else if (bag.visible) { /* 图鉴打开：暂停 */ }
     else update(dt);
     if (!watching && (worldMap.visible || bag.visible)) view.update(dt,focusPos(),0);
     for (const mesh of buildingDetails) {

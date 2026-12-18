@@ -17,7 +17,7 @@ function element(id) {
     captured:null,setPointerCapture(id){this.captured=id;},hasPointerCapture(id){return this.captured===id;},
     releasePointerCapture(){this.captured=null;},
     style:{},appendChild(c){this.child=c;},addEventListener(k,f){this[k]=f;},
-    focus(){},blur(){},setAttribute(k,v){this[k]=String(v);},
+    focus(){},blur(){},setAttribute(k,v){this[k]=String(v);},querySelector(){return null;},querySelectorAll(){return [];},
     getContext:()=>ctx,clientLeft:0,clientTop:0,getBoundingClientRect:()=>({left:80,top:50}),
     get clientWidth(){return this.width/2;},get clientHeight(){return this.height/2;}
   };
@@ -35,7 +35,8 @@ const document={body:element(),createElement:element,
   if(!elements.has(id)) elements.set(id,element(id));
   return elements.get(id);
 }};
-const window={THREE,innerWidth:1280,innerHeight:720,addEventListener(k,f){
+const storage=new Map();
+const window={THREE,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},innerWidth:1280,innerHeight:720,addEventListener(k,f){
   const before=events[k];
   events[k]=e=>{before?.(e); f(e);};
 }};
@@ -56,6 +57,33 @@ function verify() {
   const key=code=>events.keydown({code,preventDefault(){}});
   const releaseKey=code=>events.keyup({code});
   const step=(n=1)=>{for(let i=0;i<n;i++) update(0.05);};
+  function dress(index) {
+    const groups=[walker.group,moto.rider,horse.rider,jetboat.rider,board.rider];
+    groups.forEach(g=>g.updateWorldMatrix(true,true));
+    const poses=groups.map(g=>figureParts.get(g).map(m=>m.matrixWorld.clone()));
+    const previous=[vehicle,state,walker.group.visible];
+    const click=(id,data)=>$(id).click({target:{closest:()=>({dataset:data,setAttribute(){}})}});
+    key('KeyB');
+    click('guideNav',{tab:6});
+    assert.equal(($('bagGrid').innerHTML.match(/data-entry=/g)||[]).length,9);
+    click('bagGrid',{entry:index});
+    const item=wardrobe.items[index];
+    assert.equal(wardrobe.current,item.key);
+    assert.equal(window.localStorage.getItem('youngfly.outfit'),item.key);
+    assert.ok($('bagAsk').innerHTML.includes(item.name) && $('bagYes').classList.contains('hidden'));
+    for(const [i,group] of groups.entries()) {
+      const visors=group.getObjectByName('人物头部').children.filter(m=>m.name==='宇航服面罩');
+      assert.equal(visors.length,Number(item.key==='orbit'));
+      group.updateWorldMatrix(true,true);
+      for(const [j,part] of figureParts.get(group).entries()) {
+        assert.equal(part.geometry,figureGeometry.get(item.key)[j]);
+        assert.ok(part.matrixWorld.equals(poses[i][j]),item.name+' 换装改变关节姿态');
+        assert.ok(part.geometry.attributes.position.array.every(Number.isFinite));
+      }
+    }
+    key('KeyB');
+    assert.deepEqual([vehicle,state,walker.group.visible],previous);
+  }
   const safe=()=>{
     assert.equal(state,'walk');
     assert.equal(vehicle,null);
@@ -78,6 +106,31 @@ function verify() {
       }
     }
     for(let d=1;d<=24;d++) assert.ok(mapWaterColor(d).every((c,i)=>c<mapWaterColor(d-1)[i]));
+    for(const [i,lake] of LAKES.entries())for(const seg of [i,i+1]){
+      const mouth=RIVER.filter(p=>p.seg===seg && lakeDist(lake,p.x,p.z)<LAKE_HOLD);
+      let previous,inside=0;
+      for(const {x,z,s} of mouth){
+        const d=lakeDist(lake,x,z),depth=s-getHeight(x,z);
+        const mapped=mapWaterDepth(x,z,depth);
+        if(d<.94){
+          inside++;
+          assert.ok(Math.abs(mapped-(lake.level-lakeShape(lake.level,d,lake)))<.01);
+        }
+        if(d>=1+LAKE_BANK)assert.equal(mapped,depth);
+        if(previous)assert.ok(Math.abs(previous-mapped)<.6,'河湖交界颜色突变 '+lake.name);
+        previous=mapped;
+      }
+      assert.ok(inside>0);
+    }
+    assert.equal(mapWaterDepth(430,2740,24),24);
+    const source=RIVER.slice(0,19).map(({x,z})=>mapSourceSnow(x,z,getHeight(x,z)));
+    assert.ok(source[0]>.95 && source.at(-1)===0);
+    for(let i=1;i<source.length;i++){
+      assert.ok(source[i]<=source[i-1] && source[i-1]-source[i]<.16,'河源雪色过渡不连续');
+    }
+    const bank=RIVER[7];
+    assert.ok(mapSourceSnow(bank.x+14,bank.z-14,getHeight(bank.x+14,bank.z-14))>source[7]);
+    for(const lake of LAKES)assert.equal(mapSourceSnow(lake.x,lake.z,lake.level),0);
     for(const p of RIVER.slice(-12)) assert.ok(getHeight(p.x,p.z)<SEA-23);
   }
   {
@@ -426,7 +479,13 @@ function verify() {
     assert.ok(grid.dry(p.x,p.z) && !grid.solid(p.x,p.z,2,4));
     assert.ok(grid.ground(p.x,p.z)>waterLevelAt(p.x,p.z));
   }
-  for(const s of [...SITES,trex.site,...SKI_STARTS,INARI,JET_DOCK,{...SPHINX,name:'狮身人面像',r1:49}]) {
+  assert.ok(!worldMap.destinations.some(s=>s.id==='trex'||s.id==='horse'));
+  worldMap.update(trex.site,0,time);
+  const beforeClick=walker.pos.clone();
+  $('mini').child.click({clientX:80+MINI_PX/4,clientY:50+MINI_PX/4});
+  assert.ok(worldMap.visible && walker.pos.equals(beforeClick),'动物位置应当和普通空白区域一样展开地图');
+  key('KeyM');
+  for(const s of [...SITES,...SKI_STARTS,INARI,JET_DOCK,SPHINX]) {
     key('KeyM');
     worldMap.update(walker.pos,walker.yaw,time);
     const u=(s.x+3540)*ATLAS_SCALE, v=(s.z+3650)*ATLAS_SCALE;
@@ -456,8 +515,11 @@ function verify() {
     key('KeyF');step();
     assert.equal(vehicle,'jetboat');
     assert.ok(boat.rider.visible && !walker.group.visible);
+    dress(7);
+    dress(1);
     assert.equal(boat.rider.children[0].geometry.attributes.position.count,walker.group.children[0].geometry.attributes.position.count);
     key('KeyF');step();safe();
+    assert.equal(wardrobe.current,'sailor');
     assert.ok(!boat.rider.visible && grid.deckAt(walker.pos.x,walker.pos.z)>0);
     key('KeyF');key('KeyW');key('ShiftLeft');step(80);
     assert.ok(boat.speed>37 && boat.speed<40);
@@ -488,6 +550,13 @@ function verify() {
     assert.equal(nearVeh.id,'jetboat');
     console.log('摩托快艇码头上下艇、出港加速、侧倾、制动、倒艇、尾浪、湖边召唤和船体避让通过');
   }
+  for(const [id,index] of [['car',0],['ship',1]]) {
+    enterVehicle(VEH.find(v=>v.id===id));
+    dress(index);
+    key('KeyF');step();safe();
+    assert.equal(wardrobe.current,wardrobe.items[index].key);
+    assert.equal(figureParts.get(walker.group)[0].geometry,figureGeometry.get(wardrobe.current)[0]);
+  }
   for(const [id,craft] of [['plane',plane],['heli',heli]]) {
     travel(SITE.runway);
     enterVehicle(VEH.find(v=>v.id===id));
@@ -497,6 +566,8 @@ function verify() {
     step(id==='plane'?198:68);
     keys.up=false;
     assert.equal(focusPos(),craft.pos);
+    dress(id==='plane'?7:6);
+    const suit=wardrobe.current;
     drag();
     canvas.pointerup(pointer);
     const from=craft.pos.clone();
@@ -512,10 +583,12 @@ function verify() {
     step(8);
     keys.left=false;
     assert.ok(canopy.visible && walker.pos.y<from.y);
+    assert.equal(figureParts.get(walker.group)[0].geometry,figureGeometry.get(suit)[0]);
     keys.brake=true;
     for(let i=0;i<800 && state==='chute';i++) step();
     keys.brake=false;
     safe();
+    assert.equal(wardrobe.current,suit);
   }
   enterVehicle(VEH.find(v=>v.id==='plane'));
   plane.pos.set(3500,35,-2000);
@@ -526,6 +599,10 @@ function verify() {
     enterVehicle(VEH.find(a=>a.id===id));
     step();
     assert.ok(v.rider.visible && !walker.group.visible);
+    dress(id==='horse'?4:2);
+    dress(id==='horse'?6:7);
+    dress(5);
+    assert.equal(wardrobe.current,'kimono');
     if(id==='moto') {
       const jet=v.group.getObjectByName('摩托车 · 加速尾焰');
       key('KeyW');step(4);assert.ok(!jet.visible);
@@ -614,6 +691,9 @@ function verify() {
     key('KeyF');
     assert.equal(vehicle,'board');
     assert.ok(!walker.group.visible && board.group.visible);
+    dress(3);
+    dress(7);
+    dress(5);
     keys.up=true;step(68);keys.up=false;
     assert.ok(board.speed>6);
     assert.ok(scene.getObjectByName('单板 · 刃边溅雪').visible);
@@ -730,5 +810,136 @@ function verify() {
   assert.ok(launch.vehicle.visible && launch.vehicle.position.equals(base));
   key('Escape');launch.reset();
   console.log('镜湖发射、机械臂避让、分批点火、离台、尾迹、远空光点与重复发射通过');
+  {
+    const click=(id,data)=>$(id).click({target:{closest:()=>({dataset:data,setAttribute(){}})}});
+    const tab=i=>click('guideNav',{tab:i});
+    const card=i=>click('bagGrid',{entry:i});
+    key('KeyB');
+    assert.ok(bag.visible);
+    for(const v of BAG) assert.ok($('bagGrid').innerHTML.includes(v.name));
+    card(0);
+    assert.equal($('bagYes').textContent,'穿上');
+    tab(1);
+    assert.ok($('bagYes').classList.contains('hidden'));
+    const buildings=$('bagGrid').innerHTML;
+    card(0);
+    assert.equal($('bagYes').textContent,'前往');
+    $('bagYes').click();
+    assert.ok(!bag.visible);
+    safe();
+    assert.ok(Math.hypot(walker.pos.x-SITE.castle.x,walker.pos.z-SITE.castle.z)<300);
+    key('KeyB');
+    tab(2);
+    const terrain=$('bagGrid').innerHTML;
+    for(const site of worldMap.destinations) assert.ok((buildings+terrain).includes(site.name),site.name);
+    for(const [category,html] of [[1,buildings],[2,terrain]]) {
+      tab(category);
+      for(let i=0;i<(html.match(/data-entry=/g)||[]).length;i++){
+        card(i);
+        if($('bagYes').classList.contains('hidden')) continue;
+        const title=$('bagAsk').innerHTML.split('</b>')[0].slice(3);
+        $('bagYes').click();
+        assert.ok($('toast').textContent.includes(title),title+' '+$('toast').textContent);
+        safe();
+        key('KeyB');tab(category);
+      }
+    }
+    tab(3);card(2);
+    assert.ok($('bagAsk').innerHTML.includes('降雨') && $('bagYes').classList.contains('hidden'));
+    tab(4);
+    const plants=$('bagGrid').innerHTML;
+    for(const name of ['白樱','粉樱','荷花','日本柳杉','小麦','高地野花']) assert.ok(plants.includes(name));
+    const observations={...places.plantSamples,...trees.plantSamples};
+    for(let i=0;i<(plants.match(/data-entry=/g)||[]).length;i++) {
+      card(i);
+      const name=$('bagAsk').innerHTML.split('</b>')[0].slice(3);
+      assert.equal($('bagYes').textContent,'前往观察',name);
+      assert.ok(!$('bagYes').classList.contains('hidden'),name);
+      $('bagYes').click();
+      safe();
+      assert.ok($('toast').textContent.includes(name+'观察点'),name);
+      for(const [kind,point] of Object.entries(observations)) {
+        if(Math.hypot(point.x-walker.pos.x,point.z-walker.pos.z)<30) delete observations[kind];
+      }
+      key('KeyB');tab(4);
+    }
+    assert.deepEqual(Object.keys(observations),[]);
+    console.log('植物图鉴与各类植株附近的落点通过');
+    assert.ok(!(buildings+terrain).includes('霸王龙'));
+    tab(5);
+    assert.ok($('bagGrid').innerHTML.includes('霸王龙') && $('bagGrid').innerHTML.includes('马'));
+    card(1);
+    assert.ok($('bagYes').classList.contains('hidden'));
+    card(0);
+    assert.equal($('bagYes').textContent,'前往观察');
+    $('bagYes').click();
+    safe();
+    assert.ok(siteDistance(trex.site,walker.pos.x,walker.pos.z)<50);
+    key('KeyB');
+    assert.ok($('bagGrid').innerHTML.includes('马'));
+    console.log('动物分类、霸王龙动态观察点及马匹召唤入口通过');
+    key('Space');safe();
+    key('KeyM');assert.ok(!bag.visible && worldMap.visible);
+    key('KeyB');assert.ok(bag.visible && !worldMap.visible);
+    key('Escape');assert.ok(!bag.visible);
+    console.log('海岛图鉴分类、地点覆盖、地貌传送与面板互斥通过');
+    dress(0);
+    const restored=buildPerson(new THREE.Group()).group;
+    assert.equal(createWardrobe(renderer,[restored]).current,'jade');
+    assert.equal(figureParts.get(restored)[0].geometry,figureParts.get(walker.group)[0].geometry);
+    dress(5);
+    assert.equal(createWardrobe(renderer,[restored]).current,'kimono');
+    dress(6);
+    assert.equal(wardrobe.current,'aegean');
+    dress(7);
+    assert.equal(createWardrobe(renderer,[restored]).current,'orbit');
+    assert.ok(restored.getObjectByName('宇航服面罩').material.transparent);
+    dress(8);
+    assert.equal(wardrobe.current,'traveler');
+    assert.equal(figureGeometry.size,9);
+    console.log('八套新衣、恢复原装、存档、步行与载具同步换装通过');
+  }
   console.log('天气、风场、火口、河面下降和流向检查通过',trees.species);
+  {
+    const testScene=new THREE.Scene(), p=new THREE.Vector3(0,4,3900);
+    const cam=camera.clone(), rain=buildWeather(testScene,()=>.99);
+    let strikes=0;
+    const ocean=buildMarineWeather(testScene,()=>strikes++,()=>0);
+    const advance=(seconds,where=p)=>{
+      cam.position.copy(where);
+      ocean.update(.1,20,seconds,cam,where,0,0);
+      rain.update(.1,20,cam,seconds,20,ocean);
+    };
+    advance(0); // 从本次预报的平静期开始，不继承上一轮游戏的随机海况。
+    const calm=waveSurface(p.x,p.z,20);
+    advance(42);
+    assert.equal(ocean.label,'海上降雨');
+    assert.ok(WIND.rain.value>.6 && !ocean.cell.visible);
+    advance(16);
+    assert.equal(ocean.label,'海上大风暴');
+    for(let i=0;i<36;i++) advance(.1);
+    assert.equal(ocean.label,'海上龙卷风');
+    assert.ok(strikes && ocean.cell.visible && ocean.cell.children.every(m=>m.visible));
+    assert.ok(WIND.vector.value.length()>12 && WIND.rain.value>.95);
+    assert.ok(Math.abs(waveSurface(p.x,p.z,20)-calm)>.1);
+    const centre=ocean.cell.position.clone();
+    assert.ok(seaExposure(centre.x,centre.z)>.9);
+    advance(.1,centre.clone().add(new THREE.Vector3(25,4,0)));
+    assert.ok(ocean.wind.y<-20 && ocean.cell.position.distanceTo(centre)<1);
+    for(const boat of [ship,jetboat]) {
+      boat.pos.copy(p);
+      boat.speed=boat.steer=0;
+      boat.step(.1,{});
+      boat.sync(.1,20);
+      assert.ok(boat.pos.distanceTo(new THREE.Vector3(p.x,0,p.z))>.01);
+      assert.ok(Math.abs(boat.group.position.y-waveSurface(boat.pos.x,boat.pos.z,20))<.01);
+    }
+    for(const q of [SITE.runway,...LAKES,SITE.garden]) {
+      advance(.1,new THREE.Vector3(q.x,12,q.z));
+      assert.ok(!ocean.cell.visible && !ocean.wind.length() && !WIND.rain.value && !ocean.label);
+    }
+    advance(56);
+    assert.ok(!WIND.gale.value && !ocean.cell.visible && !ocean.label);
+    console.log('海上阵雨、强风浪、雷电、水龙卷、船体漂移与内陆隔离通过');
+  }
 }
