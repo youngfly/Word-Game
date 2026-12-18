@@ -386,12 +386,12 @@ function buildDesert(b,s,scene) {
 function buildIsland(b) {
   const V = VOLCANO, rng = mulberry32(808);
   for (let i = 0; i < 24; i++) {                                       // 椰子树
-    const a = rng() * 6.283, r = V.r + 12 + rng() * 80;
+    const a = rng() * 6.283, r = V.r + (12 + rng() * 80)*WORLD_SCALE;
     const x = V.x + Math.sin(a) * r, z = V.z + Math.cos(a) * r, h = getHeight(x, z);
     if (h > 2.5 && h < 14) palmTree(b, x, h - 0.3, z, rng() * 6.283, 7 + rng() * 3.5);
   }
   for (let i = 0; i < 6; i++) {                                        // 小木屋
-    const a = 2.2 + i * 0.28, r = V.r + 50 + (i % 2) * 14;
+    const a = 2.2 + i * 0.28, r = V.r + (50 + (i % 2) * 14)*WORLD_SCALE;
     const x = V.x + Math.sin(a) * r, z = V.z + Math.cos(a) * r, h = getHeight(x, z);
     if (h > 2.5) house(b, x, z, 7 + rng() * 2, 6.5 + rng() * 2, 4.2 + rng() * 1.2, 3 + rng() * 1.2, P.wallWood, [P.roofRed, P.roofTeal, P.roofBrown][i % 3], a + Math.PI);
   }

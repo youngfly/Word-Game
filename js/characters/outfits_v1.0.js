@@ -12,7 +12,7 @@ function wardrobeCatalog() {
     suit('racer','赤焰车手','竞速','红黑连体赛服，配掀起面罩的头盔、方格袖章和 7 号背标。',[0xde2c25,0xe93728,0x252838,0x171c28,0xffedc9,0xcb2921],true,true),
     suit('alpine','极光雪客','滑雪','冰蓝绗缝夹克、紫色毛线帽、雪镜与橙色登山包。',[0x67d7e6,0x389bbc,0x344084,0x332457,0xff9137,0x6765a0],true,true),
     suit('western','暮野牛仔','西部','宽檐毡帽和红方巾，搭配皮马甲、牛仔裤与盘绳。',[0x9b512b,0xefd5a0,0x3e678a,0x562d21,0xf7bd51,0x86452c],false),
-    suit('kimono','夜樱和服','日式','藤紫交领和服，配樱花簪、金绳桃红腰带与蝴蝶结。下摆采用便于骑乘的分腿袴。',[0x5c3688,0x8651ae,0x492c70,0x301e50,0xffce67,0xfff2dd]),
+    suit('kimono','夜樱和服','日式','藤紫交领和服，配樱花簪、金绳桃红腰带与蝴蝶结。交叠长裙垂至脚踝，金边裙摆绣有樱花。',[0x5c3688,0x8651ae,0x492c70,0x301e50,0xffce67,0xfff2dd]),
     suit('aegean','爱琴月桂','古希腊','月桂金冠、象牙白褶衣和海蓝单肩披巾，配圆形肩扣与绑带凉鞋。',[0xfff4dc,0x2359ad,0xfff4dc,0x754023,0xf5b939,0xffc69a],false),
     suit('orbit','星轨远征','宇航员','白色舱外服搭配透明球形面罩、胸前控制盒和双罐生命维持背包。',[0xf0f4fc,0xdde8f3,0xe8edf4,0x233b5a,0xff7027,0xadbfd4],true,true),
     {key:'traveler',name:'海岛旅行者',tag:'原装',text:'黄色棒球帽、橙色短袖和背着卷毯的绿色旅行包。'}
@@ -135,9 +135,12 @@ function outfitHat(b,{key,coat,dark,accent,sleeve},hair) {
 
 function outfitBody(b,{key,coat,dark,accent,sleeve}) {
   const ivory=col(0xfff3ce),red=col(0xcc3124);
-  b.profile([[1.117,.03],[1.167,.437],[1.407,.417],[1.88,.48],[2.04,.47],[2.14,.31],[2.16,.01]],coat,.67);
-  b.profile([[1.12,.42],[1.16,.459],[1.253,.458],[1.28,.426]],dark,.7);
-  b.bevel(.161,.11,.061,0,1.143,.319,accent);
+  const waist=key==='kimono'?[[1.239,.03],[1.27,.412]]:[[1.117,.03],[1.167,.437]];
+  b.profile([...waist,[1.407,.417],[1.88,.48],[2.04,.47],[2.14,.31],[2.16,.01]],coat,.67);
+  if(key!=='kimono') {
+    b.profile([[1.12,.42],[1.16,.459],[1.253,.458],[1.28,.426]],dark,.7);
+    b.bevel(.161,.11,.061,0,1.143,.319,accent);
+  }
   b.oval(0,2.128,0,.354,.077,.256,dark);
   if(key==='aegean') {
     // 披巾顺着胸背绕过一侧肩膀，束在腰间，骑乘时不垂进座椅。
@@ -305,11 +308,7 @@ function outfitLeg(b,{key,pants,accent,dark},side) {
     return;
   }
   if(key==='kimono') {
-    b.profile([[-.598,.207],[-.555,.227],[-.258,.225],[.036,.221],[.113,.185]],pants,1.24);
-    for(const s of [-1,1]) {
-      b.seam([[side*.102,.028,s*.24],[side*.101,-.265,s*.249],[side*.102,-.545,s*.247]],.012,dark);
-      sakuraMotif(b,-side*.032,-.419,s*.274,.083,s);
-    }
+    b.cyl(.099,.091,.57,0,-.55,0,dark,16);
     return;
   }
   b.profile([[-.61,.02],[-.55,.162],[-.271,.192],[-.04,.21],[.078,.183],[.098,.01]],pants,1.11);
@@ -330,16 +329,124 @@ function outfitBoot(b,{key,pants,shoe,dark,accent}) {
     return;
   }
   if(key==='kimono') {
-    b.cyl(.144,.137,.21,0,-.443,0,shoe,22);
-    b.profile([[-.332,.224],[-.278,.236],[-.087,.219],[.067,.211]],pants,1.22);
-    b.profile([[-.327,.229],[-.298,.238]],accent,1.22);
-    for(const s of [-1,1]) sakuraMotif(b,.046,-.153,s*.267,.096,s);
+    b.cyl(.091,.082,.34,0,-.33,0,dark,16);
+    b.cyl(.113,.106,.21,0,-.45,0,shoe,20);
     return;
   }
   b.profile([[-.45,.118],[-.346,.168],[-.136,.16],[.022,.16],[.104,.008]],pants,1.09);
   const high=key==='western'||key==='jade'||key==='alpine';
   b.cyl(.179,.176,high ? .289 : .1,0,-.445,0,high?shoe:dark,24);
   b.cyl(.184,.184,.032,0,high?-.188:-.38,0,accent,24);
+}
+
+// 腰带下方是一整幅环绕双腿的裙摆。以角度、离腰距离描述布料，
+// 衣襟、滚边和樱纹都使用同一套坐标，迈步时随布面弯曲。
+function makeKimonoSkirt(person,{coat,pants,dark,accent}) {
+  const geo=new THREE.BufferGeometry(), points=[],colors=[],indices=[];
+  const tau=2*Math.PI,segments=56;
+  const vertex=(a,t,offset,color)=>{
+    const angle=a+.55-.36*t;
+    const x=Math.sin(angle),z=Math.cos(angle);
+    const pleat=.011*Math.cos(12*angle+.8*t)+.005*Math.cos(18*angle);
+    points.push({x,z,t,offset:offset+t*pleat});
+    colors.push(color.r,color.g,color.b);
+    return points.length-1;
+  };
+  const strip=(a,b,top,bottom,color,offset=0)=>{
+    const n=Math.max(1,Math.ceil((b-a)*segments/tau));
+    const rows=Math.max(1,Math.ceil((bottom-top)*12));
+    for(let j=0;j<=rows;j++) for(let i=0;i<=n;i++) {
+      const k=vertex(lerp(a,b,i/n),lerp(top,bottom,j/rows),offset,color);
+      if(i && j) indices.push(k-n-2,k-1,k,k-n-2,k,k-n-1);
+    }
+  };
+  strip(0,tau,0,.84,coat);
+  strip(0,tau,.84,.87,accent);
+  strip(0,tau,.87,.96,pants);
+  strip(0,tau,.96,.976,accent);
+  strip(0,tau,.976,1,dark);
+  // 斜向衣襟压在内层之上。
+  strip(-.061,.065,0,.96,dark,.009);
+  strip(-.025,.015,0,.96,accent,.014);
+  const pink=col(0xffa8c6),blush=col(0xffdeec);
+  for(const [a,t,r] of [[-.91,.62,.103],[-.54,.73,.061],[-1.33,.76,.048],
+    [2.25,.72,.077],[2.62,.59,.106],[3.04,.71,.055],[3.46,.42,.053],[.82,.46,.073]]) {
+    for(let j=0;j<5;j++) {
+      const phi=j*tau/5;
+      const middle=vertex(a+Math.sin(phi)*r,t-Math.cos(phi)*r*.5,.023,pink);
+      const first=points.length;
+      for(let i=0;i<10;i++) {
+        const u=.51+.51*Math.cos(i*tau/10),v=.31*Math.sin(i*tau/10);
+        const k=vertex(a+2*r*(u*Math.sin(phi)+v*Math.cos(phi)),t-r*(u*Math.cos(phi)-v*Math.sin(phi)),.019,blush);
+        if(i) indices.push(middle,k-1,k);
+      }
+      indices.push(middle,first+9,first);
+    }
+    const center=vertex(a,t,.03,accent);
+    for(let i=0;i<8;i++) vertex(a+.4*r*Math.cos(i*tau/8),t+.2*r*Math.sin(i*tau/8),.029,accent);
+    for(let i=0;i<8;i++) indices.push(center,center+1+i,center+1+(i+1)%8);
+  }
+  const pos=new THREE.BufferAttribute(new Float32Array(points.length*3),3);
+  pos.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position',pos);
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices);
+  geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.86,0),1.65);
+  const mesh=new THREE.Mesh(geo,PERSON_MAT);
+  mesh.name='夜樱和服 · 连身裙摆';
+  mesh.castShadow=mesh.receiveShadow=true;
+  const legs=[person.legL,person.legR].map(leg=>({
+    ...leg,thigh:new THREE.Vector3(),foot:new THREE.Vector3()
+  }));
+  const waist=new THREE.Vector3();
+  function fit() {
+    for(const {hip,knee,ankle,thigh,foot} of legs) {
+      thigh.copy(knee.position).applyQuaternion(hip.quaternion).add(hip.position);
+      foot.copy(ankle.position).applyQuaternion(knee.quaternion).applyQuaternion(hip.quaternion).add(thigh);
+    }
+    const [l,r]=legs, seated=Math.abs(l.hip.rotation.z)>.2;
+    const chest=figureParts.get(person.group)[0].parent;
+    for(let i=0;i<points.length;i++) {
+      const {x,z,t,offset}=points[i];
+      const lower=smoothstep(.35,1,t),sway=clamp(.5+.83*x,0,1);
+      const lx=lerp(l.thigh.x,l.foot.x,lower),rx=lerp(r.thigh.x,r.foot.x,lower);
+      const lz=lerp(l.thigh.z,l.foot.z,lower),rz=lerp(r.thigh.z,r.foot.z,lower);
+      const spread=smoothstep(0,.56,t);
+      const width=lerp(.448,(rx-lx)*.5+.246+.036*t,spread);
+      const stride=Math.abs(lz-rz);
+      const depth=.333+.024*t+spread*(.075*stride+.045);
+      let px=x*(width+offset);
+      let py=lerp(1.274,lerp(l.foot.y,r.foot.y,sway)+.128,t);
+      let pz=z*(depth+offset)+spread*lerp(lz,rz,sway);
+      if(seated) {
+        // 骑跨时布料搭在膝上，中心收至鞍面，外侧沿小腿垂下。
+        const side=smoothstep(.04,.88,Math.abs(x));
+        const knee=lerp(l.thigh.y,r.thigh.y,sway);
+        const hem=lerp(l.foot.y,r.foot.y,sway)+.13;
+        const bend=smoothstep(0,.55,t);
+        py=lerp(1.274,knee+.12+.1*z,bend)+lower*lerp(-.13,hem-knee-.12,side);
+        pz=z*(depth+offset)+bend*lerp(lz,rz,sway)*(.53+.47*side);
+      }
+      if(chest!==person.group && t<.4) {
+        waist.set(px,py-1.15,pz).applyQuaternion(chest.quaternion).add(chest.position);
+        const weight=1-smoothstep(0,.4,t);
+        px=lerp(px,waist.x,weight); py=lerp(py,waist.y,weight); pz=lerp(pz,waist.z,weight);
+      }
+      pos.setXYZ(i,px,py,pz);
+    }
+    pos.needsUpdate=true;
+    geo.computeVertexNormals();
+  }
+  return {mesh,fit};
+}
+
+function dressKimono(group,item) {
+  const person=figureModels.get(group);
+  if(item.key==='kimono') {
+    const skirt=person.skirt??=makeKimonoSkirt(person,item);
+    group.add(skirt.mesh);
+    skirt.fit();
+  } else if(person.skirt) group.remove(person.skirt.mesh);
 }
 
 // 用游戏的同一套模型生成正、背两面缩略图。只在第一次打开衣服页时绘制。
@@ -398,6 +505,7 @@ function createWardrobe(renderer,characters) {
     const visor=model.getObjectByName('宇航服面罩');
     for(const character of characters) {
       figureParts.get(character).forEach((part,i)=>{part.geometry=source[i].geometry;});
+      dressKimono(character,item);
       const head=character.getObjectByName('人物头部');
       const previous=head.getObjectByName('宇航服面罩');
       if(previous) head.remove(previous);

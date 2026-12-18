@@ -33,22 +33,28 @@ class BuildingBuilder extends SolidGeometry {
   pond(r) { this.ponds.push({x:this.ox,z:this.oz,r}); }
   plant(species,x,y,z,s,ry=0) {
     if(!this.plants.has(species)) this.plants.set(species,[]);
-    this.plants.get(species).push({x,y,z,s,ry,tint:0.94+0.08*Math.cos(x+z)});
+    const stem={x,y,z,s,ry,tint:0.94+0.08*Math.cos(x+z)};
+    this.plants.get(species).push(stem);
     const r=(species==='bamboo'?0.18:0.51)*s;
     this.collision.at(x,y,z).cyl(r,r,3*s,0,0,0,P.trunk,6);
-    this.flight.at(x,y,z).cyl(r,r,10*s,0,0,0,P.trunk,6);
+    this.flight.at(x,y,z).cyl(r,r,(species==='bamboo'?10.6:10)*s,0,0,0,P.trunk,6);
+    return stem;
   }
   addPlants(scene) {
     const geos=treeGeos(), palm=new GeoBuilder();
     palmTree(palm,0,0,0,0,8);
     geos.palm=palm.geometry();
     geos.sugi=sugiGeometry();
+    geos.willow=gardenWillow();
     geos.sakuraPink=sakuraGeometry(false);
     geos.sakuraWhite=sakuraGeometry(true);
     const mat=windBend(new THREE.MeshLambertMaterial({vertexColors:true}));
     for(const [name,items] of this.plants) {
-      scatter(scene,geos[name],mat,items,[],null,800);
-      this.plantSamples[name]=items[0];
+      const isBamboo=name==="bamboo";
+      if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items);
+      const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
+      scatter(scene,geos[name],material,items,[],null,isBamboo?64:800);
+      this.plantSamples[name]??=items[0];
     }
     this.plants.clear();
   }
@@ -329,7 +335,9 @@ function buildLandmarks(scene) {
   buildLuxor(places, SITE.luxor);
   buildSimbel(places, SITE.simbel, scene);
   buildRome(places, SITE.rome);
-  buildChinaGarden(places, SITE.garden);
+  buildChinaCourt(places,scene);
+  buildNorthBamboo(places);
+  buildChinaGarden(places, SITE.garden, scene);
   const qiniandian=buildQiniandian(places,SITE.qiniandian,scene);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
   const waterworks=buildDashuifa(places,SITE.dashuifa,scene);

@@ -910,6 +910,7 @@ function boot() {
     else if(!lapse) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     trex.update(dt,focusPos());
     weather.update(dt,time,camera,climateDt,climateTime,marine);
+    places.bambooLeaves.update(camera.position);
     sandstorm.update(dt,time,camera);
     sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     clouds.update(climateDt, time, sky.night);

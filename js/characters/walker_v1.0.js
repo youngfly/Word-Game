@@ -30,6 +30,7 @@ class FigurePart extends GeoBuilder {
 }
 
 // 衣服只替换各关节的几何体。顺序在创建时记录，滑雪板重组上身后仍能对应到同一关节。
+const figureModels=new WeakMap();
 const figureParts=new WeakMap();
 const figureGeometry=new Map();
 function buildPerson(scene, outfit=null) {
@@ -181,6 +182,8 @@ function buildPerson(scene, outfit=null) {
   }
   scene.add(group);
   const person={group,head,legL:leg(-1),legR:leg(1),armL:arm(-1),armR:arm(1)};
+  figureModels.set(group,person);
+  if(key==="kimono") dressKimono(group,outfit);
   if(!cached) figureGeometry.set(key,parts.map(m=>m.geometry));
   return person;
 }
@@ -303,13 +306,15 @@ function createWalker(scene, grid, start, blockers) {
   w.sync = function (dt, state = 'walk') {
     const speed=Math.abs(w.speed)/moveScale,run=smoothstep(1.65,5.6,speed);
     const k=clamp(speed/1.65,0,1)*lerp(.54,1,run);
-    if(state==='walk') w.phase+=dt*speed*Math.sqrt(moveScale)*Math.PI/lerp(.79,1.55,run);
+    // 和服采用小步快走，只改骨骼动画，不影响实际速度。
+    const kimono=!!model.skirt?.mesh.parent;
+    if(state==='walk') w.phase+=dt*speed*Math.sqrt(moveScale)*Math.PI/lerp(.79,1.55,run)*(kimono?1.25:1);
     const sw = Math.sin(w.phase) * k * 0.75;                           // 迈腿摆臂
     const knee = Math.max(0, Math.sin(w.phase + 1.2)) * k * 0.9;       // 抬腿时膝盖弯曲
     const elbow = (0.35 + Math.max(0, Math.sin(w.phase * 1 + 0.8)) * 0.5) * k;   // 跑步时手肘弯曲
     for (const [leg, s] of [[model.legL, 1], [model.legR, -1]]) {
-      leg.hip.rotation.x = sw * s;
-      leg.knee.rotation.x = -knee * Math.max(0, s * Math.sin(w.phase)) ;
+      leg.hip.rotation.x = sw * s * (kimono ? .52 : 1);
+      leg.knee.rotation.x = -knee * Math.max(0, s * Math.sin(w.phase)) * (kimono ? .55 : 1);
       leg.ankle.rotation.x = knee * 0.3;
     }
     for (const [arm, s] of [[model.armL, -1], [model.armR, 1]]) {
@@ -339,6 +344,7 @@ function createWalker(scene, grid, start, blockers) {
         leg.ankle.rotation.x = 0;
       }
     }
+    if(kimono) model.skirt.fit();
     const bob=state==='walk'?Math.abs(Math.sin(w.phase))*.12*k:0;
     group.position.set(w.pos.x, w.pos.y + bob, w.pos.z);
     group.rotation.set(0, w.yaw, 0);

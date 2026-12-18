@@ -1,9 +1,9 @@
 /* 云端漫游 v1.0 · 全岛地图（M 键开关）与右上角圆形小地图：按真实地形高度与场景位置绘制 */
 'use strict';
 
-const MAP_PX = 1152, MAP_HEIGHT = 960, BASE_PX = 1152, MAP_SPAN = WORLD+400;
-const ATLAS_WIDTH = 7920, ATLAS_SCALE = MAP_PX/ATLAS_WIDTH;
-const MINI_PX = 220, MINI_RANGE = 650;                // 小地图画布边长 / 显示半径（世界单位）
+const MAP_PX = 1152, MAP_HEIGHT = 960, BASE_PX = 1152, MAP_SPAN = WORLD+400*WORLD_SCALE;
+const ATLAS_WIDTH = 7920*WORLD_SCALE, ATLAS_SCALE = MAP_PX/ATLAS_WIDTH;
+const MINI_PX = 220, MINI_RANGE = 650*WORLD_SCALE;                // 小地图画布边长 / 显示半径（世界单位）
 const MAP_DEEP_WATER='rgb('+mapWaterColor(24).join(',')+')';
 
 // 河、湖和海按同一水深连续着色，底图外的深海与最深色一致。
@@ -29,11 +29,11 @@ function mapWaterDepth(x,z,depth) {
 // 雪下融水从河心先显露，沿河向下游逐渐拓宽，隐去泉眼的半圆边界。
 function mapSourceSnow(x,z,h) {
   const start=RIVER[0];
-  if(Math.abs(x-start.x)>190 || Math.abs(z-start.z)>190)return 0;
+  if(Math.abs(x-start.x)>190*WORLD_SCALE || Math.abs(z-start.z)>190*WORLD_SCALE)return 0;
   const river=riverAt(x,z);
   if(!river || river.p.seg!==0)return 0;
   const along=Math.hypot(river.p.x-start.x,river.p.z-start.z);
-  const exposed=smoothstep(-8,105,along-1.7*river.d);
+  const exposed=smoothstep(-8,105,(along-1.7*river.d)/WORLD_SCALE);
   return (1-exposed)*snowCover(x,z,h);
 }
 
@@ -51,7 +51,7 @@ function createWorldMap(grid, host, miniHost, travel) {
   const landmarks = [
     ...FORESTS, STEPPE, SAVANNA, ...LAKES,
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
-    {name:CANYON.name,x:-812,z:431}
+    {name:CANYON.name,x:-812*WORLD_SCALE,z:431*WORLD_SCALE}
   ];
   const toBase = (w) => (w / MAP_SPAN + 0.5) * BASE_PX;
   const FONT = '"PingFang SC","Microsoft YaHei",sans-serif';
@@ -78,7 +78,7 @@ function createWorldMap(grid, host, miniHost, travel) {
         }
         [r,gg,b]=terrainColor(x,z,h,getSlope(x,z));
         if (solid(x, z)) { r = lerp(r, 0.78, 0.8); gg = lerp(gg, 0.42, 0.8); b = lerp(b, 0.30, 0.8); }   // 建筑
-        const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012,0.68,1.24);
+        const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012*WORLD_SCALE,0.68,1.24);
         r*=relief; gg*=relief; b*=relief;
         d[k] = r * 255; d[k + 1] = gg * 255; d[k + 2] = b * 255; d[k + 3] = 255;
       }
@@ -97,7 +97,7 @@ function createWorldMap(grid, host, miniHost, travel) {
   }
 
   // 由同一帧的投影生成点击区域，兼容旋转、地图平移及 CSS 缩放。
-  const pins = [], nearby = [];
+  const pins = [];
   function clickable(canvas, hits) {
     function pick(e) {
       const rect = canvas.getBoundingClientRect();
@@ -114,28 +114,31 @@ function createWorldMap(grid, host, miniHost, travel) {
     }
     canvas.addEventListener('mousemove', e=>{
       const s=pick(e);
-      canvas.style.cursor = s ? 'pointer' : canvas===mini ? 'zoom-in' : 'default';
-      canvas.title = s ? '传送到'+s.name : canvas===mini ? '点击展开全岛地图' : '点击建筑名称或圆点传送';
+      canvas.style.cursor = s ? 'pointer' : 'default';
+      canvas.title = s ? '传送到'+s.name : '点击建筑名称或圆点传送';
     });
     canvas.addEventListener('click', e=>{
+      if (!painted || host.classList.contains('hidden')) return;
       const s=pick(e);
       canvas.title='';
-      if (s || canvas===mini) travel(s);
+      if (s) travel(s);
     });
   }
   clickable(cv,pins);
-  clickable(mini,nearby);
+  mini.style.cursor='zoom-in';
+  mini.title='点击展开全岛地图';
+  mini.addEventListener('click',()=>travel());
 
   function drawAtlas(pos) {
     pins.length=0;
-    left=clamp(-3540,pos.x-ATLAS_WIDTH+280,pos.x-280);
-    north=clamp(-3650,pos.z-MAP_HEIGHT/ATLAS_SCALE+280,pos.z-280);
+    left=clamp(-3540*WORLD_SCALE,pos.x-ATLAS_WIDTH+280*WORLD_SCALE,pos.x-280*WORLD_SCALE);
+    north=clamp(-3650*WORLD_SCALE,pos.z-MAP_HEIGHT/ATLAS_SCALE+280*WORLD_SCALE,pos.z-280*WORLD_SCALE);
     g.fillStyle=MAP_DEEP_WATER; g.fillRect(0,0,MAP_PX,MAP_HEIGHT);
     g.drawImage(base,px(-MAP_SPAN/2),py(-MAP_SPAN/2),MAP_SPAN*ATLAS_SCALE,MAP_SPAN*ATLAS_SCALE);
     g.lineJoin='round'; g.textBaseline='middle'; g.textAlign='center';
     // 经纬参考线只绘制在外海边缘，避免遮挡山脊和公路。
     g.fillStyle='rgba(255,255,255,0.48)';
-    for (let m=-HALF;m<=HALF;m+=500) {
+    for (let m=-HALF;m<=HALF;m+=500*WORLD_SCALE) {
       g.fillRect(px(m),0,1.5,9); g.fillRect(px(m),MAP_HEIGHT-9,1.5,9);
       g.fillRect(0,py(m),9,1.5); g.fillRect(MAP_PX-9,py(m),9,1.5);
     }
@@ -154,10 +157,10 @@ function createWorldMap(grid, host, miniHost, travel) {
     for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z),'#214e48',18);
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
-      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[57,23],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[21,25],
+      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[-49,23],
+      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[-21,32],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
-      lakeVillage:[26,27], garden:[-54,-13], qiniandian:[56,1], haiyan:[-50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-34,-13],
+      lakeVillage:[26,27], garden:[-60,-1], qiniandian:[49,-8], haiyan:[50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-44,-29],
       farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
       savanna:[47,-25], desert:[-43,-28], sphinx:[76,-22], lighthouse:[-42,21], beach:[47,16],
       karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[-58,-15]
@@ -167,7 +170,7 @@ function createWorldMap(grid, host, miniHost, travel) {
       const ink=districtAt(s.x,s.z).color;
       g.strokeStyle='#fff8e9'; g.lineWidth=3;
       g.beginPath(); g.moveTo(u,v); g.lineTo(u+dx,v+dy); g.stroke();
-      g.beginPath(); g.arc(u,v,5.9,0,2*Math.PI); g.fillStyle=ink; g.fill(); g.stroke();
+      g.beginPath(); g.arc(u,v,s.court?4.1:5.9,0,2*Math.PI); g.fillStyle=ink; g.fill(); g.stroke();
       textLabel(s.name,u+dx,v+dy,'#4c3026',20);
       pins.push({s,x:u,y:v,u:u+dx,v:v+dy,width:g.measureText(s.name).width/2+4,height:12});
     }
@@ -175,9 +178,9 @@ function createWorldMap(grid, host, miniHost, travel) {
     g.fillStyle='#c44b31'; g.beginPath(); g.moveTo(MAP_PX-54,26); g.lineTo(MAP_PX-44,55); g.lineTo(MAP_PX-64,55); g.fill();
     g.fillStyle='#344451'; g.font='bold 17px '+FONT; g.fillText('北',MAP_PX-54,69);
     g.strokeStyle=g.fillStyle='#fff9ed'; g.lineWidth=4; g.beginPath();
-    const end=32+1000*ATLAS_SCALE;
+    const end=32+1000*WORLD_SCALE*ATLAS_SCALE;
     g.moveTo(32,MAP_HEIGHT-41);g.lineTo(32,MAP_HEIGHT-30);g.lineTo(end,MAP_HEIGHT-30);g.lineTo(end,MAP_HEIGHT-41);g.stroke();
-    g.font='bold 18px '+FONT; g.fillText('1 公里',(end+32)/2,MAP_HEIGHT-55);
+    g.font='bold 18px '+FONT; g.fillText(WORLD_SCALE+' 公里',(end+32)/2,MAP_HEIGHT-55);
   }
 
   // ang：画布上的朝向角（0 = 朝右，-π/2 = 朝上）
@@ -193,7 +196,6 @@ function createWorldMap(grid, host, miniHost, travel) {
 
   // 右上角圆形小地图：以当前位置为中心，车头方向始终朝上——地图内容与外圈方向环一起转，中心箭头固定朝上
   function drawMini(pos, yaw, t) {
-    nearby.length=0;
     const R = MINI_PX / 2;
     const rot = -Math.PI / 2 - Math.atan2(Math.cos(yaw), Math.sin(yaw));   // 把车头方向转到正上方
     const cs = Math.cos(rot), sn = Math.sin(rot);
@@ -210,15 +212,17 @@ function createWorldMap(grid, host, miniHost, travel) {
     // 附近的地点（位置跟着转，文字保持正向）
     mg.textAlign = 'center'; mg.textBaseline = 'bottom'; mg.lineJoin = 'round';
     mg.font = '700 13px ' + FONT;
+    // 密集院落共用一个小地图标注，全岛地图保留每个独立落点。
     for (const s of destinations) {
+      if(s.court && s!==SITE.garden) continue;
+      const label=s.court?CHINA_COURT.name:s.name;
       const dx = (s.x - pos.x) / MINI_RANGE * R, dz = (s.z - pos.z) / MINI_RANGE * R;
       if (dx * dx + dz * dz > (R-16)*(R-16)) continue;
       const px = R + dx * cs - dz * sn, py = R + dx * sn + dz * cs;
       mg.beginPath(); mg.arc(px, py, 4, 0, 6.283); mg.fillStyle = '#e8503a'; mg.fill();
       mg.lineWidth = 1.5; mg.strokeStyle = '#fff'; mg.stroke();
-      mg.lineWidth = 3; mg.strokeStyle = 'rgba(255,252,245,0.9)'; mg.strokeText(s.name, px, py - 5);
-      mg.fillStyle = '#5b3d2e'; mg.fillText(s.name, px, py - 5);
-      nearby.push({s,x:px,y:py,u:px,v:py-12,width:mg.measureText(s.name).width/2+3,height:9});
+      mg.lineWidth = 3; mg.strokeStyle = 'rgba(255,252,245,0.9)'; mg.strokeText(label, px, py - 5);
+      mg.fillStyle = '#5b3d2e'; mg.fillText(label, px, py - 5);
     }
 
     // 外圈方向环：刻度随地图一起转，北/东/南/西标在真实方位上
@@ -264,7 +268,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     destinations,
     drawLocator(canvas,site) {
       const ctx=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
-      const scale=BASE_PX/MAP_SPAN*6;
+      const scale=BASE_PX/MAP_SPAN*6*WORLD_SCALE;
       ctx.drawImage(base,toBase(site.x)-w*scale/2,toBase(site.z)-h*scale/2,w*scale,h*scale,0,0,w,h);
       ctx.beginPath();
       ctx.arc(w/2,h/2,9,0,2*Math.PI);

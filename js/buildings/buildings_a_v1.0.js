@@ -456,11 +456,11 @@ function buildLakeVillage(b, s) {
       P.wallWood, [P.roofGreen, P.roofBrown, P.roofRed][i % 3], a + Math.PI);
   }
   let t = 20;                                            // 找到岸边（湖面有自己的高度，不再是海平面）
-  while (getHeight(s.x + dx * t, s.z + dz * t) > l.level + 0.3 && t < 200) t += 2;
+  while (getHeight(s.x + dx * t, s.z + dz * t) > l.level + 0.85 && t < 200*WORLD_SCALE) t += 2;
   const px = s.x + dx * t, pz = s.z + dz * t;
   b.at(px, l.level, pz, ang);                           // 栈桥：架在湖面上
-  b.deck(4.5,44,0,2.1,16);
-  b.box(4.5, 0.5, 44, 0, 1.6, 16, P.wood);
+  b.deck(4.5,52,0,2.1,12);
+  b.box(4.5, 0.5, 52, 0, 1.6, 12, P.wood);
   for (let k = 0; k < 4; k++) for (const sx of [-2, 2]) b.cyl(0.35, 0.35, 8, sx, -6, -3 + k * 12, P.woodD, 6);
   for (const [bx, bz, br] of [[4.6, 30, 0.2], [-4.6, 20, -0.15]]) {   // 小船
     b.at(px + Math.cos(ang) * bx + dx * bz, l.level, pz - Math.sin(ang) * bx + dz * bz, ang + br);
@@ -527,6 +527,14 @@ function buildPagoda(b, s) {
   b.cyl(0.17,0.32,5.5,0,yy,0,P.gold,8);
   for (let j = 0; j < 7; j++) b.cyl(1-j*0.1,1.1-j*0.1,0.23,0,yy+0.41+j*0.6,0,P.gold,12);
   b.ball(0.43,0,yy+5.47,0,P.gold);
+  // 从园区石路穿过山门，踏步延伸到塔前台基。
+  b.decks.push({x:s.x,z:s.z,y:y+2.5,radius:17.2,range:17.2});
+  for(let i=0;i<8;i++) {
+    const z=23.7-i*.86,top=.5+(i+1)*.25;
+    b.box(6.8,top,0.87,0,0,z,P.stoneL);
+    b.deck(6.8,.87,0,top,z);
+  }
+  for(let i=0;i<12;i++) b.box(8,.56,.982,0,0,24.65+i*.99,i%2?P.pave:P.stoneL);
   // 山门
   b.at(s.x, y, s.z + 26, 0);
   b.cyl(0.6, 0.7, 9, -6, 0, 0, P.wallRed, 8); b.cyl(0.6, 0.7, 9, 6, 0, 0, P.wallRed, 8);

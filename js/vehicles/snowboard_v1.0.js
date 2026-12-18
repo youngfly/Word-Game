@@ -4,7 +4,7 @@
 // 地图落点避开火山口、河谷与裸岩。镜头朝向下坡，雪崩也沿这些坡面的落差发展。
 const SKI_STARTS=SNOW_PEAKS.map((m,i)=>{
   const [d,yaw]=[[45,5],[135,1.88],[45,1.6]][i];
-  const x=m.x+d*Math.sin(yaw),z=m.z+d*Math.cos(yaw);
+  const x=m.x+d*WORLD_SCALE*Math.sin(yaw),z=m.z+d*WORLD_SCALE*Math.cos(yaw);
   return {id:'ski'+i,name:m.name+' · 雪坡',x,z,h:getHeight(x,z),yaw,ang:yaw-Math.PI,
     r1:0,arrivalRadius:0};
 });
@@ -25,11 +25,11 @@ function buildAlpineRocks(b,scene) {
   const rng=mulberry32(1925);
   for(const peak of SNOW_PEAKS) {
     const rocks=new GeoBuilder(),ice=new GeoBuilder();
-    for(let i=0;i<670;i++) {
+    for(let i=0;i<670*WORLD_SCALE**2;i++) {
       const a=rng()*Math.PI*2,r=.14+.74*rng(),x=peak.x+peak.rx*Math.cos(a)*r,z=peak.z+peak.rz*Math.sin(a)*r;
       const y=getHeight(x,z),slope=getSlope(x,z);
-      if(y<145 || slope<.86 || riverDist(x,z)<66 || nearSite(x,z,12)) continue;
-      if(SKI_STARTS.some(p=>distSeg(x,z,p.x,p.z,p.x+460*Math.sin(p.yaw),p.z+460*Math.cos(p.yaw))<36)) continue;
+      if(y<145 || slope*WORLD_SCALE<.86 || riverDist(x,z)<66*WORLD_SCALE || nearSite(x,z,12)) continue;
+      if(SKI_STARTS.some(p=>distSeg(x,z,p.x,p.z,p.x+460*WORLD_SCALE*Math.sin(p.yaw),p.z+460*WORLD_SCALE*Math.cos(p.yaw))<36)) continue;
       const radius=1.7+rng()*5.66,h=radius*(.65+rng()*.83);
       const color=col(0x5a5858).multiplyScalar(.7+.6*rng());
       // 先取完这组岩块的尺寸，让另外两座山的随机布局保持不变。
@@ -238,6 +238,7 @@ function createSnowboard(scene,walker) {
     board.rotation.set(pitch,a,bank-.14*v.steer*fast,'YXZ');
     chest.rotation.z=-pitch*.72+.08*fast;
     chest.rotation.x=-bank*.65+v.steer*.3*fast;
+    if(rider.skirt?.mesh.parent) rider.skirt.fit();
     ribbons.visible=speed>5;
     ribbons.material.opacity=.32*fast;
     for(let j=0;j<40;j++) {

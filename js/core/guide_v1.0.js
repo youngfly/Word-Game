@@ -10,8 +10,8 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     rome:['🏛️','沿着引水桥寻找古城的神庙、凯旋门和椭圆斗兽场。'],
     lakeVillage:['🏡','镜湖西岸的一排木屋，隔湖可望见火箭发射塔。'],
     launch:['🚀','按 H 观测发射，留意廊桥收回、发动机点火和升空后的尾迹。'],
-    pagoda:['🛕','宝塔沿山势而建，可从这里眺望中式园林。'],
-    garden:['🏮','穿过月洞门看园林大殿，往南可到圆明园水景区。'],
+    pagoda:['🛕','中式建筑群西院的宝塔，沿南侧坡道可到园林月洞门。'],
+    garden:['🏮','中式建筑群的中心庭院。西接山寺，东临祈年殿，出月洞门往南是西洋楼和大水法。'],
     qiniandian:['🔵','沿圜坛仰望三重蓝瓦屋檐，近看和玺彩画与匾额。'],
     haiyan:['⛲','海晏堂前排列着十二生肖，正午可看兽首一起喷水。'],
     dashuifa:['⛲','远瀛观前的喷泉群，找找十狗逐鹿和十三级喷水塔。'],
@@ -115,8 +115,8 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
   // 林木和作物使用场景中的实际植株。草花在走近后分块生成，定位到有代表性的草地。
   const habitats={
     grass:{x:SITE.runway.x+27,z:SITE.runway.z},
-    savannaGrass:{x:980,z:1545},
-    flower:{x:945,z:-1400}
+    savannaGrass:scaleRegion({x:980,z:1545}),
+    flower:scaleRegion({x:945,z:-1400})
   };
   const plants=[
     ['pine','🌲','松杉','针叶乔木','深绿的枝叶层层向上收拢，树梢颜色较浅，远看像一座尖塔。'],
@@ -133,7 +133,7 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     ['cherry','🌸','山野樱树','观花乔木','粉色花簇散布在林缘，天守阁与中式园林外围都能遇见。'],
     ['sakuraWhite','💮','白樱','天守阁','浅白花簇与城墙相映。站在树下，可以看到白色花瓣随风飘落。'],
     ['sakuraPink','🌸','粉樱','天守阁','沿御道和护城河分布，粉色落花会随风飘向路面与水面。'],
-    ['bamboo','🎋','竹子','庭院与山道','竹秆上有一节节凸起的竹节，细长的叶片集中在上部枝条。'],
+    ['bamboo','🎋','竹子','北门竹林','从中式建筑群北门沿石径入林，可以看到成片竹梢随风摇动。',0],
     ['lotus','🪷','荷花','水生植物','中式园林九曲桥旁，圆形荷叶浮在池面，粉色花朵高出叶片。',6],
     ['grass','🌱','平原青草','草本植物','走近草地可以看清一簇簇细长的草叶，风吹过时叶尖会弯向一侧。',2],
     ['savannaGrass','🌾','稀树草原草丛','草本植物','开阔草原上的草叶偏黄绿，远看时成片起伏，形成草浪。',2],

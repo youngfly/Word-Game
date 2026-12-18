@@ -129,7 +129,7 @@ function buildRapaNui(b,scene,s) {
   relicMesh(scene,group,'汤加里基 · 十五尊摩艾',0);
   // 岸边的黑色火山岩和石台前的碎石铺地。
   for(let i=0;i<2100;i++) {
-    const x=RAPA.x+rng()*734-367,z=RAPA.z+rng()*512-256,h=getHeight(x,z);
+    const x=RAPA.x+(rng()*734-367)*WORLD_SCALE,z=RAPA.z+(rng()*512-256)*WORLD_SCALE,h=getHeight(x,z);
     if(h<-3.4 || h>8.7 || (z>RAPA.z && Math.abs(x-RAPA.x)<70)) continue;
     b.at(x,h-0.55,z).ball(1+rng()*3.1,0,0,0,basalt,1.4,0.69,1,0);
   }
@@ -141,7 +141,7 @@ function buildRapaNui(b,scene,s) {
       [u*(r+0.35),0.49+0.61*rng(),v*(r+0.35)],col(j%3===0?0xcbac57:0x87933d));
   }
   for(let i=0;i<540;i++) {
-    const x=RAPA.x+rng()*690-345,z=RAPA.z+rng()*458-229;
+    const x=RAPA.x+(rng()*690-345)*WORLD_SCALE,z=RAPA.z+(rng()*458-229)*WORLD_SCALE;
     if(getHeight(x,z)<6 || (Math.abs(x-s.x)<79 && Math.abs(z-s.z)<14)) continue;
     if(Math.abs(x-s.x)>80 && rng()<0.38)
       b.at(x,getHeight(x,z)-0.35,z).ball(0.91+rng()*2.1,0,0,0,basalt,1.6,0.73,1,0);

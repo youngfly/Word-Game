@@ -4,7 +4,7 @@ function createLakeTrex(scene,grid,standingHeight) {
   const route=new THREE.CatmullRomCurve3([
     [117,-548],[117,-596],[112,-610],[101,-615],[90,-610],[85,-596],
     [85,-556],[83,-534],[80,-510],[85,-496],[98,-490],[111,-496],[116,-510]
-  ].map(([x,z])=>new THREE.Vector3(x,0,z)),true);
+  ].map(([x,z])=>new THREE.Vector3(x*WORLD_SCALE,0,z*WORLD_SCALE)),true);
   const length=route.getLength(), point=new THREE.Vector3(), forward=new THREE.Vector3();
   const site={id:'trex',name:'霸王龙',r1:30,arrivalRadius:30,ang:Math.PI/2};
   const footPosition=new THREE.Vector3();

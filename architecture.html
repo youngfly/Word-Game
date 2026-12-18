@@ -62,10 +62,10 @@ const views = [
   ['simbel','拉美西斯二世 · 巨像',6,25.2,-12,21,1.27,-0.13],
   ['simbel','残像与侧倒的头冠',12,8.65,13,41,1.78,0.04],
   ['simbel','门楣与日神龛',2,24.6,0,31,1.53,-0.32],
-  ['desert','吉萨三大金字塔',-130,105,-165,1870,0.88,0.36],
+  ['desert','吉萨三大金字塔',-130*WORLD_SCALE,105,-165*WORLD_SCALE,1870*WORLD_SCALE,0.88,0.36],
   ['desert','近看风积沙纹',94,0.18,-74,7,1.2,0.31],
   ['gizaStorm','吉萨 · 沙尘暴',-3,6,0,54,0.61,0.015],
-  ['desert','吉萨高原 · 北向俯瞰',-108,4,-165,2270,0,1.55],
+  ['desert','吉萨高原 · 北向俯瞰',-108*WORLD_SCALE,4,-165*WORLD_SCALE,2270*WORLD_SCALE,0,1.55],
   ['sphinx','狮身人面像',0,7.4,0,53,0.29,0.12],
   ['sphinx','狮身人面像 · 面部',7,11.9,0,15,1.18,0.04],
   ['karnak','卡纳克神庙',0,7,10,259,0.41,0.67],
@@ -93,9 +93,17 @@ const views = [
   ['haiyan','十二生肖 · 正午水法',-20,3.65,0,48,-1.57,0.33],
   ['haiyan','贝壳水景',-7,5.1,0,19,-1.34,0.12],
   ...ZODIAC.map(({name,x,z,yaw})=>['haiyan','生肖铜像 · '+name,-z,3.34,x,9.8,yaw+SITE.haiyan.ang+0.55,0.12]),
+  ['garden','中式建筑群 · 五院全景',29,4,87,610,-.09,1.02],
+  ['garden','中式建筑群 · 南门',-42,7,254,40,.24,.16],
+  ['garden','北门竹林 · 林间石径',80,3.2,-219,14,0,.05],
+  ['garden','北门竹林 · 鸟瞰',80,4,-209,213,.12,.66],
   ['garden','园林大殿',0,10,-34,52,0.54,0.27],
   ['qiniandian','祈年殿 · 三重檐与圜坛',0,10,0,116,.21,.32],
   ['qiniandian','祈年殿 · 和玺彩画与匾额',0,24,5,43,.12,.08],
+  ['garden','听荷堂 · 彩绘斗拱',0,7,-24,19,.22,.15],
+  ['garden','荷塘 · 九曲桥',34,1,30,42,.26,.43],
+  ['garden','六角亭 · 花境',-48,4,26,28,1.43,.29],
+  ['garden','中式园林 · 全景',0,2,0,185,.24,.91],
   ['garden','月洞门',0,4.6,64,18,0.12,0.04],
   ['pagoda','山寺宝塔',0,23,0,78,0.51,0.18],
   ['japan','天守阁',0,32,-42,125,0.33,0.16],
@@ -131,7 +139,7 @@ const views = [
   ['rome','引水桥',-74,8,0,68,-1.06,0.25],
   ['mosque','穹顶大殿',0,15,1,168,0.32,0.36],
   ['mesa','台地石城',0,7,0,125,0.62,0.42],
-  ['moai','摩艾石像岛 · 海岸全景',0,7,55,803,0.32,0.79],
+  ['moai','摩艾石像岛 · 海岸全景',0,7,55*WORLD_SCALE,803*WORLD_SCALE,0.32,0.79],
   ['moai','汤加里基 · 十五尊摩艾',0,9,0,144,0.41,0.15],
   ['moai','摩艾 · 红色石冠',36.6,14,0,23,0.52,0.04],
   ['maya','雨林 · 库库尔坎金字塔',0,17,0,151,0.58,0.34],
@@ -183,7 +191,7 @@ const grid=buildObstacleGrid(places);
 const jetboat=createJetboat(scene,grid,JET_BERTH);
 const aside=document.querySelector('aside'),tourHelp=aside.textContent;
 let launchFrame=0;
-const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917,z:-1376,h:getHeight(917,-1376)},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...RIVER[0],h:RIVER[0].s}};
+const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917*WORLD_SCALE,z:-1376*WORLD_SCALE,h:getHeight(...planPoint(917,-1376))},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...RIVER[0],h:RIVER[0].s}};
 previewSites.sphinx={...SPHINX,h:SITE.desert.h};
 previewSites.gizaStorm=previewSites.sphinx;
 previewSites.simbel={...SITE.simbel,scale:SIMBEL_SCALE};
@@ -200,8 +208,8 @@ function draw() {
   requestAnimationFrame(ms=>{
     pending = false;
     const [key]=views[select.selectedIndex];
-    const gizaPanorama=key==='desert' && views[select.selectedIndex][5]>1500;
-    const radius = distance*Math.max(1,(gizaPanorama?1.52:1.13)/camera.aspect);
+    const panorama=(key==='desert' && views[select.selectedIndex][5]>1500) || (key==='garden' && views[select.selectedIndex][5]>400);
+    const radius = distance*Math.max(1,(panorama?1.52:1.13)/camera.aspect);
     const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : key==='meadow' ? -.3 : .01;
     camera.position.setFromSphericalCoords(radius,Math.PI/2-Math.max(pitch,minPitch),yaw).add(target);
     if(key==='meadow') camera.position.y=Math.max(camera.position.y,getHeight(camera.position.x,camera.position.z)+1.15);
@@ -214,12 +222,12 @@ function draw() {
       }
       aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
-    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['source','launch','desert','gizaStorm','sphinx','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
-    scene.fog.near = gizaPanorama ? radius*.87 : landscape ? 520 : 130;
-    scene.fog.far = gizaPanorama ? radius*2 : landscape ? 2150 : 600;
+    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['garden','source','launch','desert','gizaStorm','sphinx','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
+    scene.fog.near = panorama ? radius*.87 : landscape ? 520 : 130;
+    scene.fog.far = panorama ? radius*2 : landscape ? 2150 : 600;
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
     const t=ms*0.001;
-    const animateWind=(key==='japan' && distance<650) || ['savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
+    const animateWind=(key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
     jetboat.rider.visible=key==='jetboat';
     jetboat.sync(0,animateWind?t:0);
     WIND.time.value=blowing||animateWind?t:0;
@@ -227,6 +235,7 @@ function draw() {
     else WIND.vector.value.set(0,0);
     sandstorm.update(Math.min(0.1,t-lastStormFrame),t,camera);
     if(!blowing) WIND.vector.value.set(animateWind?2.4+0.51*Math.sin(t*0.83):2,0.8);
+    places.bambooLeaves.update(camera.position);
     if(key==='ski1') {
       if(!snowSlide.route.length) snowSlide.trigger(SKI_STARTS[1]);
       snowSlide.update(Math.min(.12,t-lastStormFrame),target);
@@ -237,7 +246,7 @@ function draw() {
     if(blowing) scene.background.copy(scene.fog.color);
     sun.intensity=0.75*(1-SAND.haze*0.53);
     trees.update(camera.position,grid);
-    qiniandian.update(camera.position,draw);
+    qiniandian.update(key==='garden' && panorama ? target : camera.position,draw);
     waterClock.update(12,t,target);
     waterworks.update(t,target);
     for (const m of buildingDetails) {
@@ -265,13 +274,13 @@ function show(i) {
   const scale=site.scale??1;
   target.set(site.x+x*scale,site.h+y*scale,site.z+z*scale);
   sun.target.position.copy(target);
-  const wide=(key==='desert'||key==='japan'||key==='moai'||key.startsWith('ski')) && d>380;
+  const wide=(key==='desert'||key==='japan'||key==='moai'||key==='garden'||key.startsWith('ski')) && d>380;
   const panorama=key==='desert' && d>1500;
-  const extent=d<10?8:panorama ? 1560 : wide ? 386 : key==='simbel' ? 61*scale : 128*scale;
+  const extent=d<10?8:panorama ? 1560*WORLD_SCALE : wide ? 386 : key==='simbel' ? 61*scale : 128*scale;
   sun.shadow.normalBias=d<10?.012:key==='simbel'?.045:.2;
-  Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:panorama ? 4100 : wide ? 1150 : 580*scale});
+  Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:panorama ? 4100*WORLD_SCALE : wide ? 1150 : 580*scale});
   sun.shadow.camera.updateProjectionMatrix();
-  sun.position.set(124,185,key==='luxor' ? -137 : 137).multiplyScalar(panorama?8:wide?2.2:scale).add(target);
+  sun.position.set(124,185,key==='luxor' ? -137 : 137).multiplyScalar(panorama?8*WORLD_SCALE:wide?2.2:scale).add(target);
   if (key==='simbel') sun.position.set(188,161,-117).multiplyScalar(scale).add(target);
   scene.background.setHex(key==='simbel'?0x325e87:0xc3e2f5);
   distance=d*scale; yaw=a; pitch=e;

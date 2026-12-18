@@ -47,8 +47,15 @@ function ridged(x, y, oct) {
 }
 
 // ---------- 世界尺寸 ----------
-const WORLD = 10000;            // 地形网格边长
-const SEG = 640;               // 网格分段数
+// 规划坐标和地貌范围按水平比例换算，建筑、海拔和速度仍以米为单位。
+const WORLD_SCALE = 2;
+const planPoint = (x,z) => [x*WORLD_SCALE,z*WORLD_SCALE];
+function scaleRegion(p) {
+  for(const key of ["x","z","r","rx","rz","cr","isle"]) if(key in p) p[key]*=WORLD_SCALE;
+  return p;
+}
+const WORLD = 10000*WORLD_SCALE;            // 地形网格边长
+const SEG = 640*WORLD_SCALE;               // 网格分段数
 const CELL = WORLD / SEG;      // 每格边长
 const HALF = WORLD / 2;
 const N1 = SEG + 1;
@@ -71,17 +78,18 @@ const MOUNTAINS = [
 ];
 
 // 高度、背风积雪与岩壁倾角共同决定雪线，着色和滑雪判定共享。
+MOUNTAINS.forEach(scaleRegion);
 const SNOW_PEAKS=MOUNTAINS.filter(m=>m.name);
 function snowLine(m,x,z) {
   const base=m===FUJI?220+43*summitGully(x,z):m.line;
-  const line=base+18*((z-m.z)/m.rz)+33*(vnoise(x*.017,z*.017)-.5);
+  const line=base+18*((z-m.z)/m.rz)+33*(vnoise(x/WORLD_SCALE*.017,z/WORLD_SCALE*.017)-.5);
   if(m!==FUJI) return line;
   // 参道尽头的林间台地留在雪线下，避免沟槽里的积雪延伸到神社。
   const end=INARI_PATH[INARI_PATH.length-1];
   return Math.max(line,end.h+27-65*smoothstep(35,95,Math.hypot(x-end.x,z-end.z)));
 }
 function snowCover(x,z,h=getHeight(x,z),slope) {
-  if(z>-870 || h<142) return 0;
+  if(z>-870*WORLD_SCALE || h<142) return 0;
   let depth=0;
   for(const m of SNOW_PEAKS) {
     const u=(x-m.x)/m.rx,v=(z-m.z)/m.rz,r=Math.hypot(u,v);
@@ -99,12 +107,13 @@ const LAKES = [
   { x: -370, z: -550, r: 444, name: '镜湖', level: 13, depth: 6 },
   { x: -180, z: 1070, r: 404, name: '翡翠湖', level: 9, depth: 4 },
 ];
+LAKES.forEach(scaleRegion);
 const LAKE_BANK = 0.25;   // 湖堤向自然地形过渡的宽度（以湖半径为单位）
 
 // 到湖心的归一化距离（带一点噪声，岸线才不是正圆）；< 1 表示在湖里
 function lakeDist(l, x, z) {
   if (Math.abs(x-l.x)>l.r*1.6+34 || Math.abs(z-l.z)>l.r*1.6+34) return 3;
-  return (Math.hypot(x - l.x, z - l.z) + (fbm(x * 0.01 + 3, z * 0.01 + 9, 2) - 0.5) * 60) / l.r;
+  return (Math.hypot(x - l.x, z - l.z) + (fbm(x/WORLD_SCALE * 0.01 + 3, z/WORLD_SCALE * 0.01 + 9, 2) - 0.5) * 60*WORLD_SCALE) / l.r;
 }
 function lakeAt(x, z) {
   for (const l of LAKES) if (lakeDist(l, x, z) < 1) return l;
@@ -138,7 +147,7 @@ function lakeShape(h, d, l) {
 }
 
 // ---------- 火山岛（东北方海面上的一座海岛，火山坐落在岛中央） ----------
-const VOLCANO = { x: 3040, z: -2470, r: 415, h: 315, cr: 62, depth: 38, isle: 1040.5 };
+const VOLCANO = scaleRegion({ x: 3040, z: -2470, r: 415, h: 315, cr: 62, depth: 38, isle: 1040.5 });
 const VOLCANO_RIM = VOLCANO.h * Math.pow(1 - VOLCANO.cr / VOLCANO.r, 1.7);   // 火山口沿的原始高度
 
 // ---------- 沙漠与热带雨林 ----------
@@ -148,8 +157,8 @@ const DESERT = { x: 1440, z: 430, r1: 337, r2: 412 };
 const PERSON_HEIGHT = 3.508;
 const GIZA_SCALE = PERSON_HEIGHT*100/146.5;
 // 以哈夫拉塔为锚点，给东北方向的胡夫塔和西南方向的孟卡拉塔留出完整台地。
-const GIZA_CENTER = {x:1170,z:300};
-const GIZA_SPACING = GIZA_SCALE*.72; // 仅将塔心间距缩短 28%，塔高和底边保持不变。
+const GIZA_CENTER = scaleRegion({x:1170,z:300});
+const GIZA_SPACING = GIZA_SCALE*.72*WORLD_SCALE; // 仅将塔心间距缩短 28%，塔高和底边保持不变。
 const GIZA = [
   ['胡夫',0,0,9068.8,146.5,0xe2bd7f],
   ['哈夫拉',13165.8,13931.6,8474.9,143.5,0xc99559],
@@ -160,29 +169,30 @@ const GIZA = [
   base:edge*0.0254*GIZA_SCALE, height:h*GIZA_SCALE, rows:Math.round(h*GIZA_SCALE/1.8), tint
 }));
 // 按方形塔基外缘计算距离，仅在各塔附近整平地面，保留中间的道路与神庙。
-function gizaMargin(x,z) {
+// 区域边界按规划图计算，实际地基仍按建筑原尺寸整平。
+function gizaMargin(x,z,scale=1) {
   let d=Infinity;
   for(const p of GIZA) {
-    const dx=Math.abs(x-p.x)-p.base/2,dz=Math.abs(z-p.z)-p.base/2;
+    const dx=Math.abs(x-p.x)/scale-p.base/2,dz=Math.abs(z-p.z)/scale-p.base/2;
     if(dx>300 || dz>300) continue;
     d=Math.min(d,Math.hypot(Math.max(0,dx),Math.max(0,dz)));
   }
   return d;
 }
-const SPHINX = {id:'sphinx',name:'狮身人面像',x:1680,z:300,scale:2,r1:98,ang:1.04};
+const SPHINX = scaleRegion({id:'sphinx',name:'狮身人面像',x:1680,z:300,scale:2,r1:98,ang:1.04});
 // 两座神庙以横穿狮身像大道的路口为中心向两端扩展。
 const AVENUE={x:1720,z:866,scale:2};
 // 西南近海的凝灰岩岛。弯曲脊线、海岬和两处侵蚀湾共同决定岸线。
-const RAPA={x:-2960,z:1260};
+const RAPA=scaleRegion({x:-2960,z:1260});
 function rapaHeight(x,z) {
-  const u=(x-RAPA.x)/305, v=(z-RAPA.z)/207;
+  const u=(x-RAPA.x)/(305*WORLD_SCALE), v=(z-RAPA.z)/(207*WORLD_SCALE);
   if(Math.abs(u)>1.42 || Math.abs(v)>1.55) return -24;
   const a=Math.atan2(v,u),r=Math.hypot(u,v+u*0.23);
   const coast=0.96+0.15*Math.sin(3*a+0.3)+0.092*Math.cos(5*a)+0.07*Math.sin(8*a)
-    +0.19*(fbm(x*0.015,z*0.015,3)-0.5);
+    +0.19*(fbm(x/WORLD_SCALE*0.015,z/WORLD_SCALE*0.015,3)-0.5);
   const mound=Math.hypot(u+0.57,v-0.29);
   const hill=52*Math.exp(-12*mound*mound)-19*Math.exp(-130*mound*mound);
-  const land=9+18*fbm(x*0.007,z*0.007,4)+hill+12*Math.sin(u*6+v*4)*r;
+  const land=9+18*fbm(x/WORLD_SCALE*0.007,z/WORLD_SCALE*0.007,4)+hill+12*Math.sin(u*6+v*4)*r;
   return lerp(-24,land,smoothstep(-0.14,0.23,coast-r));
 }
 const JUNGLE = { x: -1660, z: 1080, r: 410 };
@@ -200,8 +210,10 @@ const REGIONS = [
   { name:'美洲', x:-1910, z:1510, color:'#704524' },
   { name:'非洲', x:1500, z:1850, color:'#88510e' }
 ];
+[JUNGLE,STEPPE,SAVANNA,CANYON,...FORESTS,...REGIONS].forEach(scaleRegion);
 function districtAt(x,z) {
-  if(z<100 && gizaMargin(x,z)<90) return REGIONS[3]; // 扩展到分区边界外的吉萨塔基仍属非洲。
+  if(z<100*WORLD_SCALE && gizaMargin(x,z,WORLD_SCALE)<90) return REGIONS[3]; // 扩展到分区边界外的吉萨塔基仍属非洲。
+  x/=WORLD_SCALE; z/=WORLD_SCALE;
   const south = z > 100*Math.sin(x/530);
   const east = x > (south ? 100 : 20) + 75*Math.sin(z/375);
   return REGIONS[(south ? 2 : 0) + (east ? 1 : 0)];
@@ -210,20 +222,20 @@ function zoneWeight(zone,x,z) {
   const dx = (x-zone.x)/zone.rx, dz = (z-zone.z)/zone.rz;
   const d = dx*dx+dz*dz;
   if (d > 1.6) return 0;
-  const edge = vnoise(x*0.003+15,z*0.003+8)*0.34;
+  const edge = vnoise(x/WORLD_SCALE*0.003+15,z/WORLD_SCALE*0.003+8)*0.34;
   return 1-smoothstep(0.32+edge,1.18+edge,d);
 }
 function desertMask(x,z) {
-  return Math.max(duneMask(x,z),1-smoothstep(58,248,gizaMargin(x,z)));
+  return Math.max(duneMask(x,z),1-smoothstep(58,248,gizaMargin(x,z,WORLD_SCALE)));
 }
 function duneMask(x,z) {
   return Math.max(zoneWeight(DUNE_FIELD,x,z),zoneWeight(TEMPLE_SANDS,x,z));
 }
-const DUNE_FIELD = {x:DESERT.x,z:DESERT.z,rx:850,rz:680};
-const TEMPLE_SANDS = {x:1520,z:853,rx:610,rz:420};
+const DUNE_FIELD = scaleRegion({x:DESERT.x,z:DESERT.z,rx:850,rz:680});
+const TEMPLE_SANDS = scaleRegion({x:1520,z:853,rx:610,rz:420});
 function jungleMask(x,z) {
   if (Math.abs(x-JUNGLE.x)>JUNGLE.r*1.4 || Math.abs(z-JUNGLE.z)>JUNGLE.r*1.4) return 0;
-  const d = Math.hypot(x-JUNGLE.x,z-JUNGLE.z)+(fbm(x*0.006+31,z*0.006+17,2)-0.5)*185;
+  const d = Math.hypot(x-JUNGLE.x,z-JUNGLE.z)+(fbm(x/WORLD_SCALE*0.006+31,z/WORLD_SCALE*0.006+17,2)-0.5)*185*WORLD_SCALE;
   return 1-smoothstep(JUNGLE.r*0.72,JUNGLE.r*1.14,d);
 }
 function forestMask(x,z) {
@@ -234,23 +246,24 @@ function forestMask(x,z) {
 
 // 不含站点平整的原始地形高度
 function baseHeight(x, z) {
-  const r = Math.hypot(x, z);
-  // 海岸的长波曲折和小尺度岬角分别采样。保留沿岸缓坡，避免把海滩也拉宽两倍。
-  const warp = (fbm(x*0.00065+11.3,z*0.00065+7.7,4)-0.5)*2;
-  const coast = 2777 + warp*455 + (vnoise(x*0.004,z*0.004)-0.5)*95;
+  const u=x/WORLD_SCALE, v=z/WORLD_SCALE;
+  const r = Math.hypot(u,v);
+  // 海岸的长波曲折和小尺度岬角分别采样。按规划图采样以保留海岸线形状。
+  const warp = (fbm(u*0.00065+11.3,v*0.00065+7.7,4)-0.5)*2;
+  const coast = 2777 + warp*455 + (vnoise(u*0.004,v*0.004)-0.5)*95;
   const mask = 1-smoothstep(coast-615,coast,r);
-  let h = -24 + mask*(29+fbm(x*0.0024,z*0.0024,5)*33);
+  let h = -24 + mask*(29+fbm(u*0.0024,v*0.0024,5)*33);
   const steppe = zoneWeight(STEPPE,x,z);
-  if (steppe) h += steppe*(91+17*Math.sin(x/142)+12*Math.cos(z/98));
+  if (steppe) h += steppe*(91+17*Math.sin(u/142)+12*Math.cos(v/98));
   const dry = duneMask(x,z); // 平台外沿的覆沙只改变地表，避免沙丘把近海垫成陆地。
   if (dry) {
-    const ripple = Math.sin(z*0.051+x*0.026+3.5*vnoise(x*0.004,z*0.003));
+    const ripple = Math.sin(v*0.051+u*0.026+3.5*vnoise(u*0.004,v*0.003));
     h += dry*(7+14*Math.pow((ripple+1)*0.5,2.25));
   }
   const savanna = zoneWeight(SAVANNA,x,z);
-  if (savanna) h += savanna*(8+16*vnoise(x*0.003,z*0.003));
+  if (savanna) h += savanna*(8+16*vnoise(u*0.003,v*0.003));
   const gorge = zoneWeight(CANYON,x,z);
-  if (gorge) h += gorge*(117+38*ridged(x*0.004,z*0.004,3));
+  if (gorge) h += gorge*(117+38*ridged(u*0.004,v*0.004,3));
   for (const m of MOUNTAINS) {
     const dx = (x - m.x) / m.rx, dz = (z - m.z) / m.rz;
     if (m===FUJI) {
@@ -266,13 +279,13 @@ function baseHeight(x, z) {
     const g = Math.exp(-(dx * dx + dz * dz) * 1.6);
     if (g > 0.002) {
       const base=m.base??m.h;
-      const ridges=ridged(x*0.0028+m.x,z*0.0028+m.z,4);
+      const ridges=ridged(u*0.0028+m.x/WORLD_SCALE,v*0.0028+m.z/WORLD_SCALE,4);
       h+=g*base*(0.3+0.7*ridges);
       if(m.lift) {
         const r=Math.hypot(dx,dz);
         // 保留原有山麓，抬升山脊并在高处形成宽缓的雪坡。
         const rise=1-smoothstep(.04,.95,r);
-        h+=rise*(m.lift+12*(ridged(x*.015,z*.015,3)-.48));
+        h+=rise*(m.lift+12*(ridged(u*.015,v*.015,3)-.48));
         h+=rise*g*base*.32*(.61-ridges);
       }
     }
@@ -282,11 +295,11 @@ function baseHeight(x, z) {
   const dv = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
   if (dv < VOLCANO.isle) {
     const t = 1 - dv / VOLCANO.isle;
-    const land = 7 + fbm(x * 0.006 + 2, z * 0.006 + 8, 3) * 12;
+    const land = 7 + fbm(u * 0.006 + 2, v * 0.006 + 8, 3) * 12;
     h = Math.max(h, lerp(-24, land, smoothstep(0, 0.3, t)));
     const tv = 1 - dv / VOLCANO.r;
     if (tv > 0) {
-      const n = 1 + (fbm(x * 0.012 + 5, z * 0.012 + 9, 2) - 0.5) * 0.5 * (1 - tv);   // 只让山腰起伏，火山口沿保持整齐
+      const n = 1 + (fbm(u * 0.012 + 5, v * 0.012 + 9, 2) - 0.5) * 0.5 * (1 - tv);   // 只让山腰起伏，火山口沿保持整齐
       let c = Math.min(VOLCANO.h * Math.pow(tv, 1.7) * n, VOLCANO_RIM);
       if (dv < VOLCANO.cr) c -= VOLCANO.depth * (1 - (dv / VOLCANO.cr) * (dv / VOLCANO.cr));
       h += c;
@@ -306,21 +319,31 @@ function baseHeight(x, z) {
 // 沿某方向（atan2(x, z)）从岛心向外，找到海岸线半径
 function coastRadius(ang) {
   const sx = Math.sin(ang), sz = Math.cos(ang);
-  for (let r = 1700; r < HALF; r += 4) if (baseHeight(sx * r, sz * r) < 0.6) return r;
-  return HALF;
+  for (let r = 1700; r < HALF/WORLD_SCALE; r += 4) if (baseHeight(sx*r*WORLD_SCALE, sz*r*WORLD_SCALE) < 0.6) return r;
+  return HALF/WORLD_SCALE;
 }
 
 // ---------- 站点（建筑群）布局 ----------
 const BEACH_ANG = 47*DEG;
 const LIGHT_ANG = 302*DEG;
-const PORT_X = -660;
+const PORT_X = -660*WORLD_SCALE;
 let rHarbor = 1740;
-while (rHarbor < HALF && baseHeight(PORT_X,rHarbor)>0.6) rHarbor+=4;
+while (rHarbor < HALF/WORLD_SCALE && baseHeight(PORT_X,rHarbor*WORLD_SCALE)>0.6) rHarbor+=4;
 const rBeach = coastRadius(BEACH_ANG);
 const rLight = coastRadius(LIGHT_ANG);
 
 // r1：完全平整的半径；r2：过渡到自然地形的半径；lift：相对原地形抬高；clear：建筑高度参考值，飞行净空按附近模型计算
 const SIMBEL_SCALE=2;
+// 以下坐标均为规划图坐标。站点半径控制建筑周边的整地范围，独立于区域大小。
+// 园区平面以月洞门所在庭院为原点，内部布局直接按米布置。
+const CHINA_COURT={name:"中式建筑群",x:1060*WORLD_SCALE,z:-475*WORLD_SCALE,h:25.2,west:-242,east:300,north:-130,south:254};
+function courtSite(dx,dz,lift=0) {
+  return {x:CHINA_COURT.x+dx,z:CHINA_COURT.z+dz,h:CHINA_COURT.h+lift,court:true};
+}
+function courtDistance(x,z) {
+  const c=CHINA_COURT,u=x-c.x,v=z-c.z;
+  return Math.max(c.west-u,u-c.east,c.north-v,v-c.south);
+}
 const SITES = [
   // 欧洲：山城与风车村落向镜湖西岸延伸
   { id:'castle', name:'城堡', x:-1150,z:-1100, r1:108,r2:264, h:70,clear:100 },
@@ -331,20 +354,20 @@ const SITES = [
   { id:'lakeVillage', name:'湖畔小屋', x:-910,z:-565,r1:66,r2:110,clear:21 },
   // 亚洲：雪山东侧山麓与园林
   { id:'launch', name:'火箭发射塔', x:205,z:-548,r1:83,r2:106,clear:134,arrivalRadius:69 },
-  { id:'pagoda', name:'山寺', x:645,z:-765,r1:48,r2:127,lift:17,clear:52 },
-  { id:'qiniandian', name:'祈年殿', x:1170,z:-615,h:25.2,r1:92,r2:136,clear:39,arrivalRadius:108 },
-  { id:'garden', name:'中式园林', x:1060,z:-475,r1:108,r2:180,clear:36 },
-  { id:'haiyan', name:'西洋楼', x:1100,z:-274,r1:90,r2:137,clear:36,ang:-Math.PI/2 },
+  { id:'pagoda', name:'山寺', ...courtSite(-150,-22,6),r1:48,r2:91,clear:52 },
+  { id:'qiniandian', name:'祈年殿', ...courtSite(178,-24),r1:92,r2:136,clear:39,arrivalRadius:108 },
+  { id:'garden', name:'中式园林', ...courtSite(0,0),r1:108,r2:180,clear:36 },
+  { id:'haiyan', name:'西洋楼', ...courtSite(40,174),r1:90,r2:137,clear:36,ang:-Math.PI/2 },
   { id:'japan', name:'天守阁', x:89*CELL,z:-60*CELL,r1:162,r2:248,clear:79,arrivalRadius:74 },
-  {id:'dashuifa',name:'大水法',x:1290,z:-265,r1:77,r2:120,clear:44,arrivalRadius:60},
+  {id:'dashuifa',name:'大水法',...courtSite(-125,164),r1:77,r2:120,clear:44,arrivalRadius:60},
   {id:'machu',name:'马丘比丘',x:564,z:-1438,h:165,r1:119,r2:222,seg:31,clear:64,arrivalRadius:109},
-  {id:'moai',name:'摩艾石像岛',x:RAPA.x,z:RAPA.z-52,h:13,r1:94,r2:125,clear:32,arrivalRadius:38},
+  {id:'moai',name:'摩艾石像岛',x:RAPA.x/WORLD_SCALE,z:RAPA.z/WORLD_SCALE-52,h:13,r1:94,r2:125,clear:32,arrivalRadius:38},
   {id:'maya',name:'库库尔坎金字塔',x:-1780,z:1010,r1:94,r2:147,clear:56,arrivalRadius:79},
   // 美洲：峡谷聚落、农牧带、南湾交通枢纽
   { id:'mesa', name:'台地石城', x:-1290,z:481,r1:82,r2:162,clear:34 },
   { id:'farm', name:'农场', x:-1020,z:1520,r1:112,r2:200,clear:24 },
-  { id:'runway', name:'机场', x:PORT_X,z:rHarbor-470,seg:100,r1:62,r2:128,clear:0 },
-  { id:'harbor', name:'港口', x:PORT_X,z:rHarbor-62,r1:76,r2:157,h:3,clear:27,ang:0 },
+  { id:'runway', name:'机场', x:PORT_X/WORLD_SCALE,z:rHarbor-470,seg:100,r1:62,r2:128,clear:0 },
+  { id:'harbor', name:'港口', x:PORT_X/WORLD_SCALE,z:rHarbor-62,r1:76,r2:157,h:3,clear:27,ang:0 },
   { id:'lighthouse', name:'灯塔', x:Math.sin(LIGHT_ANG)*(rLight-20),z:Math.cos(LIGHT_ANG)*(rLight-20),r1:31,r2:80,h:5,clear:48,ang:LIGHT_ANG },
   // 非洲：沙海绿洲、稀树草原与海岸
   { id:'desert', name:'吉萨金字塔群',...DESERT,h:32,clear:GIZA[0].height,ang:2.98 },
@@ -358,8 +381,11 @@ const SITES = [
   { id:'savanna', name:'草原村寨',x:1190,z:1330,r1:95,r2:158,clear:23 },
   { id:'beach', name:'沙滩',x:Math.sin(BEACH_ANG)*(rBeach-64),z:Math.cos(BEACH_ANG)*(rBeach-64),r1:144,r2:223,h:1.6,clear:18,ang:BEACH_ANG },
 ];
+[AVENUE,DESERT].forEach(scaleRegion);
 const SITE = {};
 for (const s of SITES) {
+  if(!s.court) scaleRegion(s);
+  if (s.id==='desert' || s.id==='moai') { s.r1*=WORLD_SCALE; s.r2*=WORLD_SCALE; }
   if (s.h === undefined) s.h = baseHeight(s.x, s.z) + (s.lift || 0);
   SITE[s.id] = s;
 }
@@ -414,37 +440,55 @@ function shapeCastleGround(h,x,z) {
   if(!nearest) return h;
   const end=INARI_PATH[INARI_PATH.length-1];
   const terrace=1-smoothstep(19,45,Math.hypot(x-end.x,z-end.z));
-  return lerp(lerp(nearest.h,h,smoothstep(12,49,Math.sqrt(best))),end.h,terrace);
+  return lerp(lerp(nearest.h,h,smoothstep(20,49,Math.sqrt(best))),end.h,terrace);
 }
 
 // 各区道路的端点落在聚落入口，避免线路穿过水面或房屋。
+const gatePoint = (site,x,z) => [site.x+x,site.z+z];
+const courtPoint=(x,z)=>gatePoint(CHINA_COURT,x,z);
+const BAMBOO_GROVE={name:"北门竹林",x:CHINA_COURT.x+80,z:CHINA_COURT.z-219,rx:122,rz:76};
+function bambooRadius(x,z) {
+  const g=BAMBOO_GROVE;
+  const dx=(x-g.x)/g.rx, dz=(z-g.z)/g.rz;
+  if(Math.abs(dx)>1.3 || Math.abs(dz)>1.3) return Infinity;
+  return Math.hypot(dx,dz)+.23*(vnoise(x*.034,z*.034)-.5);
+}
+// 从北门向林中蜿蜒，观察点落在小径中段。
+const bambooControls=[[105,-143],[105,-163],[96,-180],[80,-201],[80,-219],[89,-240],[85,-260],[67,-282],[62,-305]].map(([x,z])=>courtPoint(x,z));
+const bambooPath=new THREE.SplineCurve(bambooControls.map(([x,z])=>new THREE.Vector2(x,z)))
+  .getPoints(40).map(p=>p.toArray());
 const ROADS = [
-  [[-1150,-995],[-1158,-963],[-1248,-895],[-1250,-850],[-1250,-758]],
-  [[-1250,-695],[-1250,-550],[-1320,-452],[-1270,-347]],
-  [[-1670,-621],[-1604,-695],[-1540,-730],[-1280,-730]],
-  [[-1540,-730],[-1556,-782]],
-  [[-1220,-730],[-1080,-730],[-1025,-637],[-970,-597]],
-  [[645,-729],[694,-639],[897,-503],[970,-382],[1060,-382]],
-  [[1060,-382],[1160,-384],[1230,-480],[1362,-660],[SITE.japan.x,SITE.japan.z+159]],
-  [[1060,-410],[1060,-382],[1060,-326]],
-  // 祈年殿南御路接园林东侧主路，西侧支路通往园林大殿后院。
-  [[1170,-561],[1170,-485],[1160,-384]],
-  [[1170,-530],[1112,-530]],
-  [[-1342,533],[-1420,623],[-1502,702],[-1510,834],[-1348,1130],[-1180,1332],[-1020,1436]],
-  [[-1020,1602],[-916,1708],[-813,1794],[PORT_X, SITE.runway.z-115]],
+  [gatePoint(SITE.castle,0,105),planPoint(-1158,-963),planPoint(-1248,-895),planPoint(-1250,-850),gatePoint(SITE.town,0,-28)],
+  [gatePoint(SITE.town,0,35),planPoint(-1250,-550),planPoint(-1320,-452),gatePoint(SITE.rome,0,-76)],
+  [gatePoint(SITE.village,30,-81),planPoint(-1604,-695),planPoint(-1540,-730),gatePoint(SITE.town,-30,0)],
+  [planPoint(-1540,-730),gatePoint(SITE.windmill,24,42)],
+  [gatePoint(SITE.town,30,0),planPoint(-1080,-730),planPoint(-1025,-637),gatePoint(SITE.lakeVillage,-60,-32)],
+  // 东西贯通的主路连接发射场与天守阁，南环路沿水景庭院外缘绕行。
+  [gatePoint(SITE.launch,0,42),planPoint(205,-482),planPoint(236,-451),planPoint(347,-451),
+    planPoint(518,-488),planPoint(694,-489),planPoint(862,-456),courtPoint(-291,92),courtPoint(-205,92),courtPoint(-150,92),courtPoint(-42,92),courtPoint(0,92),courtPoint(105,92),courtPoint(178,92),courtPoint(342,92),planPoint(1300,-475),planPoint(1362,-660),gatePoint(SITE.japan,0,159)],
+  [gatePoint(SITE.pagoda,0,36),courtPoint(-150,92)],
+  [gatePoint(SITE.garden,0,65),courtPoint(0,92),gatePoint(SITE.haiyan,-40,-52)],
+  [gatePoint(SITE.qiniandian,0,51),courtPoint(178,92)],
+  [gatePoint(SITE.garden,52,-55),courtPoint(105,-55),courtPoint(105,92)],
+  [courtPoint(-205,92),courtPoint(-205,225),courtPoint(-125,225),courtPoint(-42,225),courtPoint(-42,92)],
+  [courtPoint(-125,225),gatePoint(SITE.dashuifa,0,46)],
+  [courtPoint(-42,225),courtPoint(-42,267)],
+  [courtPoint(105,-143),courtPoint(105,-55)],
+  bambooPath,
+  [courtPoint(-42,174),gatePoint(SITE.haiyan,-50,0)],
+  [gatePoint(SITE.mesa,-52,52),planPoint(-1420,623),planPoint(-1502,702),planPoint(-1510,834),planPoint(-1348,1130),planPoint(-1180,1332),gatePoint(SITE.farm,0,-84)],
+  [gatePoint(SITE.farm,0,82),planPoint(-916,1708),planPoint(-813,1794),[PORT_X, SITE.runway.z-115]],
   [[PORT_X+55,SITE.runway.z-110],[PORT_X+55,SITE.runway.z+97],
     [PORT_X+77,SITE.runway.z+196],[PORT_X+25,SITE.harbor.z-102],[PORT_X+25,SITE.harbor.z+42]],
-  [[873,748],[873,777],[1000,783],[1160,753],[1375,670],[1450,618],[1560,580],[1560,385],[SPHINX.x,353],[SPHINX.x,333]],
-  [[1450,618],[1485,748],[1470,866],[1720,866]],
-  [[SITE.simbel.x+40*SIMBEL_SCALE,SITE.simbel.z],[1470,SITE.simbel.z],[1470,866]],
+  [gatePoint(SITE.mosque,0,67),planPoint(873,777),planPoint(1000,783),planPoint(1160,753),planPoint(1375,670),planPoint(1450,618),planPoint(1560,580),planPoint(1560,385),gatePoint(SPHINX,0,53),gatePoint(SPHINX,0,33)],
+  [planPoint(1450,618),planPoint(1485,748),planPoint(1470,866),planPoint(1720,866)],
+  [[SITE.simbel.x+40*SIMBEL_SCALE,SITE.simbel.z],[1470*WORLD_SCALE,SITE.simbel.z],planPoint(1470,866)],
   [[AVENUE.x,SITE.karnak.z+74*AVENUE.scale],[AVENUE.x,AVENUE.z],[AVENUE.x,SITE.luxor.z-67*AVENUE.scale]],
-  [[1000,783],[1073,948],[1050,1158],[1150,1260],[1166,1272]],
-  [[1234,1374],[1256,1385],[1415,1446],[1560,1475],[SITE.beach.x-106,SITE.beach.z-98]]
+  [planPoint(1000,783),planPoint(1073,948),planPoint(1050,1158),planPoint(1150,1260),gatePoint(SITE.savanna,-24,-58)],
+  [gatePoint(SITE.savanna,44,44),planPoint(1256,1385),planPoint(1415,1446),planPoint(1560,1475),[SITE.beach.x-106,SITE.beach.z-98]]
 ];
 ROADS.push([[PORT_X,SITE.runway.z-115],[PORT_X+55,SITE.runway.z-110]]);
 ROADS.push([[PORT_X+15,SITE.runway.z+6],[PORT_X+55,SITE.runway.z+6]]);
-// 镜湖东岸的发射场沿山脚接入山寺与园林之间的道路。
-ROADS.push([[SITE.launch.x,SITE.launch.z+42],[205,-482],[236,-451],[347,-451],[518,-530],[694,-639]]);
 function nearRoad(x,z,margin=10) {
   for (const road of ROADS) for (let i=1;i<road.length;i++) {
     const a=road[i-1], p=road[i];
@@ -472,9 +516,14 @@ function siteBlend(s, x, z) {
 }
 
 function applySites(h, x, z) {
+  if(z>SITE.karnak.z && z<SITE.luxor.z) h=lerp(32,h,smoothstep(55,130,Math.abs(x-AVENUE.x)));
+  const edge=courtDistance(x,z);
+  if(edge<95) h=lerp(CHINA_COURT.h,h,smoothstep(22,95,edge));
   const margin=gizaMargin(x,z);
   if(margin<160) h=lerp(h,SITE.desert.h,(1-smoothstep(56,160,margin))*smoothstep(0,4,h));
   for (const s of SITES) {
+    // 院内平地共用园区标高，避免相邻院落的过渡坡重复压低山寺台基。
+    if(s.court && s!==SITE.pagoda) continue;
     if (Math.abs(x-s.x) > s.r2 || Math.abs(z-s.z) > s.r2+(s.seg || 0)) continue;
     const w = siteBlend(s, x, z);
     if (w > 0) h = lerp(h, s.h, w);
@@ -488,7 +537,7 @@ function applySites(h, x, z) {
     const ridge=28*SIMBEL_SCALE*toe*smoothstep(-1,39,back+.4*Math.abs(side));
     const tunnel=smoothstep(38,62,back+.89*Math.max(0,Math.abs(side)-8));
     h+=ridge*tunnel*
-      (1+.14*(fbm(x*.021,z*.023,3)-.5));
+      (1+.14*(fbm(x/WORLD_SCALE*.021,z/WORLD_SCALE*.023,3)-.5));
   }
   // 马丘比丘北端的双峰。南侧山鞍留给石城，陡壁一直延伸到山谷。
   const mx=x-SITE.machu.x,mz=z-SITE.machu.z;
@@ -496,7 +545,7 @@ function applySites(h, x, z) {
     const ridge=(cx,cz,rx,rz)=>Math.max(0,1-Math.hypot((mx-cx)/rx,(mz-cz)/rz));
     const crest=Math.max(1.0*ridge(35,-259,119,125),0.65*ridge(-63,-227,89,96),
       0.52*ridge(138,-293,105,126),0.71*ridge(-173,-359,145,171));
-    const ribs=ridged(x*0.031,z*0.018,4);
+    const ribs=ridged(x/WORLD_SCALE*0.031,z/WORLD_SCALE*0.018,4);
     h+=smoothstep(0,0.94,crest)*(164+57*ribs);
   }
   // 港池向外海逐渐加深，保障三条栈桥外侧都有水。
@@ -509,10 +558,10 @@ function applySites(h, x, z) {
 }
 
 // ---------- 河流：雪山源头 → 镜湖 → 翡翠湖 → 大海，水面一路从高到低 ----------
-const RIVER_HW = 34;        // 河道半宽
+const RIVER_HW = 34*WORLD_SCALE;        // 河道半宽
 const RIVER_DEPTH = 4.2;    // 河床比水面低多少（要低于海浪最低点，河口才不会被浪花露出河床）
-const RIVER_BANK = 34;      // 河岸向自然地形过渡的宽度
-const RIVER_MAX_DROP = 2.0; // 每 9 米最多降多少米（落差太陡时河床在高度网格上会被切得坑坑洼洼，轮船开不过去）
+const RIVER_BANK = 34*WORLD_SCALE;      // 河岸向自然地形过渡的宽度
+const RIVER_MAX_DROP = 2.0; // 每个采样间隔允许的最大落差（落差太陡时河床在高度网格上会被切得坑坑洼洼，轮船开不过去）
 // 三段河道首尾相接：上游从雪山山谷流进镜湖，中游从镜湖流进翡翠湖，下游从翡翠湖注入大海。
 // 每一段的起点都落在上游水体的岸边、终点落在下游水体的岸边，所以整条水系是连通的。
 const RIVER_SEGS = [
@@ -520,7 +569,7 @@ const RIVER_SEGS = [
   [[-580,-252],[-665,-89],[-816,94],[-918,208],[-879,352],[-1022,484],
     [-1000,637],[-794,703],[-758,843],[-615,940],[-387,990]],
   [[-23,1270],[128,1414],[212,1546],[157,1745],[315,1943],[264,2189],[370,2496],[430,2740]],
-];
+].map(segment=>segment.map(([x,z])=>planPoint(x,z)));
 
 function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
@@ -529,8 +578,8 @@ function catmull(p0, p1, p2, p3, t) {
 
 // 沿河道采样。s 为水面高度：整条水系顺流单调不增，并且与两端的湖面、海面齐平，
 // 所以河面、湖面、海面首尾相接、没有台阶，轮船可以从源头一路开到海里。
-const RIVER_OUTLET = 10;  // 出湖后水面从湖面高度缓缓降下来的采样点数（约 90 米的缓坡）
-const RIVER_INLET = 12;   // 入湖 / 入海前水面平滑降到下游水面的采样点数（约 108 米）
+const RIVER_OUTLET = 10;  // 出湖后水面从湖面高度缓缓降下来的采样点数（约 180 米的缓坡）
+const RIVER_INLET = 12;   // 入湖 / 入海前水面平滑降到下游水面的采样点数（约 216 米）
 const RIVER = [];
 (function () {
   for (let si = 0; si < RIVER_SEGS.length; si++) {
@@ -538,7 +587,7 @@ const RIVER = [];
     const pts = [];
     for (let i = 0; i < ctrl.length - 1; i++) {
       const p0 = ctrl[Math.max(i - 1, 0)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(i + 2, ctrl.length - 1)];
-      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 9));
+      const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / (9*WORLD_SCALE)));
       for (let k = 0; k < n; k++) {
         const t = k / n;
         pts.push([catmull(p0[0], p1[0], p2[0], p3[0], t), catmull(p0[1], p1[1], p2[1], p3[1], t)]);
@@ -613,14 +662,14 @@ const RIVER_TILE = 128, RIVER_COLS = Math.ceil(WORLD/RIVER_TILE);
 const riverCells = new Array(RIVER_COLS*RIVER_COLS);
 const riverTile = v => Math.floor((v+HALF)/RIVER_TILE);
 for (const p of RIVER) {
-  const range = p.seg===1 ? 260 : p.seg===0 ? 185 : 85;
+  const range = (p.seg===1 ? 260 : p.seg===0 ? 185 : 85)*WORLD_SCALE;
   for (let j=riverTile(p.z-range); j<=riverTile(p.z+range); j++) {
     for (let i=riverTile(p.x-range); i<=riverTile(p.x+range); i++) {
       (riverCells[i+j*RIVER_COLS] ??= []).push(p);
     }
   }
 }
-function riverAt(x,z,range=85) {
+function riverAt(x,z,range=85*WORLD_SCALE) {
   const points = riverCells[riverTile(x)+riverTile(z)*RIVER_COLS];
   if (!points) return null;
   let closest, best = range*range;
@@ -630,7 +679,7 @@ function riverAt(x,z,range=85) {
   }
   if(!closest) return null;
   // 河道内按折线投影插值，船底与河床不再每隔一个采样点跳一次高度。
-  if(best>90*90) return {d:Math.sqrt(best),p:closest};
+  if(best>(90*WORLD_SCALE)**2) return {d:Math.sqrt(best),p:closest};
   let point=closest;
   for(const i of [closest.index-1,closest.index+1]) {
     const q=RIVER[i];
@@ -651,7 +700,7 @@ function riverAt(x,z,range=85) {
 function carveGorge(h,x,z,r) {
   const weight = zoneWeight(CANYON,x,z);
   if (!weight || r.p.seg!==1) return h;
-  const d = r.d+(fbm(x*0.012,z*0.012,2)-0.5)*43;
+  const d = r.d/WORLD_SCALE+(fbm(x/WORLD_SCALE*0.012,z/WORLD_SCALE*0.012,2)-0.5)*43;
   const profile = 0.11*smoothstep(50,80,d)+0.49*smoothstep(80,107,d)
     +0.08*smoothstep(107,148,d)+0.32*smoothstep(148,178,d);
   return lerp(h,lerp(r.p.s+1.2,h,profile),weight);
@@ -700,11 +749,11 @@ for (let iz = 0; iz < N1; iz++) {
   for (let ix = 0; ix < N1; ix++) {
     const i = iz * N1 + ix, x = -HALF + ix * CELL, z = -HALF + iz * CELL;
     let h = lakeGuard(applySites(baseHeight(x, z), x, z), x, z);
-    const r = riverAt(x,z,z<-1100?185:zoneWeight(CANYON,x,z)>0 ? 260 : 85);
+    const r = riverAt(x,z,(z<-1100*WORLD_SCALE?185:zoneWeight(CANYON,x,z)>0 ? 260 : 85)*WORLD_SCALE);
     if (r) {
       if(r.p.seg===0 && r.d>RIVER_HW) {
-        const valley=r.p.s+(r.d-RIVER_HW)*.6;
-        h=lerp(Math.min(h,valley),h,smoothstep(65,174,r.d));
+        const valley=r.p.s+(r.d-RIVER_HW)*.6/WORLD_SCALE;
+        h=lerp(Math.min(h,valley),h,smoothstep(65,174,r.d/WORLD_SCALE));
       }
       h = carveGorge(h,x,z,r);
       RD[i] = r.d; RS[i] = r.p.s;
@@ -772,12 +821,13 @@ function getSlope(x, z) {
 }
 
 function forestDensity(x,z) {
-  const patches = fbm(x*0.004+50,z*0.004+80,3);
+  const patches = fbm(x/WORLD_SCALE*0.004+50,z/WORLD_SCALE*0.004+80,3);
   return clamp(0.7*patches + 0.52*forestMask(x,z) - 0.35*zoneWeight(STEPPE,x,z),0,1);
 }
 
 // 当前所在区域名称
 function landformAt(x,z) {
+  if(bambooRadius(x,z)<1) return BAMBOO_GROVE.name;
   if(Math.abs(x-JET_DOCK.x)<5 && Math.abs(z-JET_DOCK.z)<10) return JET_DOCK.name;
   for (const p of GIZA) if (Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<p.base/2+27) return p.name;
   if (Math.hypot(x-SPHINX.x,z-SPHINX.z)<41*SPHINX.scale) return SPHINX.name;
@@ -785,8 +835,16 @@ function landformAt(x,z) {
   if (siteDistance(SITE.karnak,x,z)<SITE.karnak.r1) return SITE.karnak.name;
   if (rapaHeight(x,z)>0 && getHeight(x,z)>0) return '摩艾石像岛';
   if (inariDistance(x,z)<17) return '千本鸟居 · 稻荷参道';
-  if (siteDistance(SITE.haiyan,x,z)<92) return '圆明园西洋楼 · 海晏堂';
-  for (const s of SITES) if (siteDistance(s,x,z)<s.r1+24) return s.name;
+  if(courtDistance(x,z)<=0) {
+    let nearest, best=Infinity;
+    for(const site of SITES) if(site.court) {
+      const d=siteDistance(site,x,z);
+      if(d<best && d<=Math.max(site.r1,site.arrivalRadius||0)+1) { best=d; nearest=site; }
+    }
+    if(nearest) return nearest.id==="haiyan"?"西洋楼 · 海晏堂":nearest.name;
+    return CHINA_COURT.name;
+  }
+  for (const s of SITES) if (!s.court && siteDistance(s,x,z)<s.r1+24) return s.name;
   if (Math.hypot(x-FUJI.x,z-FUJI.z)<FUJI.rx*0.87) return FUJI.name;
   const lake = lakeAt(x,z);
   if (lake) return lake.name;
@@ -807,5 +865,6 @@ function landformAt(x,z) {
 }
 function regionAt(x,z) {
   const label = landformAt(x,z);
+  if(courtDistance(x,z)<=0) return label===CHINA_COURT.name?'亚洲 · '+label:CHINA_COURT.name+' · '+label;
   return label==='海洋' ? label : districtAt(x,z).name + ' · ' + label;
 }

@@ -108,18 +108,19 @@ const GLOW = new GeoBuilder();
 const MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
 
 // ---------- 地形 ----------
+const DEEP_SEA_COLOR = [0.10, 0.33, 0.50];
 function terrainColor(x, z, h, slope) {
   const n = fbm(x * 0.012, z * 0.012, 3);
   const n2 = fbm(x * 0.05 + 40, z * 0.05 + 17, 2);
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-  const SAND = [0.96, 0.88, 0.64], SAND_WET = [0.80, 0.72, 0.50], DEEP = [0.10, 0.33, 0.50];
+  const SAND = [0.96, 0.88, 0.64], SAND_WET = [0.80, 0.72, 0.50];
   const GRASS_A = [0.52, 0.78, 0.35], GRASS_B = [0.38, 0.64, 0.29], FOREST = [0.27, 0.50, 0.27];
   const ROCK = [0.58, 0.55, 0.52], ROCK_D = [0.44, 0.42, 0.42], SNOW = [0.98, 0.99, 1.0];
   let c;
   // 相对当地水面的高度：湖里、河里按当地水面算，其余按海面算
   const wl = waterLevelAt(x, z), hr = h - wl;
   if (hr < 0.4) {
-    c = mix(SAND_WET, DEEP, smoothstep(0.4, -16, hr)); // 水下：湿沙过渡到深蓝
+    c = mix(SAND_WET, DEEP_SEA_COLOR, smoothstep(0.4, -16, hr)); // 水下：湿沙过渡到深蓝
   } else {
     const sandTop = 3.4 + n * 1.6;
     const grass = mix(mix(GRASS_A, GRASS_B, n), FOREST, smoothstep(30, 80, h) * 0.8);
@@ -220,6 +221,7 @@ function meadowTexture() {
 }
 
 function buildTerrain(scene) {
+  const seabedColor=DEEP_SEA_COLOR.map(lin);
   const pos = new Float32Array(N1 * N1 * 3), colr = new Float32Array(N1 * N1 * 3);
   const cover=new Uint8Array(N1*N1*3);
   const sandstone = new Uint8Array(N1 * N1), sand = new Uint8Array(N1 * N1);
@@ -227,6 +229,10 @@ function buildTerrain(scene) {
     for (let ix = 0; ix < N1; ix++) {
       const i = iz * N1 + ix, x = -HALF + ix * CELL, z = -HALF + iz * CELL, h = H[i];
       pos[i * 3] = x; pos[i * 3 + 1] = h; pos[i * 3 + 2] = z;
+      if(h===-24) {
+        colr.set(seabedColor,i*3);
+        continue;
+      }
       const hl = H[iz * N1 + Math.max(ix - 1, 0)], hr = H[iz * N1 + Math.min(ix + 1, SEG)];
       const hu = H[Math.max(iz - 1, 0) * N1 + ix], hd = H[Math.min(iz + 1, SEG) * N1 + ix];
       const slope = Math.hypot((hr - hl) / (2 * CELL), (hd - hu) / (2 * CELL));
@@ -251,7 +257,13 @@ function buildTerrain(scene) {
   for (let iz = 0; iz < SEG; iz++) {
     for (let ix = 0; ix < SEG; ix++) {
       const a = iz * N1 + ix, b = a + 1, c = a + N1, d = c + 1;
-      idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+      // 同一行完全平坦的深海床合并绘制，海岸和陆地保留完整网格。
+      let right=b;
+      if(H[a]===-24 && H[c]===-24 && H[b]===-24 && H[d]===-24) {
+        while(ix+1<SEG && H[right+1]===-24 && H[right+1+N1]===-24) { right++; ix++; }
+      }
+      idx[k++] = a; idx[k++] = c; idx[k++] = right;
+      idx[k++] = right; idx[k++] = c; idx[k++] = right+N1;
     }
   }
   const g = new THREE.BufferGeometry();
@@ -260,7 +272,7 @@ function buildTerrain(scene) {
   g.setAttribute('sand',new THREE.BufferAttribute(sand,1,true));
   g.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
   g.setAttribute('sandstone', new THREE.BufferAttribute(sandstone,1,true));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.setIndex(new THREE.BufferAttribute(idx.slice(0,k), 1));
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
   const grassMap=meadowTexture();
@@ -367,7 +379,8 @@ function buildRoads(scene) {
       const prev=normal(road[Math.max(0,i-1)],road[Math.max(1,i)]);
       const next=normal(road[Math.min(i,road.length-2)],road[Math.min(i+1,road.length-1)]);
       const scale=1/(1+Math.cos(next-prev));
-      return [-5.4,-4.6,4.6,5.4].map(d=>[x+d*(Math.cos(prev)+Math.cos(next))*scale,z+d*(Math.sin(prev)+Math.sin(next))*scale]);
+      const widths=road===bambooPath?[-3.25,-2.92,2.92,3.25]:[-5.4,-4.6,4.6,5.4];
+      return widths.map(d=>[x+d*(Math.cos(prev)+Math.cos(next))*scale,z+d*(Math.sin(prev)+Math.sin(next))*scale]);
     });
     for (let j=1;j<rows.length;j++) {
       const a=rows[j-1], p=rows[j];
@@ -393,6 +406,7 @@ function buildRoads(scene) {
     return outside;
   }
   strips.sort((a,b)=>Number(b.center)-Number(a.center));
+  const paving=col(0xcac5b5),border=col(0x656e6c);
   for(const [i,s] of strips.entries()) {
     let pieces=[s.poly];
     for(let j=0;j<i && pieces.length;j++) {
@@ -400,7 +414,8 @@ function buildRoads(scene) {
       if(s.road===other.road || s.x1<=other.x0 || s.x0>=other.x1 || s.z1<=other.z0 || s.z0>=other.z1) continue;
       pieces=pieces.flatMap(poly=>subtract(poly,other.poly));
     }
-    for(const piece of pieces) pave(piece,s.center?gravel:edge);
+    const court=s.road===bambooPath || courtDistance((s.x0+s.x1)/2,(s.z0+s.z1)/2)<=0;
+    for(const piece of pieces) pave(piece,court?(s.center?paving:border):(s.center?gravel:edge));
   }
   const mat = MAT.clone();
   mat.polygonOffset=true; mat.polygonOffsetFactor=-1; mat.polygonOffsetUnits=-1;
@@ -468,7 +483,7 @@ function surfaceLight(shader, strength, river=false) {
       #include <output_fragment>`);
 }
 
-const SEA_SPAN=WORLD+1000, SEA_SEGMENTS=420;
+const SEA_SPAN=WORLD+1000, SEA_SEGMENTS=420*WORLD_SCALE;
 // 与海面顶点着色器使用同一海床深度、波相和三角网格。
 function seaExposure(x,z) {
   return smoothstep(5,21,-getHeight(x,z));
@@ -495,8 +510,8 @@ function waveVertex(x,z,t) {
   const wave=Math.sin(x*.045+z*.013-t*1.25)*.34+Math.sin(z*.06-x*.02-t*1.05)*.24+
     Math.sin((x+z)*.028-t*.7)*.51;
   const storm=WIND.gale.value*seaExposure(x,z);
-  return (wave+storm*(wave*.85+1.12*Math.sin(x*.034+z*.027-t*1.1)))*(.1+.9*smoothstep(60,170,riverDist(x,z)))*
-    (1-smoothstep(4600,5480,Math.max(Math.abs(x),Math.abs(z))));
+  return (wave+storm*(wave*.85+1.12*Math.sin(x*.034+z*.027-t*1.1)))*(.1+.9*smoothstep(60*WORLD_SCALE,170,riverDist(x,z)))*
+    (1-smoothstep(HALF-400,HALF+480,Math.max(Math.abs(x),Math.abs(z))));
 }
 
 function buildWater(scene) {
@@ -511,9 +526,9 @@ function buildWater(scene) {
     shader.vertexShader = 'uniform float uGale; uniform sampler2D uBed; uniform float uBedScale;\nuniform float uTime;\nuniform sampler2D uRiver;\nuniform vec4 uRiverBox;\nvarying float vWave;\nvarying vec2 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 wp = modelMatrix * vec4(position, 1.0);
       float wx = wp.x, wz = wp.z;
-      float amp = 1.0 * (1.0 - smoothstep(4600.0, 5480.0, max(abs(wx), abs(wz))));
+      float amp = 1.0 * (1.0 - smoothstep(${HALF-400}.0, ${HALF+480}.0, max(abs(wx), abs(wz))));
       float rd = texture2D(uRiver, (vec2(wx, wz) - uRiverBox.xy) * uRiverBox.zw).r * 255.0;
-      amp *= mix(0.1, 1.0, smoothstep(60.0, 170.0, rd));     // 河道附近风平浪静
+      amp *= mix(0.1, 1.0, smoothstep(${60*WORLD_SCALE}.0, 170.0, rd));     // 河道附近风平浪静
       float wv = sin(wx*.045+wz*.013-uTime*1.25)*.34 + sin(wz*.06-wx*.02-uTime*1.05)*.24 + sin((wx+wz)*.028-uTime*.7)*.51;
       vec2 seabed=texture2D(uBed,vec2(.5)+wp.xz*uBedScale).rg;
       float depth=32.-dot(seabed,vec2(256.,1.))*(255./128.);
@@ -525,7 +540,7 @@ function buildWater(scene) {
     // 波谷更深、波峰更亮，浪尖泛起白色浪花，水面还有细碎的波纹在流动
     shader.fragmentShader = 'uniform float uTime;\nuniform sampler2D uRiver;\nuniform vec4 uRiverBox;\nvarying float vWave;\nvarying vec2 vWPos;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       if (texture2D(uRiver, (vWPos - uRiverBox.xy) * uRiverBox.zw).g > 0.5) discard;   // 河面水带盖住的地方不画海面
-      float fade = 1.0 - smoothstep(4600.0, 5480.0, max(abs(vWPos.x), abs(vWPos.y)));
+      float fade = 1.0 - smoothstep(${HALF-400}.0, ${HALF+480}.0, max(abs(vWPos.x), abs(vWPos.y)));
       float near = 1.0 - smoothstep(500.0, 2000.0, length(vViewPosition));   // 远处不画细纹，避免出现摩尔纹
       float detail = (sin(vWPos.x * 0.31 + uTime * 2.3) + sin(vWPos.y * 0.27 - uTime * 1.9)
                     + sin((vWPos.x * 0.7 + vWPos.y * 0.6) * 0.23 + uTime * 1.5) + sin((vWPos.x * 0.5 - vWPos.y * 0.8) * 0.19 - uTime * 1.2)) * 0.25 * fade * near;
@@ -690,8 +705,8 @@ function buildRiverField(pts) {
     if (a.run !== b.run) continue;                        // 不同水带之间不相连
     if (a.s < 0.9 || b.s < 0.9) continue;              // 贴近海平面的那几段由海面接手，不挖掉海面（否则河口会留一条硬边）
     const dx = b.x - a.x, dz = b.z - a.z, len2 = dx * dx + dz * dz || 1, len = Math.sqrt(len2);
-    const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - 60 - x0) / C)), ix1 = Math.min(W - 1, Math.ceil((Math.max(a.x, b.x) + 60 - x0) / C));
-    const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - 60 - z0) / C)), iz1 = Math.min(Hh - 1, Math.ceil((Math.max(a.z, b.z) + 60 - z0) / C));
+    const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - 60*WORLD_SCALE - x0) / C)), ix1 = Math.min(W - 1, Math.ceil((Math.max(a.x, b.x) + 60*WORLD_SCALE - x0) / C));
+    const iz0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - 60*WORLD_SCALE - z0) / C)), iz1 = Math.min(Hh - 1, Math.ceil((Math.max(a.z, b.z) + 60*WORLD_SCALE - z0) / C));
     for (let iz = iz0; iz <= iz1; iz++) {
       for (let ix = ix0; ix <= ix1; ix++) {
         const i = (iz * W + ix) * 4;
@@ -1087,7 +1102,7 @@ function buildSnow(scene) {
   for (const m of MOUNTAINS) {
     if (m.h < 180) continue;                                  // 雪峰按高度生成降雪
     const cy = Math.max(m.h+94,500);                                      // 雪云云底高度（高于山顶）
-    const n = m.h > 250 ? 4600 : 2600;
+    const n = (m.h > 250 ? 4600 : 2600)*WORLD_SCALE**2;
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.283, d = Math.sqrt(rng());         // 落点都在雪云的覆盖范围内
       const x = m.x + Math.cos(a) * d * m.rx * 0.8, z = m.z + Math.sin(a) * d * m.rz * 0.8;
@@ -1216,7 +1231,40 @@ function buildWeather(scene, random=Math.random) {
   };
 }
 
+// 竹秆随阵风弯曲，叶片从叶柄到叶尖逐渐增大摆幅。阴影使用同一套变形。
+function bambooWind(material) {
+  material.userData.bambooWind=true;
+  material.customProgramCacheKey=()=>'bamboo-wind';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.windTime=WIND.time;
+    shader.uniforms.windSpeed=WIND.vector;
+    shader.vertexShader=`
+      attribute vec2 leafFlex;
+      uniform float windTime;
+      uniform vec2 windSpeed;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      vec2 root=instanceMatrix[3].xz;
+      vec2 axis=normalize(instanceMatrix[0].xz);
+      vec2 wind=vec2(dot(axis,windSpeed),dot(vec2(-axis.y,axis.x),windSpeed));
+      float speed=length(wind);
+      vec2 direction=wind/max(speed,0.001);
+      float phase=dot(root,vec2(.087,.051))-windTime*1.68;
+      float gust=.54+.29*sin(phase)+.17*sin(phase*1.61+axis.x*2.0);
+      float h=clamp(position.y/10.6,0.,1.);
+      float bend=h*h*(.34+.95*gust)*speed/(speed+3.9);
+      transformed.xz+=direction*bend*1.38;
+      transformed.y-=bend*bend*.14;
+      float ripple=phase+leafFlex.y+windTime*7.6;
+      float flutter=leafFlex.x*(.28+.72*gust)*min(speed*.33,1.6);
+      transformed.y+=flutter*(.15*sin(ripple)+.052*sin(ripple*2.35));
+      transformed.xz+=flutter*(direction*.12+vec2(-direction.y,direction.x)*.105*cos(ripple));
+    `);
+  };
+  return material;
+}
+
 function windBend(material,grass=false) {
+  material.userData.grassWind=grass;
   material.customProgramCacheKey=()=>grass?'grass-wind':'tree-wind';
   material.onBeforeCompile=shader=>{
     shader.uniforms.windTime=WIND.time;
@@ -1425,7 +1473,7 @@ function buildStorm(scene) {
 
 // ---------- 树木 ----------
 function nearSite(x, z, margin) {
-  if (nearRoad(x,z) || inariDistance(x,z)<16) return true;
+  if (courtDistance(x,z)<margin || bambooRadius(x,z)<1.04 || nearRoad(x,z) || inariDistance(x,z)<16) return true;
   for (const s of SITES) if (siteDistance(s, x, z) < s.r1 + margin) return true;
   return false;
 }
@@ -1495,25 +1543,44 @@ function treeGeos() {
       beam(g,[0,1.07,0],[1.34*x,0.1,1.34*z],0.35,P.trunk);
     }
   }
-  const bamboo=new GeoBuilder(), jade=col(0x649a43);
-  bamboo.cyl(0.09,0.2,10,0,0,0,jade,7);
-  for(let j=1;j<=12;j++) {
-    const y=j*0.79, a=j*2.4, r=0.23-j*0.009;
-    bamboo.cyl(r,r,0.085,0,y,0,P.leafL,7);
-    if(j<6) continue;
-    const x=Math.sin(a),z=Math.cos(a);
-    beam(bamboo,[0,y,0],[x*1.45,y+0.53,z*1.45],0.049,jade);
-    for(let i=0;i<6;i++) {
-      const v=i/6+0.45, d=i%2?1:-1;
-      const u=x*v,w=z*v,h=y+v*0.36;
-      bamboo.tri([u,h,w],[u+x*0.28-z*d*0.29,h+0.13,w+z*0.28+x*d*0.29],
-        [u+x*0.76-z*d*0.41,h-0.32,w+z*0.76+x*d*0.41],i%3?jade:P.leafL);
+  const bamboo=new GeoBuilder(), jade=col(0x547c39), node=col(0x96af62);
+  // 竹秆向梢端逐节收尖，竹节只绘制外环，减少整片竹林的隐藏端面。
+  const radius=y=>.176-.0147*y;
+  bamboo.cyl(radius(10.6),radius(0),10.6,0,0,0,jade,7);
+  const flex=[];
+  const leaves=[0x326735,0x558b41,0x699943,0x89b552].map(col);
+  for(let j=1;j<=13;j++) {
+    const y=j*.78, a=j*2.4, r=radius(y);
+    bamboo.add(new THREE.CylinderGeometry(r+.013,r+.018,.048,7,1,true),node,bamboo.xf(0,y,0));
+    if(j<5) continue;
+    const length=1.13+.98*Math.sin((j-5)*Math.PI/8);
+    const point=(f,side=0)=>{
+      const u=length*f,v=side;
+      return [Math.sin(a)*u+Math.cos(a)*v,y+f*(1.57-1.05*f),Math.cos(a)*u-Math.sin(a)*v];
+    };
+    beam(bamboo,point(0),point(.5),.045,jade);
+    beam(bamboo,point(.5),point(1),.027,jade);
+    for(let i=0;i<12;i++) {
+      const f=.23+.067*i,side=i%2?1:-1;
+      const base=point(f),t=a+side*(1.1-.57*f+.21*Math.sin(i*7+j));
+      const len=.58+.18*Math.sin(i*1.82+j)+.34*f;
+      const tip=[base[0]+Math.sin(t)*len,base[1]-.18-.48*f,base[2]+Math.cos(t)*len];
+      const mid=sign=>[lerp(base[0],tip[0],.44)+sign*.102*Math.cos(t),
+        base[1]+.095-.15*f,lerp(base[2],tip[2],.44)-sign*.102*Math.sin(t)];
+      const color=leaves[(i+j)%4];
+      // 与 panel 的两个三角形顶点顺序对应，叶柄固定在枝上。
+      while(flex.length<bamboo.p.length/3*2) flex.push(0,0);
+      const phase=i*1.37+j*2.4;
+      for(const weight of [0,.36,1,0,1,.36]) flex.push(weight,phase);
+      panel(bamboo,base,mid(1),tip,mid(-1),color);
     }
   }
   const maple=cherry.geometry(), colors=maple.attributes.color;
   for(let i=0;i<colors.count;i++) if(colors.getX(i)>0.55)
     colors.setXYZ(i,0.83,0.064+colors.getY(i)*0.22,0.023);
-  return { bamboo:bamboo.geometry(),maple,birch:birch.geometry(),cherry:cherry.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
+  const cane=bamboo.geometry();
+  cane.setAttribute('leafFlex',new THREE.Float32BufferAttribute(flex,2));
+  return { bamboo:cane,maple,birch:birch.geometry(),cherry:cherry.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
 }
 
 function palmTree(b, x, y, z, ry, h) {
@@ -1542,7 +1609,8 @@ function palmTree(b, x, y, z, ry, h) {
 
 // 把实例按地块分组，便于视锥剔除
 function scatter(scene, geo, mat, items, lod, distant = null, chunk = 680) {
-  const depth=windBend(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),mat.side===THREE.DoubleSide);
+  const shadow=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+  const depth=mat.userData.bambooWind?bambooWind(shadow):windBend(shadow,mat.userData.grassWind);
   const groups = new Map();
   for (const it of items) {
     const key = Math.floor((it.x + HALF) / chunk) + ',' + Math.floor((it.z + HALF) / chunk);
@@ -1740,7 +1808,7 @@ function buildMeadow(scene,terrain,material) {
   let lastX=Infinity,lastY=Infinity,lastZ=Infinity;
   return ({x,z,y},grid)=>{
     const altitude=y-getHeight(x,z);
-    const active=altitude<160 && Math.abs(x)<3500 && Math.abs(z)<3400;
+    const active=altitude<160 && Math.abs(x)<3500*WORLD_SCALE && Math.abs(z)<3400*WORLD_SCALE;
     if(active && Math.hypot(x-lastX,y-lastY,z-lastZ)<1.5) return;
     if(!active && !chunks.size) return;
     lastX=active?x:Infinity;lastY=y;lastZ=z;
@@ -1766,8 +1834,8 @@ function buildTrees(scene,terrain) {
   const rng = mulberry32(20261208);
   const pines = [], rounds = [], palms = [], jungles = [], bushes = [];
   let tries = 0;
-  while (pines.length + rounds.length < 11600 && tries++ < 320000) {
-    const x = (rng() * 2 - 1) * 2790, z = (rng() * 2 - 1) * 2790;
+  while (pines.length + rounds.length < 11600*WORLD_SCALE**2 && tries++ < 320000*WORLD_SCALE**2) {
+    const x = (rng() * 2 - 1) * 2790*WORLD_SCALE, z = (rng() * 2 - 1) * 2790*WORLD_SCALE;
     const h = getHeight(x, z);
     if (h < 4 || h > 100 || getSlope(x, z) > 0.7 || nearSite(x, z, 18)) continue;
     if (h < waterLevelAt(x, z) + 1.5) continue;                            // 湖里、河里不长树
@@ -1776,11 +1844,11 @@ function buildTrees(scene,terrain) {
     if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < VOLCANO.r) continue;
     if (rng() > smoothstep(0.33,0.74,forestDensity(x,z))*0.94 + 0.018) continue;
     const item = { x, y: h - 0.3, z, s: 0.75 + rng() * 0.65, ry: rng() * 6.283, tint: 0.82 + rng() * 0.25 };
-    (h>46 || (x<0 && z<420 && rng()<0.86) ? pines : rounds).push(item);
+    (h>46 || (x<0 && z<420*WORLD_SCALE && rng()<0.86) ? pines : rounds).push(item);
   }
   tries = 0;
-  while (palms.length < 380 && tries++ < 110000) {
-    const x = (rng() * 2 - 1) * 2790, z = (rng() * 2 - 1) * 2790;
+  while (palms.length < 380*WORLD_SCALE**2 && tries++ < 110000*WORLD_SCALE**2) {
+    const x = (rng() * 2 - 1) * 2790*WORLD_SCALE, z = (rng() * 2 - 1) * 2790*WORLD_SCALE;
     const h = getHeight(x, z);
     if (z < 0 || h < 1.4 || h > 5 || getSlope(x, z) > 0.3 || nearSite(x, z, 10)) continue;
     if (h < waterLevelAt(x, z) + 1.0) continue;                            // 水里不长棕榈
@@ -1788,7 +1856,7 @@ function buildTrees(scene,terrain) {
   }
   // 热带雨林：高大乔木 + 灌木，密度远高于普通森林
   tries = 0;
-  while (jungles.length < 1900 && tries++ < 88000) {
+  while (jungles.length < 1900*WORLD_SCALE**2 && tries++ < 88000*WORLD_SCALE**2) {
     const a = rng() * 6.283, d = Math.sqrt(rng()) * JUNGLE.r * 1.15;
     const x = JUNGLE.x + Math.sin(a) * d, z = JUNGLE.z + Math.cos(a) * d;
     const h = getHeight(x, z);
@@ -1802,7 +1870,7 @@ function buildTrees(scene,terrain) {
     }
   }
   const acacias=[];
-  for (let i=0;i<1350;i++) {
+  for (let i=0;i<1350*WORLD_SCALE**2;i++) {
     const x=SAVANNA.x+(rng()*2-1)*SAVANNA.rx, z=SAVANNA.z+(rng()*2-1)*SAVANNA.rz;
     const h=getHeight(x,z);
     if (h<6 || getSlope(x,z)>0.46 || nearSite(x,z,14) || desertMask(x,z)>0.18 ||
