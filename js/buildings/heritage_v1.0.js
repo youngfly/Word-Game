@@ -159,7 +159,12 @@ function buildKukulkan(b,scene,s) {
   const g=new GeoBuilder(),rng=mulberry32(9311);
   const base=col(0xb7ab92),light=col(0xdcd2b9),lintel=col(0x928871),dark=col(0x584f40);
   const H=36,run=36,foot=53,landing=foot-run;
-  const at=a=>{g.at(s.x,s.h,s.z,a);b.at(s.x,s.h,s.z,a);b.collision.at(s.x,s.h,s.z,a);};
+  const k=s.scale;
+  const at=a=>{
+    g.at(s.x,s.h,s.z,a,k);
+    b.collision.at(s.x,s.h,s.z,a,k);
+    b.at(s.x,s.h,s.z,a); // deck 使用世界尺寸，坡度保持不变。
+  };
   at(0);
   for(let i=0;i<9;i++) {
     const w=45-3.4*i,y=i*4;
@@ -169,7 +174,7 @@ function buildKukulkan(b,scene,s) {
     const width=i===8?33.6:2*w;
     b.collision.add(frustumGeo(width,width,width-1.64,width-1.64,4),stone,b.collision.xf(0,y,0));
   }
-  b.deck(34,34,0,H,0);
+  b.deck(34*k,34*k,0,H*k,0);
   for(let face=0;face<4;face++) {
     at(face*Math.PI/2);
     for(let i=0;i<9;i++) {
@@ -186,7 +191,7 @@ function buildKukulkan(b,scene,s) {
         }
       }
     }
-    b.deck(run+0.08,12.95,0,H/2,foot-run/2,Math.PI/2,H/run);
+    b.deck((run+0.08)*k,12.95*k,0,H*k/2,(foot-run/2)*k,Math.PI/2,H/run);
     beam(g,[0,-1.4,foot],[0,H-1.4,landing],13.64,lintel,1.91);
     for(let i=0;i<91;i++) {
       const t=(i+0.5)/91;
@@ -238,7 +243,7 @@ function buildKukulkan(b,scene,s) {
   for(const [w,y,h,c] of [[21.2,6,0.72,lintel],[22.36,6.72,0.59,light],[21,7.31,3.4,base],
       [22.13,10.71,0.58,light],[21.18,11.29,0.83,base]]) g.box(w,h,w,0,H+y,0,c);
   g.box(33.97,0.21,33.97,0,H-0.2,0,base);
-  b.flight.at(s.x,s.h,s.z).box(22.3,6.2,22.3,0,H+6,0,light);
+  b.flight.at(s.x,s.h,s.z,0,k).box(22.3,6.2,22.3,0,H+6,0,light);
   relicMesh(scene,g,'库库尔坎 · 九层台基与羽蛇神庙',1);
 }
 // 安第斯山鞍，沿中轴登梯田，西侧是太阳神殿和祭祀区，东侧是民居。

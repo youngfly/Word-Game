@@ -58,20 +58,39 @@ function buildHorseModel(scene) {
   b.box(0.82, 0.12, 0.12, 0, 4.2, 1.75, LEATHER);                           // 项革
   for (const sx of [-1, 1]) b.box(0.06, 0.06, 1.9, sx * 0.42, 3.75, 1.2, LEATHER);   // 缰绳
   group.add(b.mesh(MAT));
-  // 四条腿单独成网格：原点在髋部，带膝关节和蹄子，走动时对角腿同相摆动
-  const leg = (x, z) => {
-    const lb = new GeoBuilder().at(0, 0, 0, 0);
-    lb.bevel(0.38, 0.75, 0.42, 0, -0.75, 0, COAT);                            // 大腿
-    lb.box(0.34, 0.2, 0.38, 0, -0.95, 0, COAT_D);                           // 膝关节
-    lb.bevel(0.28, 0.7, 0.3, 0, -1.6, 0, COAT);                               // 小腿
-    lb.bevel(0.3, 0.18, 0.32, 0, -1.72, 0, COAT_L);                           // 球节
-    lb.box(0.34, 0.22, 0.36, 0, -1.9, 0, HOOF);                             // 蹄子
-    const m = lb.mesh(MAT);
-    m.position.set(x, 1.9, z);
-    group.add(m);
-    return m;
-  };
-  const legs = [leg(-0.45, 1.0), leg(0.45, 1.0), leg(-0.45, -1.2), leg(0.45, -1.2)];
+  // 前腿以腕关节向前折，后腿在膝关节和跗关节形成反向的两道弯。
+  const legs=[];
+  const hoofHeight=.22;
+  for(const front of [true,false]) for(const side of [-1,1]) {
+    const tag=(side<0?'左':'右')+(front?'前':'后');
+    const segment=(parent,name,x,y,z,draw)=>{
+      const part=new GeoBuilder();
+      draw(part);
+      const mesh=part.mesh(MAT);
+      mesh.name=tag+name;
+      mesh.position.set(x,y,z);
+      parent.add(mesh);
+      return mesh;
+    };
+    const thigh=front?null:segment(group,'大腿',side*.45,1.9,-1.2,g=>{
+      g.bevel(.53,.81,.66,0,-.66,0,COAT);
+      g.ball(.24,0,-.59,0,COAT,1,1,1.1);
+    });
+    const upper=front ? .92 : .68, lower=front ? .78 : .64;
+    const arm=segment(thigh||group,front?'上段':'膝关节',front?side*.45:0,front?1.9:-.59,front?1:0,g=>{
+      g.cyl(front ? .235 : .205,.146,upper,0,-upper,0,COAT,9);
+      g.ball(.184,0,-upper,0,COAT_D,.95,1.12,1.06);
+    });
+    const joint=segment(arm,front?'腕关节':'跗关节',0,-upper,0,g=>{
+      g.cyl(.137,.114,lower,0,-lower,0,COAT,8);
+      g.ball(.146,0,-lower,0,COAT_L,1,1.04,1);
+    });
+    const hoof=segment(joint,'蹄',0,-lower,0,g=>{
+      g.cyl(.136,.159,.13,0,-.13,.022,COAT_L,8);
+      g.bevel(.34,.16,.41,0,-hoofHeight,.068,HOOF);
+    });
+    legs.push({front,side,thigh,arm,joint,hoof,upper,lower});
+  }
   const rider = buildRider(group, 'horse');
   scene.add(group);
   const seatY=rider.position.y;
@@ -85,21 +104,38 @@ function buildHorseModel(scene) {
       if(effort<.001 && !speed) effort=0;
       // 高速时主要加大步幅，限制步频，避免冲刺时快速抖动。
       phase+=Math.sign(v.speed)*dt*14*Math.tanh(speed/11);
-      const stride=effort*(.48+.2*gallop);
-      const beat=lerp(-Math.cos(2*phase)*.045,Math.sin(phase)*.13,gallop);
+      const stride=effort*(.58+.48*gallop);
+      const beat=lerp(.045*Math.cos(2*phase),-.13*Math.cos(phase+1.43),gallop);
       const lift=effort*beat;
       // 只移动模型，碰撞位置和跟随镜头不参与马背起伏。
       group.position.y+=lift;
       rider.position.y=seatY-.28*lift;
       rider.rotation.x=effort*gallop*(.12+.035*Math.cos(phase));
-      for(let i=0;i<legs.length;i++) {
-        // 小跑时对角交替，奔跑时前后腿分组，左右蹄略微错开。
-        const angle=phase+(i===1 || i===2 ? Math.PI : 0)
-          +(i%2 ? (0.7-Math.PI)*gallop : 0);
-        const leg=legs[i], swing=Math.sin(angle)*stride;
-        leg.rotation.x=swing;
-        const raise=Math.max(0,-Math.cos(angle))*effort*.24;
-        leg.scale.y=(1.9+lift-raise)/(1.9*Math.cos(swing*.65));
+      for(const {front,side,thigh,arm,joint,hoof,upper,lower} of legs) {
+        // 小跑对角着地，疾驰时后蹄先蹬，前蹄随后着地，两侧略微错开。
+        const offset=(front?0:Math.PI)+(side>0?Math.PI:0);
+        const lead=(front?0:2.18)+(side>0 ? .69 : 0);
+        const angle=phase+lerp(offset,lead,gallop);
+        const swing=Math.sin(angle), contact=Math.cos(angle);
+        const fold=(1-smoothstep(-.94,.02+.58*gallop,contact))*effort;
+        // 收腿经过腹下时缩短内侧行程，给同侧的另一只蹄留出空间。
+        let forward=-stride*swing;
+        if(front ? forward<0 : forward>0) forward*=1-.24*gallop*swing*swing;
+        let down=1.9+lift-hoofHeight-fold*(.36+.35*gallop);
+        let hip=0;
+        if(thigh) {
+          hip=-.46+.42*effort*swing-.42*fold;
+          thigh.rotation.x=hip;
+          forward+=.59*Math.sin(hip);
+          down-=.59*Math.cos(hip);
+        }
+        // 从抬蹄轨迹反求两段骨骼的转角，伸展到极限时让蹄自然离地。
+        const bend=(front?1:-1)*Math.acos(clamp(
+          (forward*forward+down*down-upper*upper-lower*lower)/(2*upper*lower),-1,1));
+        const pitch=-Math.atan2(forward,down)-Math.atan2(lower*Math.sin(bend),upper+lower*Math.cos(bend));
+        arm.rotation.x=pitch-hip;
+        joint.rotation.x=bend;
+        hoof.rotation.x=fold*(.62+.37*swing)-pitch-bend;
       }
     },
   };

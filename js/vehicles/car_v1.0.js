@@ -26,18 +26,23 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   const p=places.p, upper=places.roofPoints||[], discs=trees.concat(extras);
   const bottom=places.bottom||[];
   const pyramids=places.pyramids||[];
-  function insert(x0,z0,x1,z1,id) {
+  const paving=new Map();
+  function insert(x0,z0,x1,z1,id,index=cells) {
     for(let j=tile(z0);j<=tile(z1);j++) for(let i=tile(x0);i<=tile(x1);i++) {
       const k=key(i,j);
-      if(!cells.has(k)) cells.set(k,[]);
-      cells.get(k).push(id);
+      if(!index.has(k)) index.set(k,[]);
+      index.get(k).push(id);
     }
   }
   for(const points of [p,upper]) {
     for(let i=0;i<points.length;i+=9) {
       const x=points[i],u=points[i+3],v=points[i+6];
       const z=points[i+2],a=points[i+5],b=points[i+8];
-      insert(Math.min(x,u,v),Math.min(z,a,b),Math.max(x,u,v),Math.max(z,a,b),points===p?i:i+p.length);
+      const x0=Math.min(x,u,v), z0=Math.min(z,a,b), x1=Math.max(x,u,v), z1=Math.max(z,a,b);
+      insert(x0,z0,x1,z1,points===p?i:i+p.length);
+      // 只收录主体模型中朝上的水平铺面，跳过屋顶层、碰撞代理与零碎装饰。
+      if(points===p && i<places.surfaceEnd && p[i+1]===p[i+4] && p[i+1]===p[i+7] &&
+         (a-z)*(v-x)-(u-x)*(b-z)>=6) insert(x0,z0,x1,z1,i,paving);
     }
   }
   discs.forEach(({x,z,r},i)=>insert(x-r,z-r,x+r,z+r,-1-i));
@@ -100,15 +105,26 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     }
     return y;
   }
-  function ground(x,z) {
+  function baseGround(x,z) {
     // 跑道是可落地的实心路面，不作为架空桥面登记。
     const runway=SITE.runway;
     if(Math.abs(x-runway.x)<=13 && Math.abs(z-runway.z)<=105) return runway.h+.403;
     return Math.max(getHeight(x,z),deckAt(x,z));
   }
+  function ground(x,z,base=baseGround(x,z)) {
+    const ids=paving.get(key(tile(x),tile(z)));
+    if(!ids) return base;
+    let h=base;
+    for(const i of ids) {
+      const y=p[i+1];
+      // 与碰撞检测共用可跨越高度，禁止从低台逐层叠加爬上墙顶。
+      if(y>h && y<base+1.28 && touchesTriangle(x,z,0,p,i)) h=y;
+    }
+    return h;
+  }
   function solid(x,z,r=0.5,height=3.45) {
-    const y=ground(x,z);
-    return top(x,z,r,y+1.28,y+height)>-Infinity;
+    const y=baseGround(x,z);
+    return top(x,z,r,y+1.28,ground(x,z,y)+height)>-Infinity;
   }
   function dry(x,z) {
     if(deckAt(x,z)>-Infinity) return true;
@@ -136,8 +152,8 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     return true;
   }
   function buildingAt(x,z) {
-    const y=ground(x,z);
-    return top(x,z,0.5,y+1.28,y+3.45,true)>-Infinity;
+    const y=baseGround(x,z);
+    return top(x,z,0.5,y+1.28,ground(x,z,y)+3.45,true)>-Infinity;
   }
   return {solid,buildingAt,top,ground,deckAt,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
 }
@@ -414,10 +430,17 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
     v.roll = lerp(v.roll, Math.atan2(hR - hL, HW * 2), k);
   };
 
+  const hub=new THREE.Vector3();
   v.sync = function (dt) {
     group.position.copy(v.pos);
     v.lean = lerp(v.lean, v.steer * clamp(v.speed / dims.maxF, 0, 1) * dims.lean, 1 - Math.exp(-dt * 8));   // 摩托过弯时压弯
     group.rotation.set(-v.pitch, v.yaw, v.roll + v.lean);
+    // 前后轮跨越石板边沿时，按实际轮心校正俯仰滞后造成的下陷。
+    for(const wheel of wheels) {
+      hub.copy(wheel.position).multiply(group.scale).applyQuaternion(group.quaternion);
+      const floor=grid.ground(v.pos.x+hub.x,v.pos.z+hub.z);
+      group.position.y=Math.max(group.position.y,floor+dims.wheelR-hub.y);
+    }
     const spin = (v.speed * dt) / dims.wheelR;
     for (let i = 0; i < wheels.length; i++) {
       wheels[i].rotation.x += spin;

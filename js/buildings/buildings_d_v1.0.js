@@ -273,6 +273,7 @@ function gardenCourt(b,s,scene) {
   }
   // 水院移栽的树木用低矮的树池收口，避免树干直接穿过青石板。
   for(const [x,z,r] of [[-30,-37,3.7],[30,-42,3.8],[-60,-39,3],[44,-46,3],[61,-29,2.9],[57,-44,3.3]]) {
+    b.decks.push({x:s.x+x,z:s.z+z,y:y+.827,radius:r,range:r});
     d.cyl(r,r,.32,x,.42,z,border,12);
     d.cyl(r-.31,r-.31,.087,x,.74,z,moss,12);
     for(let j=0;j<12;j++) {
@@ -1017,13 +1018,159 @@ function buildChinaGarden(b, s, scene) {
 }
 
 // ---------- 清真寺：穹顶大殿、宣礼塔、庭院回廊、净礼喷泉 ----------
-function buildMosque(b, s) {
+function mosqueMarbleFloor() {
+  // 4×4 块石板共用一张纹理，逐块错开纹理采样位置与走向。
+  const size=512, pixels=new Uint8ClampedArray(size*size*4);
+  for(let j=0;j<size;j++) for(let i=0;i<size;i++) {
+    const tx=i>>7, tz=j>>7, u=((i&127)+.5)/128, v=((j&127)+.5)/128;
+    const seed=hash2(tx+17,tz);
+    const x=tx*5+u, z=tz*5+v;
+    const cloud=fbm(x*3,z*3,6);
+    const drift=fbm(x*1.6,z*1.6,6)-.5;
+    const phase=u*(seed>.5?1:-1)+v*.68+seed*8+drift*.88;
+    const d=Math.abs(phase-Math.round(phase));
+    const vein=(1-smoothstep(0,.026,d))*42+(1-smoothstep(0,.135,d))*19;
+    const seam=Math.min(u,v,1-u,1-v)<.008;
+    const shade=seam?68:seed*9+(cloud-.5)*32+vein*(.45+cloud);
+    const p=(j*size+i)*4;
+    pixels[p]=251-shade;
+    pixels[p+1]=249-shade*.94;
+    pixels[p+2]=243-shade*.78;
+    pixels[p+3]=255;
+  }
+  const map=new THREE.DataTexture(new Uint8Array(pixels.buffer),size,size);
+  map.encoding=THREE.sRGBEncoding;
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.repeat.set(36/4,29/4);
+  map.generateMipmaps=true;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.magFilter=THREE.LinearFilter;
+  map.anisotropy=4;
+  map.needsUpdate=true;
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(72,58),new THREE.MeshPhongMaterial({
+    map, specular:0x222222, shininess:38
+  }));
+  floor.rotation.x=-Math.PI/2;
+  floor.receiveShadow=true;
+  return floor;
+}
+
+function mosqueFountain(scene,b,stone,gold,pool) {
+  // 以池面为局部零点，沿用八角池的碰撞底座。
+  const trim=b.detail(0,1.8,0);
+  const rim=[[6.44,-.28],[6.64,-.19],[6.64,.09],[6.51,.22],[5.73,.22],[5.58,.1],[5.58,-.27]];
+  trim.add(new THREE.LatheGeometry(rim.map(p=>new THREE.Vector2(...p)),8),stone);
+  trim.cyl(6.61,6.61,.065,0,-.35,0,gold,8);
+  trim.cyl(.47,.92,1.12,0,-.06,0,stone,16);
+  trim.cyl(.68,.68,.13,0,.96,0,gold,16);
+  trim.cyl(1.55,.53,.64,0,1.09,0,stone,16);
+  trim.cyl(1.58,1.58,.09,0,1.73,0,gold,16);
+  trim.cyl(1.48,1.48,.05,0,1.82,0,pool,32);
+  trim.cyl(.28,.53,.42,0,1.87,0,gold,16);
+
+  const group=new THREE.Group();
+  group.name='穹顶大殿 · 庭院喷泉';
+  group.position.set(trim.ox,trim.oy,trim.oz);
+  group.scale.setScalar(trim.unit);
+  scene.add(group);
+  const water=new THREE.MeshPhongMaterial({color:0x92e5fa,specular:0xffffff,
+    shininess:46,transparent:true,opacity:.78,depthWrite:false});
+  const core=new THREE.Mesh(new THREE.CylinderGeometry(.087,.21,1,12).translate(0,.5,0),water);
+  core.position.y=2.25;
+  group.add(core);
+  const jets=[];
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8, x=Math.sin(a), z=Math.cos(a), outer=i%2===0;
+    const point=(r,h)=>new THREE.Vector3(x*r,h,z*r);
+    if(outer) trim.cyl(.14,.25,.17,x*5.16,-.04,z*5.16,gold,10);
+    else trim.ball(.34,x*1.22,1.58,z*1.22,stone,1,1.03,1,1);
+    // 外圈向内喷，花盏向外洒水。控制点决定抛物线的高度。
+    const path=outer?
+      new THREE.QuadraticBezierCurve3(point(5.16,0),point(3.65,5),point(2.14,0)):
+      new THREE.QuadraticBezierCurve3(point(1.36,1.86),point(2.76,2.92),point(4.16,0));
+    const stream=new THREE.Mesh(new THREE.TubeGeometry(path,32,outer?.055:.069,7),water);
+    group.add(stream);
+    jets.push({path,stream,outer,a});
+  }
+  const foam=new THREE.MeshBasicMaterial({color:0xe2fbff,transparent:true,opacity:.8,depthWrite:false});
+  const drops=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),foam,16*16+96);
+  const rings=new THREE.InstancedMesh(new THREE.RingGeometry(.93,1,32).rotateX(-Math.PI/2),foam,32);
+  for(const mesh of [drops,rings]){
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled=false;
+    group.add(mesh);
+  }
+  const p=new THREE.Vector3(), matrix=new THREE.Matrix4();
+  function update(t,focus){
+    group.visible=Math.hypot(focus.x-group.position.x,focus.z-group.position.z)<480;
+    if(!group.visible)return;
+    const height=3.35+.68*Math.sin(t*1.52)+.28*Math.sin(t*2.7);
+    core.scale.y=height;
+    let n=0;
+    function bead(x,y,z,r){
+      drops.setMatrixAt(n++,matrix.makeScale(r,r*1.42,r).setPosition(x,y,z));
+    }
+    // 主喷顶端散开的水珠沿重力轨迹回落。
+    for(let i=0;i<96;i++){
+      const f=(t*.62+i*.618)%1, a=i*2.4, r=(.22+hash2(i,1)*1.1)*f;
+      const h=2.25+height*(.78+.22*hash2(i,2));
+      bead(r*Math.sin(a),h+.87*f-(h-.99)*f*f,r*Math.cos(a),.027+.046*(1-f));
+    }
+    jets.forEach(({path,stream,outer,a},i)=>{
+      const scale=outer?1+.21*Math.sin(t*1.52+2*a):1;
+      stream.scale.y=scale;
+      for(let j=0;j<12;j++){
+        const f=(t*(outer ? .48 : .72)+j/12+i*.37)%1;
+        path.getPoint(f,p);
+        const spread=.04+.105*f*f;
+        bead(p.x+spread*Math.cos(j*4),p.y*scale,p.z+spread*Math.sin(j*4),.037);
+      }
+      const end=path.v2;
+      for(let j=0;j<4;j++){
+        const f=(t*2.3+j*.25+a)%1;
+        bead(end.x+.38*f*Math.cos(j*2+a),.94*f*(1-f),end.z+.38*f*Math.sin(j*2+a),.043);
+      }
+      for(let j=0;j<2;j++){
+        const f=(t*.91+j*.5+i*.31)%1, r=.08+.65*f;
+        rings.setMatrixAt(i*2+j,matrix.makeScale(r,1,r).setPosition(end.x,.018,end.z));
+      }
+    });
+    drops.instanceMatrix.needsUpdate=rings.instanceMatrix.needsUpdate=true;
+  }
+  update(0,group.position);
+  return {update};
+}
+
+function buildMosque(b, s, scene) {
   const k=s.scale, y=s.h-.3*k;
   const WALL = col(0xf7f1e4), WALL_D = col(0xe3d9c4), DOME = col(0xfffdf7), DOME_L = col(0xf6f4ef);
   const PAVE = col(0xf6f2e9), DARK = col(0x3d4a52), GREEN = col(0x2f7d5b);
   const A = (lx, lz, ry = 0) => b.at(s.x+lx*k,y,s.z+lz*k,ry,k);
   // 谢赫扎耶德大清真寺的白色洋葱穹顶、金色新月与叶形柱头。
   const pearl=col(0xfffcf2), brass=col(0xce9c43), pool=col(0x269eaf);
+  // 独立湖心石台。保留水面和湖床，步行与船只共用台面的实际轮廓。
+  b.at(s.x,s.h,s.z);
+  const baseDepth=s.h-LAKES[1].level+LAKES[1].depth+1;
+  function terrace(width,back,front) {
+    const w=width*k, d=(front-back)*k, z=(front+back)*k/2;
+    b.deck(w,d,0,0,z);
+    b.box(w-.72,baseDepth-.62,d-.72,0,-baseDepth,z,col(0xc6baa3));
+    b.box(w-.2,.18,d-.2,0,-.62,z,GREEN);
+    b.box(w,.44,d,0,-.44,z,PAVE);
+    for(const side of [-1,1]) {
+      b.box(.45,.035,d,side*(w/2-1.2),0,z,GREEN);
+      b.box(.13,.035,d,side*(w/2-1.7),0,z,brass);
+    }
+  }
+  terrace(112,-54,65);
+  terrace(54,65,81);
+  // 临水边沿的嵌石线在正门处断开，留出靠船入口。
+  for(const sign of [-1,1]) {
+    for(const [x,z,w] of [[28,-53.4,56],[41.5,64.4,29],[15.5,80.4,23]]) {
+      b.box(w*k,.04,.45,sign*x*k,0,z*k,GREEN);
+      b.box(w*k,.04,.13,sign*x*k,0,z*k-Math.sign(z)*.5,brass);
+    }
+  }
   function finial(x,y0,z,k=1) {
     const a=b.overhead(x,y0,z);
     a.cyl(.073*k,.15*k,2.56*k,0,0,0,brass,12);
@@ -1063,6 +1210,11 @@ function buildMosque(b, s) {
   // 庭院与净礼喷泉
   A(0, 30);
   b.box(72, 0.4, 58, 0, 0, 0, PAVE);
+  // 石面介于原碰撞台面与花枝嵌石之间。
+  const floor=mosqueMarbleFloor();
+  floor.scale.setScalar(k);
+  floor.position.set(s.x,y+.412*k,s.z+30*k);
+  scene.add(floor);
   // 院坪上的花枝嵌石。每片叶由两色石材拼出。
   const mosaic=b.detail();
   for(const sign of [-1,1]) for(let i=0;i<7;i++) {
@@ -1078,13 +1230,12 @@ function buildMosque(b, s) {
   }
   for(const sign of [-1,1]) {
     b.box(9.83,.49,87,sign*44,0,-19, WALL_D);
-    b.detail().box(8.82,.12,85.8,sign*44,.48,-19,pool);
+    b.box(8.82,.12,85.8,sign*44,.48,-19,pool);
     for(let j=-5;j<=5;j++) b.detail().box(8.8,.015,.05,sign*44,.6,-19+j*7.7,pearl);
   }
   b.cyl(6.5, 7, 1.2, 0, 0.4, 0, WALL_D, 8);
   b.cyl(5.6, 5.6, 0.3, 0, 1.5, 0, pool, 8);
-  b.cyl(0.6, 0.8, 3, 0, 1.2, 0, WALL, 8);
-  b.ball(0.9, 0, 4.6, 0, DOME_L, 1, 1, 1, 0);
+  const fountain=mosqueFountain(scene,b,pearl,brass,pool);
 
   // 主殿：台基 + 殿身 + 鼓座 + 大穹顶 + 四角小穹顶
   A(0, -22);
@@ -1210,4 +1361,5 @@ function buildMosque(b, s) {
   const rng = mulberry32(1912);
   for (const [lx, lz] of [[-52, 10], [52, 10], [-52, 52], [52, 52], [-20, 76], [20, 76]]) palmTree(b,s.x+lx*k,s.h,s.z+lz*k,rng()*6.283,(9+rng()*3)*k);
   for (const [lx, lz] of [[-44, -44], [44, -44]]) roundTree(b,s.x+lx*k,s.h,s.z+lz*k,1.4*k,GREEN);
+  return fountain;
 }

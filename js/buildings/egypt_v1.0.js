@@ -375,7 +375,7 @@ function buildLuxor(b,s,scene) {
   b.box(31,0.36,length,0,0,length/2,sun);
   const pavers=b.detail();
   for (let dz=1;dz<length;dz+=3) pavers.box(13.6,0.032,0.075,0,0.26,dz,sand);
-  for (const side of [-1,1]) pavers.box(0.46,0.06,length,6.82*side,0.26,length/2,shade);
+  for (const side of [-1,1]) b.box(0.46,0.06,length,6.82*side,0.26,length/2,shade);
   for (const side of [-1,1]) {
     for (let dz=12;dz<length-5;dz+=10.6) {
       const z=start+dz*k;

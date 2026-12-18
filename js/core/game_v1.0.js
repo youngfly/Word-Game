@@ -124,7 +124,7 @@ async function boot() {
   const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
   await progress(56,'搭建城镇与地标');
-  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, qiniandian } = buildLandmarks(scene);
+  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian } = buildLandmarks(scene);
   await progress(80,'布置灯光与载具');
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
@@ -950,6 +950,7 @@ async function boot() {
     for (const m of mills) m.rotation.z -= dt * 1.1;
     waterClock.update(clockH,time,focus);
     waterworks.update(time,focus);
+    fountain.update(time,focus);
     boats.update(time);
     lakeBoat.update(time);
     const ev = volcano.update(time, dt, focus);

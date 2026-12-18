@@ -90,7 +90,7 @@ const views = [
   ['dashuifa','大水法 · 远瀛观',0,12,0,111,-.19,.245],
   ['dashuifa','大水法 · 十狗逐鹿',0,5,21,43,.34,.29],
   ['dashuifa','大水法 · 十三级喷水塔',31,8,21,34,1.05,.35],
-  ['mosque','翡翠湖东岸 · 穹顶大殿',-30,12,0,247,.94,.52],
+  ['mosque','翡翠湖心 · 湖上清真寺',-30,12,0,247,.94,.52],
   ['mosque','穹顶大殿 · 花石庭院',0,12,-1,57,.22,.11],
   ['mosque','穹顶大殿 · 宣礼塔',36,34,-46,49,1.86,.18],
   ['savanna','草原村寨 · 茅舍',0,4.8,38,25,3.29,.13],
@@ -127,6 +127,7 @@ const views = [
   ['pagoda','山寺宝塔',0,23,0,78,0.51,0.18],
   ['japan','天守阁',0,32,-42,125,0.33,0.16],
   ['japan','本丸与护城河',0,2,0,422,0.47,0.75],
+  ['japan','护城河 · 环流与浮樱',85,-3,131,69,1.21,.45],
   ['japan','大手门与城桥',0,8,106,80,0.3,0.14],
   ['japan','樱吹雪 · 御道',0,4.1,30,23,0,0.015],
   ['japan','白砂枯山水',60,1,45,52,0.14,0.86],
@@ -205,7 +206,7 @@ const sandstorm=buildSandstorm(scene);
 let lastStormFrame=0;
 const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
 const trees = buildTrees(scene,terrain);
-const {places,buildingDetails,waterClock,waterworks,launch,qiniandian}=buildLandmarks(scene);
+const {places,buildingDetails,waterClock,waterworks,fountain,launch,qiniandian}=buildLandmarks(scene);
 const grid=buildObstacleGrid(places);
 const jetboat=createJetboat(scene,grid,JET_BERTH);
 const aside=document.querySelector('aside'),tourHelp=aside.textContent;
@@ -268,6 +269,7 @@ function draw() {
     qiniandian.update(key==='garden' && panorama ? target : camera.position,draw);
     waterClock.update(12,t,target);
     waterworks.update(t,target);
+    fountain.update(t,target);
     for (const m of buildingDetails) {
       const sphere = m.geometry.boundingSphere;
       m.visible = sphere.center.distanceTo(target) < sphere.radius+400;
@@ -275,7 +277,7 @@ function draw() {
     const flowing=key==='source' || views[select.selectedIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
-    if (flowing || blowing || animateWind || launch.active) draw();
+    if (flowing || blowing || animateWind || launch.active || key==='mosque') draw();
   });
 }
 function show(i) {

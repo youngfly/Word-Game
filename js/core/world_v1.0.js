@@ -371,7 +371,7 @@ const SITES = [
   {id:'dashuifa',name:'大水法',...courtSite(-125,164),r1:77,r2:120,clear:44,arrivalRadius:60},
   {id:'machu',name:'马丘比丘',x:564,z:-1438,h:165,r1:119,r2:222,seg:31,clear:64,arrivalRadius:109},
   {id:'moai',name:'摩艾石像岛',x:RAPA.x/WORLD_SCALE,z:RAPA.z/WORLD_SCALE-52,h:13,r1:94,r2:125,clear:32,arrivalRadius:38},
-  {id:'maya',name:'库库尔坎金字塔',x:-1780,z:1010,r1:94,r2:147,clear:56,arrivalRadius:79},
+  {id:'maya',name:'库库尔坎金字塔',x:-1780,z:1010,scale:2,r1:188,r2:294,clear:132,arrivalRadius:158},
   // 美洲：峡谷聚落、农牧带、南湾交通枢纽
   { id:'mesa', name:'台地石城', x:-1290,z:481,r1:82,r2:162,clear:34 },
   { id:'farm', name:'农场', x:-1020,z:1520,r1:112,r2:200,clear:24 },
@@ -386,7 +386,8 @@ const SITES = [
     scale:AVENUE.scale,r1:190,r2:280,seg:114,h:32,clear:84,ang:0,arrivalRadius:184 },
   { id:'luxor', name:'卢克索神庙',x:AVENUE.x,z:AVENUE.z+149*AVENUE.scale,
     scale:AVENUE.scale,r1:164,r2:254,seg:136,h:32,clear:74,ang:Math.PI,arrivalRadius:178 },
-  { id:'mosque', name:'穹顶大殿',x:320,z:1070,scale:2,r1:178,r2:280,h:16,clear:120,ang:0,arrivalRadius:142 },
+  { id:'mosque', name:'湖上清真寺',x:LAKES[1].x/WORLD_SCALE,z:LAKES[1].z/WORLD_SCALE,
+    scale:2,r1:160,r2:180,h:LAKES[1].level+1.8,clear:120,ang:0,arrivalRadius:142 },
   { id:'savanna', name:'草原村寨',x:1190,z:1330,r1:95,r2:158,clear:23 },
   { id:'beach', name:'沙滩',x:Math.sin(BEACH_ANG)*(rBeach-64),z:Math.cos(BEACH_ANG)*(rBeach-64),r1:144,r2:223,h:1.6,clear:18,ang:BEACH_ANG },
   ...GROTTOES,
@@ -490,7 +491,7 @@ const ROADS = [
   [gatePoint(SITE.farm,0,82),planPoint(-916,1708),planPoint(-813,1794),[PORT_X, SITE.runway.z-115]],
   [[PORT_X+55,SITE.runway.z-110],[PORT_X+55,SITE.runway.z+97],
     [PORT_X+77,SITE.runway.z+196],[PORT_X+25,SITE.harbor.z-102],[PORT_X+25,SITE.harbor.z+42]],
-  [gatePoint(SITE.mosque,0,59*SITE.mosque.scale),planPoint(320,1160),planPoint(405,1160),planPoint(570,1010),planPoint(623,885),planPoint(680,794),planPoint(873,777),planPoint(1000,783),planPoint(1160,753),planPoint(1375,670),planPoint(1450,618),planPoint(1560,580),planPoint(1560,385),gatePoint(SPHINX,0,53),gatePoint(SPHINX,0,33)],
+  [planPoint(320,1160),planPoint(405,1160),planPoint(570,1010),planPoint(623,885),planPoint(680,794),planPoint(873,777),planPoint(1000,783),planPoint(1160,753),planPoint(1375,670),planPoint(1450,618),planPoint(1560,580),planPoint(1560,385),gatePoint(SPHINX,0,53),gatePoint(SPHINX,0,33)],
   [planPoint(1450,618),planPoint(1485,748),planPoint(1470,866),planPoint(1720,866)],
   [[SITE.simbel.x+40*SIMBEL_SCALE,SITE.simbel.z],[1470*WORLD_SCALE,SITE.simbel.z],planPoint(1470,866)],
   [[AVENUE.x,SITE.karnak.z+74*AVENUE.scale],[AVENUE.x,AVENUE.z],[AVENUE.x,SITE.luxor.z-67*AVENUE.scale]],
@@ -533,11 +534,9 @@ function applySites(h, x, z) {
   if(margin<160) h=lerp(h,SITE.desert.h,(1-smoothstep(56,160,margin))*smoothstep(0,4,h));
   for (const s of SITES) {
     // 院内平地共用园区标高，避免相邻院落的过渡坡重复压低山寺台基。
-    if(s.grotto || (s.court && s!==SITE.pagoda)) continue;
+    if(s===SITE.mosque || s.grotto || (s.court && s!==SITE.pagoda)) continue;
     if (Math.abs(x-s.x) > s.r2 || Math.abs(z-s.z) > s.r2+(s.seg || 0)) continue;
-    // 翡翠湖东岸只抬升干地，保留湖盆和原有水线。
-    let w = siteBlend(s, x, z);
-    if(s===SITE.mosque && w>0) w*=smoothstep(1+LAKE_SHORE,1.1,lakeDist(LAKES[1],x,z));
+    const w = siteBlend(s, x, z);
     if (w > 0) h = lerp(h, s.h, w);
   }
   // 邻近站点的缓坡不延伸到塔基下方，留出一个网格的插值余量。

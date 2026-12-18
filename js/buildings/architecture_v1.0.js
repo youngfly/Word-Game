@@ -54,7 +54,7 @@ class BuildingBuilder extends SolidGeometry {
       const isBamboo=name==="bamboo";
       if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items);
       const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
-        name==='datePalm'?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
+        (name==='datePalm' || name==='palm')?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
       scatter(scene,geos[name],material,items,[],null,isBamboo?64:800);
       this.plantSamples[name]??=items[0];
     }
@@ -345,7 +345,7 @@ function buildLandmarks(scene) {
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
   const waterworks=buildDashuifa(places,SITE.dashuifa,scene);
   plantCourtGroves(places);
-  buildMosque(places, SITE.mosque);
+  const fountain=buildMosque(places, SITE.mosque, scene);
   buildMesaTown(places, SITE.mesa);
   buildGrassVillage(places,SITE.savanna,scene);
   buildRapaNui(places,scene,SITE.moai);
@@ -358,10 +358,11 @@ function buildLandmarks(scene) {
   scene.add(places.mesh(MAT));
   places.addPlants(scene);
   // 渲染网格完成后才并入碰撞代理，避免简化外壳穿出雕塑。
+  places.surfaceEnd=places.p.length;
   const first=places.p.length/9;
   places.collision.bottom.forEach((y,i)=>places.bottom[first+i]=y);
   for(const n of places.collision.p) places.p.push(n);
   places.collision=null;
   const buildingDetails = places.addDetails(scene);
-  return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks, qiniandian };
+  return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian };
 }

@@ -18,18 +18,19 @@
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       flex-direction: column; background: #fbeedd; z-index: 20;
-      font-size: 20px; letter-spacing: 3px; color: #b08a66;
+      --bar-width: min(480px, 84vw);
+      font-size: clamp(25px, 3.4vw, 34px); font-weight: 600; letter-spacing: 3px; color: #996d48;
     }
     #loadingBar {
-      appearance: none; border: 0; width: min(300px, 76vw); height: 10px;
-      margin: 20px 0 10px; border-radius: 10px; overflow: hidden; background: #efdbc3;
+      appearance: none; border: 0; width: var(--bar-width); height: clamp(14px, 1.7vw, 18px);
+      margin: 26px 0 14px; border-radius: 10px; overflow: hidden; background: #efdbc3;
     }
     #loadingBar::-webkit-progress-bar { background: #efdbc3; }
     #loadingBar::-webkit-progress-value { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
     #loadingBar::-moz-progress-bar { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
     #loading small {
-      display: flex; justify-content: space-between; width: min(300px, 76vw);
-      color: #896345; font-size: 13px; letter-spacing: 1px; font-variant-numeric: tabular-nums;
+      display: flex; justify-content: space-between; gap: 12px; width: var(--bar-width);
+      color: #896345; font-size: clamp(16px, 2vw, 20px); font-weight: 500; letter-spacing: 1px; font-variant-numeric: tabular-nums;
     }
 
     .overlay {

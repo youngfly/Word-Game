@@ -66,6 +66,13 @@ function createWorldMap(grid, host, miniHost, travel) {
         const wl = waterLevelAt(x, z), depth = wl - h;                  // 当地水面与水深
         let r, gg, b;
         const k = (py * BASE_PX + px) * 4;
+        // 湖心石台位于原湖床上方，按可通行轮廓绘制到大小地图。
+        if(depth>0 && Math.abs(x-SITE.mosque.x)<SITE.mosque.r2 &&
+          Math.abs(z-SITE.mosque.z)<SITE.mosque.r2 && grid.deckAt(x,z)>wl) {
+          const color=solid(x,z)?[183,124,78]:[247,233,201];
+          d[k]=color[0]; d[k+1]=color[1]; d[k+2]=color[2]; d[k+3]=255;
+          continue;
+        }
         if (depth>0) {
           const water=mapWaterColor(mapWaterDepth(x,z,depth));
           const snow=mapSourceSnow(x,z,h);
@@ -154,7 +161,7 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,u,v);
       g.fillStyle=color; g.fillText(label,u,v);
     }
-    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z),'#214e48',18);
+    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[1]?34:0),'#214e48',18);
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
       ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[-49,23],

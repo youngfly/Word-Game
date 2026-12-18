@@ -12,7 +12,7 @@ function wardrobeCatalog() {
     suit('racer','赤焰车手','竞速','红黑连体赛服，配掀起面罩的头盔、方格袖章和 7 号背标。',[0xde2c25,0xe93728,0x252838,0x171c28,0xffedc9,0xcb2921],true,true),
     suit('alpine','极光雪客','滑雪','冰蓝绗缝夹克、紫色毛线帽、雪镜与橙色登山包。',[0x67d7e6,0x389bbc,0x344084,0x332457,0xff9137,0x6765a0],true,true),
     suit('western','暮野牛仔','西部','宽檐毡帽和红方巾，搭配皮马甲、牛仔裤与盘绳。',[0x9b512b,0xefd5a0,0x3e678a,0x562d21,0xf7bd51,0x86452c],false),
-    suit('kimono','夜樱和服','日式','藤紫交领和服，配樱花簪、金绳桃红腰带与蝴蝶结。交叠长裙垂至脚踝，金边裙摆绣有樱花。',[0x5c3688,0x8651ae,0x492c70,0x301e50,0xffce67,0xfff2dd]),
+    suit('kimono','夜樱和服','日式','男款深靛蓝直身和服，配短发、浅色交领和低束角带。背后点缀银白樱纹，下摆绣有淡色落樱。',[0x23385b,0x30496b,0x192b46,0x101c31,0xbca16c,0xeee9de]),
     suit('aegean','爱琴月桂','古希腊','月桂金冠、象牙白褶衣和海蓝单肩披巾，配圆形肩扣与绑带凉鞋。',[0xfff4dc,0x2359ad,0xfff4dc,0x754023,0xf5b939,0xffc69a],false),
     suit('orbit','星轨远征','宇航员','白色舱外服搭配透明球形面罩、胸前控制盒和双罐生命维持背包。',[0xf0f4fc,0xdde8f3,0xe8edf4,0x233b5a,0xff7027,0xadbfd4],true,true),
     {key:'traveler',name:'海岛旅行者',tag:'原装',text:'黄色棒球帽、橙色短袖和背着卷毯的绿色旅行包。'}
@@ -21,10 +21,10 @@ function wardrobeCatalog() {
 
 // 五瓣花同时用在发簪、袖面和衣摆。花心沿布面法向略微抬起。
 function sakuraMotif(b,x,y,z,r,normal=1) {
-  const pink=col(0xffa9c8),blush=col(0xffdfeb);
+  const silver=col(0xa7bdd5),white=col(0xe4ebf2);
   for(let j=0;j<5;j++) {
     const a=j*2*Math.PI/5;
-    b.oval(x-Math.sin(a)*r*.56,y+Math.cos(a)*r*.56,z,r*.31,r*.51,r*.15,j%2?pink:blush,a,10);
+    b.oval(x-Math.sin(a)*r*.56,y+Math.cos(a)*r*.56,z,r*.31,r*.51,r*.15,j%2?silver:white,a,10);
   }
   b.oval(x,y,z+normal*r*.14,r*.23,r*.23,r*.13,col(0xffbc43),0,10);
 }
@@ -77,19 +77,8 @@ function outfitHat(b,{key,coat,dark,accent,sleeve},hair) {
     for(let j=-1;j<=1;j++) b.bevel(.064,.036,.013,j*.091,.091,-.719,col(0x6ad9ee));
   } else if(key==='kimono') {
     b.oval(0,.239,-.097,.55,.332,.535,hair,0,32);
-    b.oval(0,.478,-.342,.341,.239,.254,hair,0,28);
-    b.oval(0,.375,-.397,.316,.088,.226,col(0xe84676));
-    for(const s of [-1,1]) b.oval(s*.287,.281,.321,.25,.119,.157,hair,-s*.45);
-    b.seam([[-.43,.385,-.425],[0,.48,-.45],[.551,.581,-.423]],.018,accent);
-    b.oval(.556,.582,-.423,.043,.043,.043,accent);
-    sakuraMotif(b,.427,.341,.26,.149);
-    sakuraMotif(b,.531,.213,.223,.081);
-    sakuraMotif(b,.238,.405,-.567,.101,-1);
-    for(let j=0;j<3;j++) {
-      const x=.531+j*.038;
-      b.cyl(.009,.009,.181+j*.04,x,.04-j*.04,.159,accent,8);
-      b.oval(x,.032-j*.04,.159,.023,.045,.024,white);
-    }
+    b.oval(-.103,.334,.316,.339,.127,.174,hair,.22,24);
+    b.oval(.289,.297,.295,.195,.108,.151,hair,-.42,24);
   } else if(key==='jade') {
     b.oval(0,.27,-.065,.538,.31,.544,hair);
     b.oval(0,.535,-.2,.225,.197,.21,hair);
@@ -175,25 +164,17 @@ function outfitBody(b,{key,coat,dark,accent,sleeve}) {
       b.seam([[s*.209,1.585,.418],[s*.336,1.408,.319],[s*.487,1.347,0],[s*.401,1.412,-.446]],.036,dark);
     }
   } else if(key==='kimono') {
-    const obi=col(0xe94272),fold=col(0xa52358);
-    // 左襟压在右襟上，交叠处收进宽腰带。
+    // 交领延伸到低束的角带，背后收成扁结。
     for(const s of [-1,1]) {
-      const edge=[[s*.205,2.139,.18],[s*.192,2.035,.296],[0,1.857,.343+s*.019],[-s*.303,1.617,.239]];
+      const edge=[[s*.205,2.139,.18],[s*.192,2.035,.296],[0,1.857,.343+s*.019],[-s*.215,1.62,.249],[-s*.342,1.374,.153]];
       b.seam(edge,.059,dark);
       b.seam(edge.map(([x,y,z])=>[x-s*.035,y+.019,z+.043]),.024,ivory);
     }
-    b.profile([[1.234,.453],[1.267,.478],[1.553,.471],[1.611,.452]],obi,.76);
-    for(const y of [1.278,1.429,1.563]) b.profile([[y,.484],[y+.023,.484]],accent,.76);
-    b.oval(0,1.449,.367,.079,.056,.03,ivory);
-    for(const s of [-1,1]) {
-      b.oval(s*.19,1.573,-.399,.24,.162,.098,fold,s*.23);
-      b.oval(s*.207,1.591,-.429,.21,.132,.09,obi,s*.23);
-      b.oval(s*.15,1.335,-.385,.105,.201,.063,obi,s*.34);
-      b.seam([[s*.055,1.557,-.52],[s*.19,1.569,-.52],[s*.344,1.624,-.493]],.011,accent);
-      sakuraMotif(b,s*.268,1.897,-.267,.075,-1);
-    }
-    b.bevel(.174,.21,.17,0,1.446,-.496,accent);
-    sakuraMotif(b,0,1.551,-.587,.068,-1);
+    b.profile([[1.222,.454],[1.25,.473],[1.378,.473],[1.404,.45]],dark,.76);
+    for(const y of [1.254,1.363]) b.profile([[y,.476],[y+.012,.476]],accent,.76);
+    b.bevel(.284,.147,.074,0,1.312,-.367,sleeve);
+    b.bevel(.086,.154,.086,0,1.312,-.382,dark);
+    sakuraMotif(b,0,1.891,-.324,.109,-1);
   } else if(key==='jade') {
     b.profile([[1.28,.44],[1.38,.48],[1.47,.441]],dark,.73);
     b.profile([[1.373,.482],[1.401,.479]],accent,.735);
@@ -269,7 +250,6 @@ function outfitSleeve(b,{key,sleeve,dark,accent},side) {
   }
   if(key==='kimono') {
     b.profile([[-.43,.167],[-.346,.19],[-.064,.185],[.072,.155],[.12,.005]],sleeve,1.14);
-    for(const s of [-1,1]) sakuraMotif(b,side*.023,-.175,s*.211,.08,s);
     return;
   }
   b.profile([[-.425,.128],[-.35,.158],[-.07,.182],[.066,.151],[.12,.002]],sleeve,1.09);
@@ -286,10 +266,6 @@ function kimonoCuff(b,{coat,sleeve,accent},side) {
   b.profile([[-.391,.201],[-.316,.219],[-.055,.18],[.068,.124],[.094,.005]],sleeve,1.21);
   b.profile([[-.413,.184],[-.4,.21],[-.327,.223]],coat,1.21);
   b.profile([[-.348,.224],[-.326,.224]],accent,1.21);
-  for(const s of [-1,1]) {
-    sakuraMotif(b,side*.034,-.194,s*.249,.096,s);
-    sakuraMotif(b,-side*.065,-.086,s*.209,.049,s);
-  }
 }
 function outfitLeg(b,{key,pants,accent,dark},side) {
   if(key==='aegean') {
@@ -360,17 +336,16 @@ function makeKimonoSkirt(person,{coat,pants,dark,accent}) {
       if(i && j) indices.push(k-n-2,k-1,k,k-n-2,k,k-n-1);
     }
   };
-  strip(0,tau,0,.84,coat);
-  strip(0,tau,.84,.87,accent);
+  strip(0,tau,0,.86,coat);
+  strip(0,tau,.86,.87,accent);
   strip(0,tau,.87,.96,pants);
   strip(0,tau,.96,.976,accent);
   strip(0,tau,.976,1,dark);
   // 斜向衣襟压在内层之上。
   strip(-.061,.065,0,.96,dark,.009);
   strip(-.025,.015,0,.96,accent,.014);
-  const pink=col(0xffa8c6),blush=col(0xffdeec);
-  for(const [a,t,r] of [[-.91,.62,.103],[-.54,.73,.061],[-1.33,.76,.048],
-    [2.25,.72,.077],[2.62,.59,.106],[3.04,.71,.055],[3.46,.42,.053],[.82,.46,.073]]) {
+  const pink=col(0xa7bdd5),blush=col(0xeadde6);
+  for(const [a,t,r] of [[-.91,.72,.075],[-.56,.79,.043],[2.62,.74,.069],[2.92,.66,.038]]) {
     for(let j=0;j<5;j++) {
       const phi=j*tau/5;
       const middle=vertex(a+Math.sin(phi)*r,t-Math.cos(phi)*r*.5,.023,pink);
@@ -412,7 +387,7 @@ function makeKimonoSkirt(person,{coat,pants,dark,accent}) {
       const lx=lerp(l.thigh.x,l.foot.x,lower),rx=lerp(r.thigh.x,r.foot.x,lower);
       const lz=lerp(l.thigh.z,l.foot.z,lower),rz=lerp(r.thigh.z,r.foot.z,lower);
       const spread=smoothstep(0,.56,t);
-      const width=lerp(.448,(rx-lx)*.5+.246+.036*t,spread);
+      const width=lerp(.448,(rx-lx)*.5+.246+.008*t,spread);
       const stride=Math.abs(lz-rz);
       const depth=.333+.024*t+spread*(.075*stride+.045);
       let px=x*(width+offset);

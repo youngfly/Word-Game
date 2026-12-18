@@ -137,6 +137,8 @@ function buildPerson(scene, outfit=null) {
       b.bevel(.085,.061,.23,side*.177,-.247,.012,blue);
     });
     part(knee,b=>{
+      // 弯曲时用圆润的关节衔接大腿和小腿。
+      b.oval(0,0,0,.154,.15,.164,outfit?.pants || blue);
       if(outfit) return outfitBoot(b,outfit);
       b.profile([[-.45,.118],[-.346,.168],[-.136,.16],[.022,.16],[.104,.008]],blue,1.09);
       b.cyl(.177,.184,.089,0,-.435,0,navy,22);
@@ -162,6 +164,8 @@ function buildPerson(scene, outfit=null) {
       b.cyl(.165,.165,.022,0,-.383,0,cream,20);
     });
     part(elbow,b=>{
+      const covered=outfit?.long || outfit?.key==='kimono';
+      b.oval(0,0,0,.122,.12,.122,covered?outfit.sleeve:skin);
       if(outfit?.key==='kimono') return kimonoCuff(b,outfit,side);
       if(outfit && outfit.long) {
         b.profile([[-.423,.114],[-.28,.142],[-.058,.15],[.036,.124],[.079,.008]],outfit.sleeve);
@@ -203,8 +207,10 @@ function buildRider(parent, mount) {
       leg.knee.rotation.z=-side*.16;
       leg.ankle.rotation.x=-.49;
     }
-    arm.shoulder.rotation.x = horse ? -1.08 : -1.48;
-    arm.elbow.rotation.x = -0.38;
+    // 上臂略向后收，前臂向前，手仍朝向缰绳或车把。
+    const bend=horse ? .69 : jet ? .54 : .61;
+    arm.shoulder.rotation.x = (horse ? -1.08 : -1.48)+(bend-.38)*.5;
+    arm.elbow.rotation.x = -bend;
   }
   p.group.visible = false;
   return p.group;
@@ -303,29 +309,50 @@ function createWalker(scene, grid, start, blockers) {
     return 'walk';
   };
 
+  const limbs=[[model.legL,model.armL,-1],[model.legR,model.armR,1]];
   w.sync = function (dt, state = 'walk') {
-    const speed=Math.abs(w.speed)/moveScale,run=smoothstep(1.65,5.6,speed);
-    const k=clamp(speed/1.65,0,1)*lerp(.54,1,run);
+    const speed=Math.abs(w.speed)/moveScale,run=smoothstep(3.3,5.6,speed);
+    const k=clamp(speed/3.3,0,1);
     // 和服采用小步快走，只改骨骼动画，不影响实际速度。
     const kimono=!!model.skirt?.mesh.parent;
-    if(state==='walk') w.phase+=dt*speed*Math.sqrt(moveScale)*Math.PI/lerp(.79,1.55,run)*(kimono?1.25:1);
-    const sw = Math.sin(w.phase) * k * 0.75;                           // 迈腿摆臂
-    const knee = Math.max(0, Math.sin(w.phase + 1.2)) * k * 0.9;       // 抬腿时膝盖弯曲
-    const elbow = (0.35 + Math.max(0, Math.sin(w.phase * 1 + 0.8)) * 0.5) * k;   // 跑步时手肘弯曲
-    for (const [leg, s] of [[model.legL, 1], [model.legR, -1]]) {
-      leg.hip.rotation.x = sw * s * (kimono ? .52 : 1);
-      leg.knee.rotation.x = -knee * Math.max(0, s * Math.sin(w.phase)) * (kimono ? .55 : 1);
-      leg.ankle.rotation.x = knee * 0.3;
-    }
-    for (const [arm, s] of [[model.armL, -1], [model.armR, 1]]) {
-      arm.shoulder.rotation.x = sw * s * 0.8;
-      arm.shoulder.rotation.z = 0;
-      arm.elbow.rotation.x = elbow;
-      arm.wrist.rotation.x = 0;
+    let bob=0;
+    if(state==='walk') {
+      w.phase+=dt*(w.speed/moveScale)*Math.PI/lerp(.98,1.2,run)*(kimono?1.25:1);
+      const stride=k*lerp(.39,.51,run)*(kimono ? .62 : 1);
+      const reach=Math.cos(w.phase)*stride, cycle=Math.sin(w.phase);
+      // 双脚经过身体正下方时髋部最高，跨步时降低，支撑脚不随身体浮起。
+      const flight=run*.135*(1-smoothstep(0,.62,Math.abs(cycle)));
+      const stance=Math.sqrt(.994**2-reach*reach)-1-k*(.012+.05*run)*cycle*cycle;
+      bob=stance+flight;
+      for(const [leg,arm,side] of limbs) {
+        const swing=Math.max(0,-side*cycle);
+        const lift=k*lerp(.18,.43,run)*swing*swing*(kimono ? .57 : 1);
+        const forward=side*reach-lift*.38, down=1+stance-lift;
+        // 从目标脚踝位置反求髋与膝的角度。+Z 朝前，膝盖朝前、小腿向后折。
+        const thigh=-leg.knee.position.y, shin=-leg.ankle.position.y;
+        const knee=Math.acos(clamp((forward*forward+down*down-thigh*thigh-shin*shin)/(2*thigh*shin),-1,1));
+        const hip=-Math.atan2(forward,down)-Math.atan2(shin*Math.sin(knee),thigh+shin*Math.cos(knee));
+        leg.hip.rotation.x=hip;
+        leg.knee.rotation.x=knee;
+        leg.ankle.rotation.x=-hip-knee+lift*(1.1-side*Math.cos(w.phase));
+
+        // 同侧腿前伸时上臂后摆，前臂始终向前屈，跑动时收紧肘部。
+        const swingArm=side*Math.cos(w.phase-.12);
+        const bend=.21+k*(.36+.79*run-.16*swingArm);
+        arm.shoulder.rotation.x=.32*bend+k*(.48+.38*run)*swingArm;
+        arm.shoulder.rotation.z=side*(.08+.07*k);
+        arm.elbow.rotation.x=-bend;
+        arm.wrist.rotation.x=.09*k;
+      }
+    } else {
+      for(const [,arm] of limbs) {
+        arm.shoulder.rotation.z=0;
+        arm.wrist.rotation.x=0;
+      }
     }
     if (state==='jump') {
       const lift=smoothstep(-3.9,3.9,w.vy);
-      for(const [leg,arm,side] of [[model.legL,model.armL,-1],[model.legR,model.armR,1]]) {
+      for(const [leg,arm,side] of limbs) {
         leg.hip.rotation.x=-.24-lift*(side<0 ? .78 : .24);
         leg.knee.rotation.x=.48+lift*.64;
         leg.ankle.rotation.x=.18;
@@ -345,7 +372,6 @@ function createWalker(scene, grid, start, blockers) {
       }
     }
     if(kimono) model.skirt.fit();
-    const bob=state==='walk'?Math.abs(Math.sin(w.phase))*.12*k:0;
     group.position.set(w.pos.x, w.pos.y + bob, w.pos.z);
     group.rotation.set(0, w.yaw, 0);
   };

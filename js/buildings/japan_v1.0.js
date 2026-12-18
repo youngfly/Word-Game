@@ -199,6 +199,7 @@ function zenCourt(b,s) {
   b.box(48,3.3,0.79,0,0,-17,JPN.plaster);
   b.box(49,0.39,1.36,0,3.25,-17,JPN.edge);
   b.box(48,0.51,4.8,0,0,19,JPN.wood);
+  b.deck(46,4.8,0,.63,19);
   for(let i=-11;i<=11;i++) {
     rake.box(1.97,0.12,4.8,i*2,0.51,19,P.wood);
     if(i%2===0) rake.box(0.38,3.32,0.93,i*2,0,-17,JPN.wood);

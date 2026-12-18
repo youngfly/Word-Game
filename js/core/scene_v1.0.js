@@ -453,7 +453,7 @@ function bedTexture() {
   waterBed.needsUpdate=true;
   return waterBed;
 }
-function surfaceLight(shader, strength, river=false) {
+function surfaceLight(shader, strength, river=false, moat=false) {
   shader.uniforms.uBed={value:bedTexture()};
   shader.uniforms.uBedScale={value:1/(N1*CELL)};
   Object.assign(shader.uniforms,{uWet:WIND.rain,uLight:waterLight,uSky:waterSky});
@@ -461,12 +461,12 @@ function surfaceLight(shader, strength, river=false) {
     '#include <project_vertex>','vWater=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
   shader.fragmentShader='uniform sampler2D uBed; uniform float uBedScale; varying vec3 vWater; uniform float uWet; uniform vec3 uLight,uSky;\n'+
     shader.fragmentShader.replace('#include <output_fragment>',`
-      vec3 eye=cameraPosition-vWater;
+      vec3 eye=${moat?"-moatView*mat3(viewMatrix)":"cameraPosition-vWater"};
       float proximity=1.-smoothstep(110.,940.,length(eye));
-      vec2 qWater=${river?'vec2(vSide*37.,vFlow-uTime*3.6)':'vWater.xz-vec2(1.1,0.54)*uTime'};
+${moat ? '      vec2 m=vWater.xz; vec2 rippleN=moatWaves;' : `      vec2 qWater=${river?'vec2(vSide*37.,vFlow-uTime*3.6)':'vWater.xz-vec2(1.1,0.54)*uTime'};
       vec2 m=qWater+0.67*sin(qWater.yx*.59)+1.6*cos(qWater.xy*.21);
       vec2 rippleN=vec2(sin(dot(m,vec2(1.76,.88))),cos(dot(m,vec2(.64,2.37))));
-      rippleN+=0.48*sin(m.yx*4.35+cos(m.xy*1.82));
+      rippleN+=0.48*sin(m.yx*4.35+cos(m.xy*1.82));`}
       if(uWet>.02 && length(eye)<100.) {
         vec2 drop=vWater.xz*.89;
         float phaseDrop=fract(uTime*1.8+fract(sin(dot(floor(drop),vec2(37.7,68.9)))*113.));
@@ -581,6 +581,97 @@ function buildWater(scene) {
   return { update(t) { uniforms.uTime.value = t; } };
 }
 
+// 四段直道和四个四分之一圆共用一条环流坐标。南岸向西流，过弯后沿西岸向北。
+const MOAT_SPEED=2.65;
+function moatWater(scene,clock) {
+  const mat=new THREE.MeshLambertMaterial({color:0x268f9a,transparent:true,opacity:.9});
+  const core=MOAT.inner-9,turn=(MOAT.inner+MOAT.outer)/2-core;
+  const length=8*core+2*Math.PI*turn;
+  const path={value:new THREE.Vector3(core,turn,length)};
+  moatPetals(scene,clock,path);
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.uTime=clock;
+    shader.uniforms.moatOrigin={value:new THREE.Vector2(SITE.japan.x,SITE.japan.z)};
+    shader.uniforms.moatPath=path;
+    shader.fragmentShader=`
+      uniform float uTime;
+      uniform vec2 moatOrigin;
+      uniform vec3 moatPath;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 localWater=vWater.xz-moatOrigin;
+      vec2 quadrant=abs(localWater);
+      float core=moatPath.x;
+      vec2 bend=max(quadrant-core,vec2(0.));
+      float arc=atan(bend.y,max(.00001,bend.x));
+      float run=min(quadrant.y,core)+arc*moatPath.y+core-min(quadrant.x,core);
+      if(localWater.x<0.) run=.5*moatPath.z-run;
+      if(localWater.y<0.) run=moatPath.z-run;
+      float across=length(bend)-moatPath.y;
+      float wall=max(quadrant.x,quadrant.y)-core-moatPath.y;
+      float bank=smoothstep(9.,19.,abs(wall));
+      float midFlow=1.-smoothstep(10.,24.,abs(across));
+      vec2 outward=normalize(sign(localWater)*bend);
+      vec2 tangent=vec2(-outward.y,outward.x);
+      // 整数波数让首尾相位连续。快慢两层流线在河心和岸边交替显现。
+      float phase=6.2831853*(run-${MOAT_SPEED}*uTime)/moatPath.z;
+      float slow=6.2831853*(run-1.43*uTime)/moatPath.z;
+      float widthCoord=across+.57*sin(phase*17.+across*.19)+.28*cos(slow*29.-across*.38);
+      float swirl=sin(widthCoord*.61+phase*23.)+cos(widthCoord*1.31-slow*11.);
+      float ripples=sin(phase*141.+widthCoord*1.24+sin(phase*53.)+1.6*swirl);
+      float eddy=cos(slow*87.-widthCoord*2.36+.54*sin(widthCoord*1.8));
+      float streak=sin(widthCoord*3.52+phase*35.+.7*eddy+swirl)
+                  +.67*sin(across*2.05-phase*51.+ripples-2.6*swirl);
+      float glintWeight=.64+.36*sin(phase*42.+across*.82+1.8*swirl);
+      float glints=glintWeight*smoothstep(1.21,2.04,streak+.56*ripples+.22*eddy);
+      // Lambert 材质未启用环境贴图时，Three 不上传 cameraPosition。
+      vec3 moatView=(viewMatrix*vec4(vWater,1.)).xyz;
+      float fade=1.-smoothstep(210.,860.,length(moatView));
+      diffuseColor.rgb*=1.+.13*sin(widthCoord*.83+slow*13.)+.085*mix(eddy,ripples,midFlow);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.23,.19),.42*bank);
+      diffuseColor.rgb+=vec3(.21,.36,.38)*glints*fade;
+      vec2 moatWaves=tangent*(ripples+.41*eddy)+outward*(.6*streak+.55*eddy);
+    `);
+    surfaceLight(shader,'0.096',false,true);
+  };
+  return mat;
+}
+
+// 在展开的水道上布置花瓣，顶点按与水纹相反的坐标变换卷回方环。
+function moatPetals(scene,clock,path) {
+  const g=new GeoBuilder(),rng=mulberry32(862),pink=col(0xffb6cc);
+  for(let cluster=0;cluster<94;cluster++) {
+    const start=rng()*path.value.z,lane=(rng()-.5)*27;
+    for(let j=0;j<7;j++) {
+      const u=start+8*rng(),v=lane+1.4*Math.sin(j)+rng(),a=rng()*Math.PI;
+      const p=(x,z)=>[u+x*Math.cos(a)-z*Math.sin(a),.065,v+x*Math.sin(a)+z*Math.cos(a)];
+      panel(g,p(-.19,0),p(.05,.12),p(.23,0),p(.05,-.12),rng()<.61?pink:P.white);
+    }
+  }
+  const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.uTime=clock;
+    shader.uniforms.moatPath=path;
+    shader.vertexShader='uniform float uTime; uniform vec3 moatPath;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      float quarter=moatPath.z*.25;
+      float run=position.x+${MOAT_SPEED}*uTime;
+      float section=mod(run,quarter);
+      float core=moatPath.x;
+      float r=moatPath.y+position.z+.47*sin(position.x*.48+uTime*1.1+position.z*.35);
+      float angle=clamp((section-core)/moatPath.y,0.,1.57079633);
+      vec2 p=vec2(min(quarter-section,core),min(section,core))+r*vec2(cos(angle),sin(angle));
+      float a=floor(mod(run,moatPath.z)/quarter)*1.57079633;
+      vec2 world=mat2(cos(a),sin(a),-sin(a),cos(a))*p;
+      vec3 transformed=vec3(world.x,position.y,world.y);
+    `);
+  };
+  const petals=g.mesh(mat,false);
+  petals.name='天守阁 · 护城河浮樱';
+  petals.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),MOAT.outer*Math.SQRT2);
+  petals.position.set(SITE.japan.x,MOAT.level,SITE.japan.z);
+  scene.add(petals);
+}
+
 // ---------- 湖面：每个湖有自己的水面高度（都高于海平面），所以各自铺一张水面 ----------
 // 湖岸线带噪声、不是正圆，所以沿每个方向向外找到水面与地形的交点，水面网格贴着真实岸线走，
 // 多出来的一点边被湖岸挡住，不会悬在空中
@@ -630,7 +721,7 @@ function buildLakes(scene) {
     const a=MOAT.inner-3, b=MOAT.outer;
     panel(canal,[-a,0,a],[-b,0,b],[b,0,b],[a,0,a],P.water);
   }
-  const moat=canal.mesh(mat,false);
+  const moat=canal.mesh(moatWater(scene,uniforms.uTime),false);
   moat.name='天守阁 · 护城河';
   scene.add(moat);
   return { update(t) { uniforms.uTime.value = t; } };
@@ -1592,28 +1683,45 @@ function treeGeos() {
   return { bamboo:cane,maple,birch:birch.geometry(),cherry:cherry.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
 }
 
-function palmTree(b, x, y, z, ry, h) {
+function palmTree(b, x, y, z, ry, h, distant=false) {
   if(b.plant) return b.plant('palm',x,y,z,h/8,ry);
   b.at(x, y, z, ry);
   b.cyl(0.32, 0.5, h, 0, 0, 0, P.wood, 6);
-  for (let j = 1; j < 6; j++) {
+  for (let j = 1; !distant && j < 6; j++) {
     const radius = 0.54 - j * 0.03;
     b.cyl(radius, radius, 0.13, 0, j * h / 6, 0, P.woodL, 6);
   }
-  // 两层拱形叶片
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6, upper = i % 2;
-    const point = (r, y, t) => [r * Math.sin(a) + t * Math.cos(a), h + y, r * Math.cos(a) - t * Math.sin(a)];
-    const root = point(0, 0, 0), mid = point(2, 0.65 + upper, 0);
-    const tip = point(5 - upper, -1.5 + upper * 2, 0);
-    for (const side of [-1, 1]) {
-      const edge = point(2, 0.28 + upper, side * 0.86);
-      const c = upper ? P.leafL : P.palm;
-      const ends = side > 0 ? [root, tip] : [tip, root];
-      b.tri(ends[0], mid, edge, c).tri(mid, ends[1], edge, c);
+  // 三圈叶冠交错展开，叶脊两侧向下折，外层老叶比新叶更长、更低。
+  const steps=distant?2:7;
+  for(const [count,angle,length,drop,width,color] of [
+    [9,0,5.1,-1.92,1.04,0x34834d],[8,.36,4.56,-.16,1.07,0x54a447],[6,.71,3.15,1.48,.87,0x87bf48]
+  ]) {
+    const n=distant?count-2:count;
+    for(let i=0;i<n;i++) {
+      const a=angle+i*2*Math.PI/n+.061*Math.sin(i*7), sin=Math.sin(a),cos=Math.cos(a);
+      const reach=length+.29*Math.cos(i*4+angle), tip=drop+.29*Math.sin(i*5);
+      const green=col(color).multiplyScalar(.94+.1*Math.sin(i*2));
+      const dark=green.clone().multiplyScalar(.81);
+      let prev;
+      for(let j=0;j<=steps;j++) {
+        const t=j/steps, r=reach*t, arch=4*t*(1-t);
+        const level=h+tip*t+arch*1.36;
+        const w=width*Math.sqrt(arch)*(j%2?1:.91);
+        const point=side=>[r*sin+side*w*cos,level-Math.abs(side)*w*.46,r*cos-side*w*sin];
+        const row=[point(-1),point(0),point(1)];
+        if(prev) for(let k=0;k<2;k++) {
+          const c=k?green:dark;
+          if(j>1) b.tri(prev[k],row[k],prev[k+1],c);
+          if(j<steps) b.tri(prev[k+1],row[k],row[k+1],c);
+        }
+        prev=row;
+      }
     }
   }
-  b.ball(0.45, 0.3, h - 0.3, 0.2, P.woodD).ball(0.45, -0.3, h - 0.35, -0.2, P.woodD);
+  if(!distant) for(let i=0;i<5;i++) {
+    const a=i*2*Math.PI/5;
+    b.ball(.36,.51*Math.sin(a),h-.26-.19*(i%2),.51*Math.cos(a),P.woodD,1,1.18,1,0);
+  }
 }
 
 // 把实例按地块分组，便于视锥剔除
@@ -1869,6 +1977,19 @@ function buildTrees(scene,terrain) {
     if (h < waterLevelAt(x, z) + 1.0) continue;                            // 水里不长棕榈
     palms.push({ x, y: h - 0.3, z, s: 0.8 + rng() * 0.5, ry: rng() * 6.283, tint: 0.9 + rng() * 0.15 });
   }
+  // 非洲的低海拔沙岸沿原有椰树形成小片林带，独立随机序列不改变其他植被。
+  const coastRng=mulberry32(73108);
+  for(const tree of palms.slice()) {
+    if(districtAt(tree.x,tree.z).name!=='非洲' || tree.y>3.5) continue;
+    for(let i=0;i<3;i++) {
+      const a=coastRng()*Math.PI*2, r=8+coastRng()*18;
+      const x=tree.x+r*Math.sin(a), z=tree.z+r*Math.cos(a), h=getHeight(x,z);
+      if(h<1.35 || h>3.2 || h<waterLevelAt(x,z)+1 || getSlope(x,z)>.26 ||
+        districtAt(x,z).name!=='非洲' || nearSite(x,z,10)) continue;
+      if(palms.some(p=>(p.x-x)**2+(p.z-z)**2<64)) continue;
+      palms.push({x,y:h-.3,z,s:.8+coastRng()*.57,ry:coastRng()*Math.PI*2,tint:.88+coastRng()*.2});
+    }
+  }
   // 热带雨林：高大乔木 + 灌木，密度远高于普通森林
   tries = 0;
   while (jungles.length < 1900*WORLD_SCALE**2 && tries++ < 88000*WORLD_SCALE**2) {
@@ -1921,8 +2042,10 @@ function buildTrees(scene,terrain) {
   }
   scatter(scene,geos.jungle,mat,jungles,lod,canopy);
   scatter(scene,geos.bush,mat,bushes,lod);
-  const palm = palmGeo.geometry();
-  scatter(scene,palm,mat,palms,lod,palm);
+  const farPalm=new GeoBuilder();
+  palmTree(farPalm,0,0,0,0,8,true);
+  const palmMat=windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  scatter(scene,palmGeo.geometry(),palmMat,palms,lod,farPalm.geometry());
 
   const grassMat=windBend(mat.clone(),true);
   grassMat.side=THREE.DoubleSide;

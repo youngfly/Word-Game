@@ -1,6 +1,113 @@
 /* 赤岩峡谷三窟。局部 +Z 朝水，造像和山门共用基准面。 */
 'use strict';
 
+// 浮雕沿叶脊展开，各截面分别控制两侧宽度、弯曲和起伏。
+function caveLeaf(g,x,y,z,a,w,h,depth,c,shade,bend=0) {
+  const u=Math.sin(a),v=Math.cos(a);
+  let prev;
+  for(const [t,r,b] of [[0,.09,0],[.25,.81,.74],[.5,1,1],[.74,.62,.72],[1,.015,0]]) {
+    const row=[-1,0,1].map(side=>{
+      const dx=side*r*w+bend*t*t;
+      return [x+u*h*t+v*dx,y+v*h*t-u*dx,z+(side?.06:1)*depth*b];
+    });
+    if(prev) for(let j=0;j<2;j++) panel(g,prev[j],prev[j+1],row[j+1],row[j],j?c:shade);
+    prev=row;
+  }
+}
+
+function caveLotus(g,x,y,z,r,c,shade) {
+  for(let i=0;i<8;i++) caveLeaf(g,x,y,z,i*Math.PI/4,r*.22,r,.11*r,c,shade);
+  g.ball(.21*r,x,y,z+.09*r,shade,1,1,.63,0);
+}
+
+// 舟形龛楣嵌入岩面，龛底向内退，外缘留出两道雕刻线脚。
+function caveNiche(g,x,y,z,k,stone,pale,dark) {
+  g.at(x,y,z,0,k);
+  const arch=(a,r,d)=>[Math.sin(a)*r,.29+Math.cos(a)*r+.48*(1-Math.abs(Math.sin(a)))**2,d];
+  g.relief(0,-1.66,.04,2.94,1.96,dark);
+  for(let i=0;i<20;i++) {
+    const a=i*Math.PI/20-Math.PI/2,b=a+Math.PI/20;
+    g.tri([0,.29,.04],arch(a,1.5,.04),arch(b,1.5,.04),dark);
+    for(const [r,s,d,e,c] of [[1.46,1.56,.04,.52,stone],[1.56,1.72,.52,.55,pale],[1.72,1.91,.55,.02,stone]])
+      panel(g,arch(a,r,d),arch(b,r,d),arch(b,s,e),arch(a,s,e),c);
+  }
+  for(const side of [-1,1]) {
+    g.cyl(.145,.2,1.84,side*1.63,-1.54,.33,stone,8);
+    for(const h of [-1.59,.1]) g.box(.5,.19,.66,side*1.63,h,.29,pale);
+  }
+  g.box(3.91,.24,1.41,0,-1.79,.62,pale);
+  g.box(3.53,.19,1.23,0,-1.98,.55,stone);
+  g.add(new THREE.TorusGeometry(.84,.087,4,20),pale,g.xf(0,.86,.25));
+  g.loft(0,.57,[[-1.12,.94,.51],[-.27,.62,.41],[.21,.8,.38],[.48,.28,.32]],stone,10);
+  g.ball(.52,0,.91,.66,pale,.93,1.14,.93,1);
+  g.ball(.47,0,1.24,.59,stone,1.08,.71,1,1);
+  g.ball(.24,0,1.57,.61,stone);
+  for(const side of [-1,1]) {
+    g.ball(.095,side*.19,.98,1.1,dark,1.14,.34,.5);
+    g.cord([[side*.55,.13,.77],[side*.79,-.57,.84],[side*.12,-.74,1.18]],.17,pale,5);
+    g.ball(1,side*.56,-1.04,.77,pale,.78,.38,.61,1);
+  }
+  g.ball(.13,0,.83,1.1,stone,.69,1.31,.84);
+  for(let i=-3;i<=3;i++) caveLeaf(g,i*.38,-1.56,1.25,i*.09,.2,.46,.16,pale,stone);
+  g.at(0,0,0);
+}
+
+function caveOrnaments(g,style,wall,cy,stone,pale,dark,gold,red,green) {
+  if(style==='mogao') {
+    // 藻井式卷草边饰，洞口宝相花与内壁千佛彩塑。
+    const ivory=col(0xffd9a0),blue=col(0x295268);
+    for(let i=0;i<20;i++) {
+      const a=(i+.5)*Math.PI/20;
+      const pt=(t,r)=>[r*Math.cos(a+t),18+r*Math.sin(a+t),11.24];
+      const [x,y,z]=pt(0,17);
+      g.ball(1,x,y,z,i%2?green:blue,1.13,1.13,.14,1);
+      caveLotus(g,x,y,z+.15,.95,i%2?ivory:gold,i%2?gold:red);
+      for(const s of [-1,1]) {
+        const p=pt(s*.055,15.81);
+        caveLeaf(g,...p,-a+s*.57,.22,1.16,.13,green,blue);
+      }
+    }
+    for(const side of [-1,1]) {
+      for(let i=0;i<4;i++) {
+        const y=4.27+i*5.3,x=side*11.8;
+        g.relief(x,y-2.59,wall+.04,5.1,5.18,i%2?blue:green);
+        caveNiche(g,x,y,wall+.08,1.12,red,gold,green);
+      }
+      for(let j=0;j<3;j++) g.cord(Array.from({length:17},(_,i)=>{
+        const a=i*Math.PI/8;
+        return [side*(10.55+j*1.03+1.48*Math.sin(a)),21+i*.57,wall+.32];
+      }),.115,j===1?ivory:gold,24);
+    }
+  } else if(style==='longmen') {
+    for(let j=-12;j<=12;j++) {
+      const a=j*.156;
+      caveLeaf(g,10.36*Math.sin(a),cy+10.36*Math.cos(a),wall+.31,a,.81,1.71+.39*Math.cos(2*j),.44,pale,stone);
+    }
+    // 奉先寺崖壁上的宝盖、垂幔和小型供养像。
+    for(const side of [-1,1]) {
+      for(let j=0;j<4;j++) {
+        const x=side*(13.2+j*6.19),y=[17,22,20,18][j];
+        for(const [w,h,c] of [[5.4,0,stone],[6.25,.37,pale],[6.7,.69,stone]]) g.box(w,.34,2.2,x,y+h,wall+.91,c);
+        for(let n=-3;n<=3;n++) {
+          const h=.64+Math.abs(n)*.39;
+          caveLeaf(g,x+n*.83,y,wall+1.76,Math.PI,.4,h,.29,pale,stone);
+          g.ball(.125,x+n*.83,y-h,wall+1.8,pale);
+        }
+        caveNiche(g,x,27.23+.52*Math.cos(j*2),wall,1.33,stone,pale,dark);
+      }
+    }
+  } else {
+    for(let j=0;j<4;j++) for(let i=0;i<2;i++)
+      caveNiche(g,-17.5+i*4.1,8+j*4.64,wall,.99,stone,pale,dark);
+    for(const side of [-1,1]) for(let i=0;i<3;i++)
+      caveNiche(g,side*(13.37+3.56*i),27.56-i*.48,wall,.86,stone,pale,dark);
+  }
+  for(let i=0;i<36;i++) {
+    const a=i*Math.PI/18;
+    g.ball(.146,8.54*Math.sin(a),cy+8.54*Math.cos(a),wall+.69,gold);
+  }
+}
+
 function grottoHead(g,y,z,style,skin,hair,shade,ink) {
   const wide=style==='yungang',paint=style==='mogao',k=wide?1.1:1;
   const lip=paint?col(0xa5493a):shade;
@@ -26,6 +133,13 @@ function grottoHead(g,y,z,style,skin,hair,shade,ink) {
   g.loft(0,z,[[y+2.12,.2,.22,3.24],[y+2.37,.43,.52,3.3],[y+2.62,.35,.47,3.23],[y+3.78,.24,.26,3.12],[y+4.02,.38,.17,3.01]],skin,22);
   g.ball(1,0,y+1.31,z+3.02,lip,.79,.202,.19,2);
   g.cord([[-1.02,y+1.63,z+2.92],[-.49,y+1.44,z+3.17],[0,y+1.41,z+3.25],[.49,y+1.44,z+3.17],[1.02,y+1.63,z+2.92]],.047,ink);
+  // 白毫、眼尾和鼻翼下的细阴线。
+  for(const side of [-1,1]) {
+    g.cord([[side*.48*k,y+3.49,z+3.19],[side*1.34*k,y+3.65,z+3.01],[side*2.19*k,y+3.54,z+2.4]],.046,shade);
+    g.cord([[side*.11,y+2.14,z+3.3],[side*.17,y+1.88,z+3.2],[side*.25,y+1.7,z+3.18]],.058,skin);
+    g.cord([[side*3.25*k,y+3.66,z+.63],[side*3.09*k,y+3.24,z+.69],[side*3.19*k,y+2.69,z+.65]],.083,skin);
+  }
+  g.add(new THREE.TorusGeometry(.23,.038,5,20),shade,g.xf(0,y+4.52,z+3.18));
   g.ball(wide?.22:.145,0,y+4.52,z+3.18,paint?P.gold:skin,1,1,.68);
   g.ball(1,0,y+5.98,z-.21,hair,3.27*k,2.49,3.31,3);
   g.ball(1,0,y+8.03,z-.31,hair,1.81,1.23,1.93,2);
@@ -51,9 +165,23 @@ function grottoBuddha(g,style) {
   const base=col(paint?0x386d68:bare?0x927459:0x84755f);
   g.cyl(10,10.6,1.38,0,0,1,base,32);
   g.cyl(10.24,9.61,.44,0,1.38,1,trim,32);
-  for(let j=0;j<32;j++) {
-    const a=j*Math.PI/16;
-    g.ball(1,9.84*Math.sin(a),1.09,1+9.84*Math.cos(a),robe,.91,.71,.93);
+  // 双层仰覆莲，花瓣沿圆座外翻并向尖端收束。
+  for(let row=0;row<2;row++) for(let j=0;j<32;j++) {
+    const a=(j+row*.5)*Math.PI/16;
+    let last;
+    for(const [t,w,d] of [[0,.71,.11],[.35,1,.44],[.7,.78,.49],[1,.04,.23]]) {
+      const ring=[-1,0,1].map(i=>{
+        const u=a+i*w*.095,r=10.58+(row?-.24:.07)+d*(i?.36:1);
+        return [r*Math.sin(u),row?.88+t*.91:.89-.75*t,1+r*Math.cos(u)];
+      });
+      if(last) for(let i=0;i<2;i++) panel(g,last[i],last[i+1],ring[i+1],ring[i],row?(i?trim:robe):(i?base:shade));
+      last=ring;
+    }
+  }
+  g.cyl(10.94,10.94,.11,0,.82,1,trim,80);
+  for(let i=-16;i<=16;i++) {
+    const a=i*Math.PI/32;
+    g.ball(.105,10.99*Math.sin(a),.87,1+10.99*Math.cos(a),paint?jade:shade,1,1,1,0);
   }
   if(paint) {
     g.bevel(13,6.44,8,0,1.6,-1,base);
@@ -115,11 +243,31 @@ function grottoBuddha(g,style) {
     if(lifted) {
       g.ball(1,-7.45,16.63,6.69,skin,1.46,1.69,.71,2);
       for(let j=0;j<4;j++) g.ball(.349,-8.41+j*.66,18.38,6.75,skin,.96,[3.31,4.05,4.29,3.71][j],1,2);
+      for(let j=0;j<4;j++) {
+        const x=-8.41+j*.66;
+        for(const v of [18.11,18.83]) g.cord([[x-.18,v,7.01],[x,v-.04,7.098],[x+.18,v,7.01]],.019,shade,4);
+      }
+      g.cord([[-8.37,17.38,7.11],[-7.56,17.02,7.41],[-6.65,17.17,7.24]],.034,shade);
+      g.cord([[-7.74,15.63,7.25],[-7.11,16.43,7.4],[-6.67,16.58,7.3]],.034,shade);
       g.cord([[-6.81,16.05,7],[-5.94,16.89,7],[-5.65,17.93,6.99]],.386,skin);
     } else {
       const x=s*(paint?3.7:1.09),h=paint?10.09:7.25+.32*s;
       g.ball(1,x,h,6.6,skin,paint?1.43:2.06,.68,1.42,2);
       for(let j=0;j<4;j++) g.ball(.271,x+s*(j-1.5)*.5,h-.24,7.51,skin,paint?1:2.8,1,paint?3.46:1);
+    }
+  }
+  if(paint) {
+    // 袈裟织边沿垂领展开，花心与金线隔开，避免远景闪烁。
+    for(let i=-6;i<=6;i++) {
+      const x=i*.72;
+      const v=y-2.72-2.46+.068*x*x;
+      caveLotus(g,x,v,4.75-.045*x*x,.28,trim,jade);
+    }
+    for(const side of [-1,1]) {
+      for(let j=0;j<4;j++) {
+        const x=side*(2.38+j*.55);
+        g.ball(.206,x,2.59,8.87-j*.13,skin.clone().multiplyScalar(1.14),1,.62,.58);
+      }
     }
   }
   grottoHead(g,y,.73,style,skin,hair,shade,ink);
@@ -160,13 +308,31 @@ function grottoAttendant(g,x,z,k,rank,stone) {
       for(let i=0;i<5;i++) g.box(1.54,.29,.24,side*.83,7.04-.42*i,1.32,i%2?shade:stone);
     }
   }
+  for(const v of [-1,1]) {
+    for(let j=0;j<3;j++) {
+      const x=v*(strong?1.5:.45),y=(strong?7.81:9.72)+.21*(j-1);
+      g.cord([[x-v*.29,y,2.18],[x,y+.08,2.36],[x+v*.29,y+.06,2.16]],.078,stone,4);
+    }
+    if(strong) for(let j=0;j<4;j++)
+      caveLeaf(g,v*(1.62+j*.44),10.65,1.67,Math.PI-v*.26,.27,1.17-.16*j,.24,edge,stone);
+  }
   if(rank===3) {
     g.ball(1,0,13.64,0,shade,1.34,.79,1.16);
     g.ball(.62,0,14.41,0,shade);
     for(const v of [-1,1]) g.cord([[0,12.86,1.34],[v*.74,13.19,1.28],[v*.98,13.08,.99]],.11,shade);
   } else if(crown) {
     g.cyl(1.43,1.24,.73,0,13.45,0,shade,16);
-    for(let j=-2;j<=2;j++) g.cone(.42,2.3-.51*Math.abs(j),j*.55,13.78,.61,edge);
+    for(let j=-2;j<=2;j++) {
+      const x=j*.51,z=1.42-j*j*.092;
+      caveLeaf(g,x,13.66,z,j*.18,.43,2.14-.41*Math.abs(j),.19,edge,stone);
+      caveLeaf(g,x,13.81,z+.21,j*.18,.21,1.32-.25*Math.abs(j),.08,shade,stone);
+    }
+    for(const v of [-1,1]) {
+      g.add(new THREE.TorusGeometry(.26,.072,5,12),edge,g.xf(v*1.31,11.62,.24));
+      for(let j=0;j<10;j++) g.ball(.097,v*(1.37-.083*j),10.84-.42*j,1.39+.12*Math.sin(j),edge,1,1.18,1,0);
+      g.cord([[v*1.21,13.94,.12],[v*1.68,13.27,.14],[v*1.62,11.52,-.14],[v*2.24,10.43,.93]],.108,edge);
+    }
+    caveLotus(g,0,8.48,1.61,.64,edge,shade);
     g.ball(.37,0,14,1.16,stone);
   }
   g.at(0,0,0);
@@ -230,17 +396,11 @@ function buildGrotto(b,s,scene) {
       const a=i*.143;
       const ray=(r,d,h)=>[r*Math.sin(a+d),cy+r*Math.cos(a+d),wall+h];
       const tip=ray(12.4+.59*Math.cos(i*2),-.09*Math.sin(a),.66);
+      caveLeaf(g,...ray(10.38,0,.73),a,.66,2.83+.58*Math.cos(i*2),.48,pale,stone,-1.35*Math.sin(a));
       for(const side of [-1,1]) panel(g,ray(10.4,0,.41),ray(11.26,side*.062,.53),tip,ray(11.58,0,1.01),side===1?pale:stone);
     }
-    for(let j=0;j<4;j++) for(let i=0;i<2;i++) {
-      const x=-17.5+i*4.1,y=8+j*4.64;
-      g.ball(1,x,y,wall,dark,1.84,2.2,.34);
-      g.ball(.63,x,y+1,wall+.53,pale);
-      g.ball(1,x,y-.15,wall+.55,stone,.92,1.02,.57);
-      g.ball(1,x,y-1.08,wall+.51,pale,1.43,.53,.76);
-      g.box(3.21,.26,1.12,x,y-1.74,wall+.39,stone);
-    }
   }
+  caveOrnaments(g,s.id,wall,cy,stone,pale,dark,gold,red,green);
   if(paint) {
     // 半圆彩绘龛楣，洞内可从木柱之间直视北大像。
     for(let i=0;i<40;i++) {
@@ -302,7 +462,7 @@ function buildGrotto(b,s,scene) {
   solid.box(16,12,10,0,7,1,stone);
   solid.box(7,paint?11:9,7,0,18,.6,stone);
   // 前坪以石板铺地，两侧石栏在河岸方向留开口。
-  g.box(width*2,.48,31,0,-.37,7,stone);
+  b.box(width*2,.48,31,0,-.37,7,stone);
   for(let i=0;i<=7;i++) g.box(width*2,.016,.045,0,.118,10+i*1.7,dark);
   for(let i=-width+3;i<width;i+=3.2) g.box(.039,.014,12,i,.117,16,dark);
   for(const side of [-1,1]) {

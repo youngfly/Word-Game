@@ -34,7 +34,7 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     mogao:['🪷','赤岩峡谷上游，赭红袈裟的弥勒倚坐于彩绘穹窿下，双足踏莲。'],
     longmen:['🪷','峡谷中段，卢舍那大佛垂目含笑，弟子、菩萨与护法分立两侧。'],
     yungang:['🪷','峡谷下游，露天大佛偏袒右肩，沿肩带看细密的衣纹与石刻。'],
-    mosque:['🕌','翡翠湖东岸的白色大殿，穿过花石庭院可以望见四座宣礼塔。'],
+    mosque:['🕌','翡翠湖心的白色穹顶大殿，四座宣礼塔环绕花石庭院。可乘船在正门前的石台靠岸，也可从地图直接抵达。'],
     savanna:['🛖','茅草屋散布在稀树草原，屋外可以看见随风起伏的草浪。']
   };
   const tips = {
@@ -80,7 +80,7 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     terrain.push({name,icon,tag,text,site:{x:point.x,z:point.z,name,arrivalRadius:radius}});
   }
   LAKES.forEach((lake,i)=>landscape(lake,lake.name,'💧','湖泊',i
-    ?'峡谷下游的湖泊，水流穿过南岸继续奔向大海。'
+    ?'白色的湖上清真寺坐落在湖心，湖水从南岸继续奔向大海。'
     :'湖水从北侧雪山流入，向南进入赤岩峡谷。东西两岸分别是发射塔和湖畔小屋。',lake.r*1.12));
   landscape(STEPPE,STEPPE.name,'🌼','草甸','高地上野花与草叶交错，山脊上可以找到马丘比丘。');
   landscape(SAVANNA,SAVANNA.name,'🌾','草原','树木间隔开阔，风吹过时能看到草浪掠过村寨。');

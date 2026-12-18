@@ -9,10 +9,28 @@ header{top:22px;display:flex;align-items:center;justify-content:space-between}fo
 small{color:#c3cbd4;display:block;margin-top:12px}button,label{display:inline-block;cursor:pointer;font:inherit;background:#1b2330;color:inherit;border:1px solid #ffffff30;border-radius:10px;padding:9px 14px;margin:3px}
 [hidden]{display:none!important}#status{position:fixed;top:90px;left:50%;transform:translateX(-50%);max-width:90%;border-radius:10px;padding:10px 16px;background:#10141ceb;overflow-wrap:anywhere}
 button:hover,label:hover,button.active,label{background:#fac880;color:#222}strong{letter-spacing:1px}
+header,footer{width:fit-content;max-width:96%;background:#101824ed;box-shadow:0 4px 20px #11182724;border:1px solid #ffffff20;border-radius:16px;padding:5px 8px}
+header{top:14px;width:min(96%,1000px);padding-left:18px;gap:8px}strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30%}
+header label,nav,footer{white-space:nowrap}nav{display:flex;align-items:center;gap:2px}
+button,label{font-size:14px;padding:8px 13px;margin:2px;border-radius:9px}
+nav button{border-color:transparent;background:transparent}nav input{width:84px;accent-color:#fac880;cursor:pointer}
+nav span{font-size:13px;color:#d5dce6;margin-left:10px}footer{bottom:14px}footer small{margin:4px 0}
+body[data-light="studio"]{background:radial-gradient(ellipse at 48% 42%,#ada7a7,#827e80)}
+body[data-light="sun"]{background:linear-gradient(#95b8d8,#e1e8ec 60%,#cfc2ae)}
+body[data-light="game"]{background:linear-gradient(#7cadd5,#c5deec 60%,#baa88d)}
+@media(max-width:850px){header{flex-wrap:wrap;gap:0;top:6px}strong{max-width:60%}nav{order:3;flex-basis:100%;justify-content:center}#status{top:112px}}
+@media(max-width:550px){button,label{font-size:12px;padding:7px;margin:1px}nav input{width:58px}nav span{margin-left:4px}footer{bottom:6px}footer small{font-size:11px}}
 </style>
-<header><strong id="name">3D 素材预览</strong><label>打开 GLB<input id="file" type="file" accept=".glb" hidden></label></header>
+<header><strong id="name">3D 素材预览</strong>
+<nav id="lighting" aria-label="光照" hidden>
+ <button data-mode="studio" title="近似 Blender 环视图的四灯布光">摄影棚</button>
+ <button data-mode="sun">日光</button>
+ <button data-mode="game" title="游戏中晴天正午的灯光参数">游戏正午</button>
+ <span>亮度</span><input id="brightness" type="range" aria-label="灯光亮度" min="50" max="160" value="100" step="5" title="双击恢复默认亮度">
+</nav>
+<label>打开 GLB<input id="file" type="file" accept=".glb" hidden></label></header>
 <main id="intro"><h2>将 GLB 模型拖到这里</h2>或点击右上角「打开 GLB」选择文件<small>离线预览 · 支持 GLB 2.0 内嵌贴图和动画 · 文件保留在本机</small></main>
-<footer hidden id="bar"><button id="home">复位</button><button id="front">正面</button><button id="side">侧面</button><button id="torch" hidden>火炬特写</button><button id="turn">自动旋转</button><small>拖动旋转 · 滚轮缩放 · 双击复位</small></footer>
+<footer hidden id="bar"><button id="home">复位</button><button id="front">正面</button><button id="side">侧面</button><button id="head" hidden>头部环视</button><button id="torch" hidden>火炬特写</button><button id="turn">自动旋转</button><small>拖动旋转 · 滚轮缩放 · 双击复位</small></footer>
 <div hidden id="status" role="status"></div>
 <script id="preview-runtime">
 /* Three.js r149 · GLTFLoader · BufferGeometryUtils · meshoptimizer
@@ -4669,17 +4687,75 @@ const $=id=>document.getElementById(id),scene=new THREE.Scene(),cam=new THREE.Or
 const renderer=createRenderer(),canvas=renderer.domElement
 renderer.outputEncoding=THREE.sRGBEncoding
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.append(canvas)
-scene.add(new THREE.HemisphereLight(0xfff5ee,0xaabbde,1.35))
-function light(c,s,x,y,z){const l=new THREE.DirectionalLight(c,s);l.position.set(x,y,z);scene.add(l)}
-light(0xffedd2,2.25,-4,7,4);light(0xd4eaff,1,5,2,4);light(0xffdc99,1.7,2,4,-6)
+// Coordinates are Y-up. Match the four light directions in TennisPlayer/build.py.
+const setups={
+ // Split the broad key into a shadow source and a diffuse fill.
+ studio:{ambient:[0xfff5f6,0xffecf1,.58],lights:[
+  [0xffedef,.34,-1.6,1.82,2.4],[0xf0f7ff,.39,1.6,.72,1.2],
+  [0xf7faff,.50,-1.65,1.07,-1.25],[0xfff1e4,.75,1.3,1.62,-1.2],
+  [0xffede7,.43,-1.1,1.2,2.4]]},
+ sun:{ambient:[0xcfe4ff,0xffe1bc,.65],lights:[[0xffeed2,1.52,3,5,2]]},
+ // scene_v1.0.js at solar noon, clear sky, no rain or haze.
+ game:{ambient:[0xe2f2ff,0xbfa67e,.52],lights:[[0xfff0d2,.62,0,.92,.52]]}
+}
+const hemi=new THREE.HemisphereLight(),lamps=setups.studio.lights.map(()=>new THREE.DirectionalLight())
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(12,12),new THREE.ShadowMaterial({opacity:.23,depthWrite:false}))
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;floor.visible=false
+scene.add(hemi,...lamps,floor)
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
+renderer.shadowMap.autoUpdate=false
+const key=lamps[0]
+key.castShadow=true;key.shadow.mapSize.set(2048,2048)
+Object.assign(key.shadow.camera,{left:-1.12,right:1.12,top:1.12,bottom:-1.12,near:.1,far:7})
+key.shadow.camera.updateProjectionMatrix()
+key.shadow.bias=-.00012;key.shadow.normalBias=.0016
+let mode='studio'
+function illuminate(next){
+ mode=next
+ const {ambient,lights}=setups[mode],level=Number($('brightness').value)/100
+ hemi.color.set(ambient[0]);hemi.groundColor.set(ambient[1]);hemi.intensity=ambient[2]*level
+ lamps.forEach((l,i)=>{
+  l.visible=!!lights[i]
+  if(!l.visible)return
+  const [color,power,x,y,z]=lights[i]
+  l.color.set(color);l.intensity=power*level;l.position.set(x,y,z).setLength(4)
+ })
+ renderer.toneMapping=mode==='game'?THREE.NoToneMapping:THREE.ACESFilmicToneMapping
+ renderer.toneMappingExposure=mode==='studio' ? .77 : 1
+ floor.material.opacity=mode==='studio' ? .10 : .23
+ renderer.shadowMap.needsUpdate=true
+ document.body.dataset.light=mode
+ for(const btn of $('lighting').querySelectorAll('button')){
+  btn.classList.toggle('active',btn.dataset.mode===mode)
+  btn.setAttribute('aria-pressed',btn.dataset.mode===mode)
+ }
+ draw()
+}
+for(const btn of $('lighting').querySelectorAll('button'))btn.onclick=()=>illuminate(btn.dataset.mode)
+$('brightness').oninput=()=>illuminate(mode)
+$('brightness').ondblclick=()=>{$('brightness').value=100;illuminate(mode)}
 let mixer,item,yaw,pitch,zoom,spin=false,drag
-const focus=new THREE.Vector3()
+const focus=new THREE.Vector3(),portrait=new THREE.PerspectiveCamera(20,1,.01,30)
+let closeup=false
 function draw(){
  const ratio=innerWidth/innerHeight,h=1.24/zoom/Math.min(1,ratio)
- cam.top=h;cam.bottom=-h;cam.left=-h*ratio;cam.right=h*ratio;cam.updateProjectionMatrix()
- cam.position.setFromSphericalCoords(5,Math.PI/2-pitch,yaw).add(focus);cam.lookAt(focus);renderer.render(scene,cam)
+ const view=closeup?portrait:cam
+ if(closeup){
+  portrait.aspect=ratio
+  portrait.fov=2*Math.atan(.18/zoom/Math.min(1,ratio))*180/Math.PI
+ }else{
+  cam.top=h;cam.bottom=-h;cam.left=-h*ratio;cam.right=h*ratio
+ }
+ view.updateProjectionMatrix()
+ view.position.setFromSphericalCoords(closeup?1.38*item.scale.y:5,Math.PI/2-pitch,yaw).add(focus)
+ view.lookAt(focus)
+ if(mixer)renderer.shadowMap.needsUpdate=true
+ renderer.render(scene,view)
 }
-function reset(y=.84,p=.33){focus.set(0,0,0);yaw=y;pitch=p;zoom=1;spin=false;$('turn').classList.remove('active');draw()}
+function reset(y=.84,p=.33){
+ closeup=false;focus.set(0,0,0);yaw=y;pitch=p;zoom=1;spin=false
+ $('head').classList.remove('active');$('turn').classList.remove('active');draw()
+}
 onresize=()=>{renderer.setSize(innerWidth,innerHeight);draw()}
 reset();onresize()
 let request=0
@@ -4733,8 +4809,19 @@ async function openFile(file){
   mixer=next.animations.length?new THREE.AnimationMixer(next):null
   if(mixer)mixer.clipAction(next.animations[0]).play()
   $('torch').hidden=!next.getObjectByName('LibertyFire')
+  let player=false
+  next.traverse(o=>{
+   if(o.isMesh)o.castShadow=o.receiveShadow=true
+   if(/^Face.*complexion/.test(o.name))player=true
+  })
+  $('head').hidden=!player
+  floor.position.y=new THREE.Box3().setFromObject(next).min.y-.001
+  floor.visible=true
   scene.add(item=next);$('intro').hidden=true;$('bar').hidden=false;$('name').textContent=file.name
-  reset();message('')
+  $('lighting').hidden=false
+  closeup=false;illuminate(mode)
+  if(player)reset(0,.054);else reset()
+  message('')
  }catch(e){
   if(next&&next!==item)dispose(next)
   if(id!==request)return
@@ -4758,13 +4845,21 @@ canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag.clientX)*.008;pitc
 canvas.onlostpointercapture=()=>drag=null
 canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.25,Math.min(focus.lengthSq()?30:9,zoom*Math.exp(-e.deltaY*.001)));draw()}
 $('torch').onclick=()=>{
+ closeup=false
  const fire=item.getObjectByName('LibertyFire')
  fire.getWorldPosition(focus)
  focus.y+=item.scale.y*1.2
  yaw=.2;pitch=.08;zoom=.27/item.scale.y;draw()
 }
-$('home').onclick=canvas.ondblclick=()=>reset()
-$('front').onclick=()=>reset(0,0);$('side').onclick=()=>reset(Math.PI/2,0)
+$('home').onclick=canvas.ondblclick=()=>$('head').hidden?reset():reset(0,.054)
+$('head').onclick=()=>{
+ if(closeup)return reset(0,.054)
+ closeup=true;zoom=1;pitch=0
+ item.localToWorld(focus.set(0,1.59,-.038))
+ $('head').classList.add('active');draw()
+}
+function angle(y){if(closeup){yaw=y;pitch=0;draw()}else reset(y,0)}
+$('front').onclick=()=>angle(0);$('side').onclick=()=>angle(Math.PI/2)
 $('turn').onclick=()=>{$('turn').classList.toggle('active',spin=!spin)}
 const clock=new THREE.Clock()
 function animate(){
