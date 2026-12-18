@@ -163,7 +163,8 @@ function createWorldMap(grid, host, miniHost, travel) {
       lakeVillage:[26,27], garden:[-60,-1], qiniandian:[49,-8], haiyan:[50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-44,-29],
       farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
       savanna:[47,-25], desert:[-43,-28], sphinx:[76,-22], lighthouse:[-42,21], beach:[47,16],
-      karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[-58,-15]
+      mogao:[-55,-9], longmen:[-64,6], yungang:[-64,12],
+      karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[63,-17]
     };
     for (const s of destinations) {
       const u=px(s.x), v=py(s.z), [dx,dy]=offsets[s.id] || [0,24];

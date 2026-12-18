@@ -1,8 +1,8 @@
 /* 单人喷水推进快艇，局部 +Z 朝艇首，Y=0 为静水线。 */
 'use strict';
 
-const JET_DIMS=vehicleDynamics({HW:1.32,HL:3.22,draft:.62,stride:.55,maxF:19,maxBoost:29,maxR:3,
-  acc:5.4,brake:4.6,reverse:2.3,drag:.75,resistance:.003,radius:5,turn:2.2,response:12,camDist:13,camH:5.9});
+const JET_DIMS=vehicleDynamics({HW:1.32,HL:3.22,draft:.62,stride:.55,maxF:19,maxBoost:29,maxR:4.8,
+  acc:5.4,brake:4.6,reverse:3.5,drag:.75,resistance:.003,radius:5,turn:2.2,response:12,camDist:13,camH:5.9});
 
 function buildJetboatModel(scene) {
   const group=new THREE.Group(), b=new GeoBuilder();

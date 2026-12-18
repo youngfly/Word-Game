@@ -214,16 +214,6 @@ function gardenCourt(b,s,scene) {
     panel(d,[x,level,z],[x,level,z+h],[x+w,level,z+h],[x+w,level,z],c);
   }
   // 青石错缝铺地，主轴与两侧步道用浅色条石收边。
-  for(let row=0;row<104;row++) {
-    const z=row*1.25-65;
-    for(let i=-1;i<60;i++) {
-      const left=-75+(i+(row%2)*.5)*2.5, x=Math.max(-75,left);
-      const end=Math.min(75,left+2.5);
-      if(end<=x) continue;
-      const path=Math.abs(x+1.25)<5 || Math.abs(z-1)<5 || Math.abs(z-30)<3;
-      slab(x+.022,z+.022,end-x-.044,1.206,stone(path?light:grey));
-    }
-  }
   for(const sign of [-1,1]) {
     slab(sign*5-.32,-15,.64,79,border,.45);
     for(let i=0;i<39;i++) slab(sign*5-.17,-14+i*2,.34,1.91,ivory,.466);
@@ -264,7 +254,7 @@ function gardenCourt(b,s,scene) {
   function plant(list,x,z,size,h=.52) {
     list.push({x:s.x+x,y:y+h,z:s.z+z,s:size,ry:rng()*6.28,tint:.72+.47*rng()});
   }
-  for(const [cx,cz,rx,rz] of [[-45,-27,19,18],[44,-31,18,17],[-27,16,13,8],[-53,49,16,11],[-23,53,16,8],[61,48,11,12],[65,-11,9,10],[-48,-55,17,6],[28,-55,12,5],[-21,39,11,4],[24,-9,10,4]]) {
+  for(const [cx,cz,rx,rz] of [[-27,16,13,8],[-53,49,16,11],[-23,53,16,8],[61,48,11,12],[65,-11,9,10],[-48,-55,17,6],[28,-55,12,5],[-21,39,11,4],[24,-9,10,4]]) {
     const edge=(a,r,h)=>{
       const k=r*(.92+.08*Math.sin(a*3+cx)+.052*Math.sin(a*5+cz));
       return [cx+rx*k*Math.cos(a),h,cz+rz*k*Math.sin(a)];
@@ -279,6 +269,15 @@ function gardenCourt(b,s,scene) {
       const [x,,z]=edge(n*2.4,.95*Math.sqrt(rng()),0);
       plant(tufts,x,z,.46+rng(),.65);
       if(n%7===0) plant(shrubs,x,z,.66+rng()*.81,.66);
+    }
+  }
+  // 水院移栽的树木用低矮的树池收口，避免树干直接穿过青石板。
+  for(const [x,z,r] of [[-30,-37,3.7],[30,-42,3.8],[-60,-39,3],[44,-46,3],[61,-29,2.9],[57,-44,3.3]]) {
+    d.cyl(r,r,.32,x,.42,z,border,12);
+    d.cyl(r-.31,r-.31,.087,x,.74,z,moss,12);
+    for(let j=0;j<12;j++) {
+      const t=j*Math.PI/6;
+      plant(tufts,x+(r-.72)*Math.cos(t),z+(r-.72)*Math.sin(t),.54,.78);
     }
   }
   // 分层的迎客松以同一棵原型实例化，随园林风场摆动。
@@ -296,16 +295,16 @@ function gardenCourt(b,s,scene) {
     }
     pine.ball(1.8,x,h+.33,z,col(0x508048),1.2,.5,1,1);
   }
-  for(const [x,z,k] of [[-39,-19,1.32],[35,-21,1.48],[-59,53,1.14],[-56,-52,1.06],[-23,15,.84],[62,43,1.12],[27,-55,1.2]]) {
+  for(const [x,z,k] of [[-30,-37,1.22],[30,-42,1.25],[-59,53,1.14],[-56,-52,1.06],[-23,15,.84],[62,43,1.12],[27,-55,1.2]]) {
     plant(pines,x,z,k,.64);
     b.collision.at(s.x+x,y+.46,s.z+z).cyl(.44*k,.56*k,4*k,0,0,0,bark,8);
     b.flight.at(s.x+x,y+.46,s.z+z).cyl(2.9*k,.88*k,9*k,0,0,0,bark,8);
   }
   scatter(scene,pine.geometry(),windBend(new THREE.MeshLambertMaterial({vertexColors:true})),pines,[]);
-  for(const [x,z,k] of [[-49,-26,1.12],[41,-41,.93],[-54,45,.84],[53,-27,1.1],[-34,14,.85],[-38,-56,.86],[66,51,.91]]) {
+  for(const [x,z,k] of [[-60,-39,1.12],[44,-46,.93],[-54,45,.84],[61,-29,1.1],[-34,14,.85],[-38,-56,.86],[66,51,.91]]) {
     b.plant('maple',s.x+x,y+.62,s.z+z,k,rng()*6.28);
   }
-  for(const [x,z] of [[-62,-20],[-33,-20],[29,-32],[63,-16],[-44,51],[-29,56]]) {
+  for(const [x,z] of [[-64,-19],[-32,-18],[26,-33],[63,-16],[-44,51],[-29,56]]) {
     for(let j=0;j<7;j++) b.plant('bamboo',s.x+x+rng()*3,y+.6,s.z+z+rng()*3,.72+rng()*.5,rng()*6.28);
   }
   return {
@@ -346,32 +345,7 @@ function gardenPond(b,s,scene,beds) {
   }
   arc(cx,cz,R,last,Math.PI);
   const surface=new THREE.ShapeGeometry(new THREE.Shape(edge)).rotateX(Math.PI/2);
-  const mat=new THREE.MeshPhongMaterial({color:0x42877a,side:THREE.DoubleSide,specular:0xb3e1d8,shininess:48});
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.pondTime=WIND.time;
-    shader.vertexShader='varying vec2 gardenXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n gardenXZ=position.xz;');
-    shader.fragmentShader='varying vec2 gardenXZ; uniform float pondTime;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
-      #include <normal_fragment_maps>
-      vec2 p=gardenXZ;
-      float t=pondTime;
-      float shore=min(length(p-vec2(30.,30.))-20.,min(length(p-vec2(50.,20.))-14.,length(p-vec2(20.,48.))-12.));
-      float depth=smoothstep(.1,6.,-shore);
-      vec2 q=p+vec2(sin(p.y*.76+.36*t)+cos(p.x*.54-.4*t),sin(p.x*.94+t*.42))*.43;
-      float a=sin(dot(q,vec2(2.1,5.4))-t*1.42)+.6*sin(dot(p,vec2(-2.4,7.3))+t*1.8);
-      float b=cos(dot(q,vec2(1.2,-4.7))+t*.95)+.48*cos(dot(p,vec2(3.2,8.43))-t);
-      normal=normalize(normal+mat3(viewMatrix)*vec3(.045*a,0.,.045*b));
-      float glint=smoothstep(1.67,2.98,a+b);
-      diffuseColor.rgb=mix(vec3(.174,.356,.218),vec3(.034,.178,.165),depth);
-      diffuseColor.rgb*=.96+.04*b+.045*a+.08*cos(q.x*.46+q.y*.38);
-      diffuseColor.rgb+=vec3(.05,.098,.101)*glint;
-    `);
-  };
-  const water=new THREE.Mesh(surface,mat);
-  water.position.set(s.x,y+.75,s.z);
-  water.name='中式园林 · 碧荷池';
-  water.receiveShadow=true;
-  scene.add(water);
+  gardenWater(scene,surface,s.x,y+.75,s.z,'碧荷池');
   edge.forEach(({x,y:z},i)=>{
     if(nearBridge(x,z)) return;
     const radius=.53+rng()*.54;
@@ -704,6 +678,7 @@ function buildNorthBamboo(b) {
 
 // 五座独立建筑共用同一圈粉墙和四座通行门，门洞对准主路中心。
 function buildChinaCourt(b,scene) {
+  buildCourtStones(scene);
   const c=CHINA_COURT, rng=mulberry32(439);
   const walls=[], gates=[];
   let plaque;
@@ -779,6 +754,7 @@ function buildChinaCourt(b,scene) {
   const plant=(id,x,z,k)=>{
     const u=c.x+x,v=c.z+z;
     if(nearRoad(u,v,10)) return;
+    if(x>118 && z>109 && (Math.abs(x-178)<15 || Math.hypot((x-178)/58,(z-171)/41)<1)) return;
     b.plant(id,u,getHeight(u,v)-.16,v,k,rng()*Math.PI*2);
   };
   for(let x=-219;x<282;x+=15) for(const z of [79,105]) {
@@ -812,7 +788,14 @@ function buildChinaCourt(b,scene) {
 // 太湖石按不规则轮廓挤出，两面贯通的孔洞与石脊形成明暗层次。
 function gardenRocks(b,s) {
   const rng=mulberry32(2670);
-  for(const [x,z,size,yaw] of [[63,-13,1.39,-.48],[68,-10,.97,.43],[58,-12,.78,-.24],[65,-8,.56,.25]]) {
+  const groups=[
+    [63,-13,1.39,-.48],[68,-10,.97,.43],[58,-12,.78,-.24],[65,-8,.56,.25],
+    [-52,-34,1.21,.49],[-47,-36,.79,-.72],[-54,-31,.59,1.1],
+    [51,-34,1.09,-.78],[47,-36,.68,.37],[54,-32,.53,.74],
+    [151,162,1.91,.52],[158,161,1.25,-.47],[148,168,1.01,1.14],[161,165,.65,.41],
+    [208,184,1.59,-.56],[202,187,.89,.84],[211,188,.67,.09]
+  ];
+  for(const [x,z,size,yaw] of groups) {
     b.at(s.x+x,s.h+.23,s.z+z,yaw,size);
     const rock=new THREE.Shape();
     const outline=[[-2.1,0],[-2.45,1.8],[-1.46,3.2],[-2.24,5.4],[-1.38,6.13],[-1.05,9.3],[.48,10.18],[.85,8.1],[2.37,7.68],[1.64,5],[1,4.47],[2.47,2.2],[1.65,0]];
@@ -830,11 +813,12 @@ function gardenRocks(b,s) {
       const u=p.getX(i),v=p.getY(i),w=p.getZ(i);
       p.setZ(i,w+.32*Math.sin(u*2.65+v*.81)+.1*Math.cos(v*4.7-u));
     }
-    b.add(geo,col(0x838783),b.xf(0,0,-.82));
+    const width=1.04+.19*Math.sin(x*1.84),height=.9+.13*Math.cos(z*.74);
+    b.add(geo,col(0x838783).multiplyScalar(.82+.21*Math.sin(x)),b.xf(0,0,-.82,0,0,0,width,height,1));
     const d=b.detail();
     for(let i=0;i<16;i++) {
       const t=i*2.4,r=1.47+rng()*1.51,u=Math.sin(t)*r,v=Math.cos(t)*r*.68;
-      d.ball(.48+rng()*.68,u,.36,v,i%2?P.stoneD:col(0x666f67),1,.8+rng(),1,1);
+      d.ball(.48+rng()*.68,u,.36,v,i%2?col(0x969b96):col(0x666f67),1,.8+rng(),1,1);
       if(i%3===0) d.ball(.68,u,.8,v,col(0x59703a),1,.57,1,1);
     }
   }
@@ -844,7 +828,7 @@ function buildChinaGarden(b, s, scene) {
   const y = s.h - 0.3;
   const rng = mulberry32(1503);
   const RED = col(0xc8402e), RED_D = col(0x9c2a20), ROOF = col(0x5b6470), ROOF_D = col(0x3b3f45);
-  const WALL = col(0xf5f2ea), PAVE = col(0xdcd6c6);
+  const WALL = col(0xf5f2ea);
   const A = (lx, lz, ry = 0) => b.at(s.x + lx, y, s.z + lz, ry);
 
   A(0, 0);
@@ -966,9 +950,10 @@ function buildChinaGarden(b, s, scene) {
     }
     for(let j=0;j<=112;j++) beam(corridor,[0,6.96,j*.56-31.36],[sign*3.91,4.84,j*.56-31.36],.105,ROOF_D);
   }
-  for(let j=0;j<41;j++) corridor.box(4.88,.036,1.46,0,.6,-30+j*1.5,j%2?PAVE:P.stoneL);
+
 
   gardenPond(b,s,scene,beds);
+  buildCourtPools(b,s,scene,beds);
   beds.finish();
 
   // 粉墙与月洞门
@@ -1028,15 +1013,15 @@ function buildChinaGarden(b, s, scene) {
   }
 
   // 垂柳
-  for (const [lx, lz] of [[-20, 20], [58, 44], [8, 56], [-58, 56], [48, -32]]) b.plant('willow',s.x+lx,y+0.4,s.z+lz,1.1,lx);
+  for (const [lx, lz] of [[132,194],[226,146],[153,209],[204,132],[-20, 20], [58, 44], [8, 56], [-58, 56], [57, -44]]) b.plant('willow',s.x+lx,y+0.4,s.z+lz,1.1,lx);
 }
 
 // ---------- 清真寺：穹顶大殿、宣礼塔、庭院回廊、净礼喷泉 ----------
 function buildMosque(b, s) {
-  const y = s.h - 0.3;
+  const k=s.scale, y=s.h-.3*k;
   const WALL = col(0xf7f1e4), WALL_D = col(0xe3d9c4), DOME = col(0xfffdf7), DOME_L = col(0xf6f4ef);
   const PAVE = col(0xf6f2e9), DARK = col(0x3d4a52), GREEN = col(0x2f7d5b);
-  const A = (lx, lz, ry = 0) => b.at(s.x + lx, y, s.z + lz, ry);
+  const A = (lx, lz, ry = 0) => b.at(s.x+lx*k,y,s.z+lz*k,ry,k);
   // 谢赫扎耶德大清真寺的白色洋葱穹顶、金色新月与叶形柱头。
   const pearl=col(0xfffcf2), brass=col(0xce9c43), pool=col(0x269eaf);
   function finial(x,y0,z,k=1) {
@@ -1223,6 +1208,6 @@ function buildMosque(b, s) {
 
   // 棕榈与绿植
   const rng = mulberry32(1912);
-  for (const [lx, lz] of [[-52, 10], [52, 10], [-52, 52], [52, 52], [-20, 76], [20, 76]]) palmTree(b, s.x + lx, y + 0.3, s.z + lz, rng() * 6.283, 9 + rng() * 3);
-  for (const [lx, lz] of [[-44, -44], [44, -44]]) roundTree(b, s.x + lx, y + 0.3, s.z + lz, 1.4, GREEN, col(0x4a9a6c));
+  for (const [lx, lz] of [[-52, 10], [52, 10], [-52, 52], [52, 52], [-20, 76], [20, 76]]) palmTree(b,s.x+lx*k,s.h,s.z+lz*k,rng()*6.283,(9+rng()*3)*k);
+  for (const [lx, lz] of [[-44, -44], [44, -44]]) roundTree(b,s.x+lx*k,s.h,s.z+lz*k,1.4*k,GREEN);
 }

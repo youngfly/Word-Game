@@ -39,14 +39,16 @@ class RockCarver extends GeoBuilder {
 }
 
 // 程序砂岩。粗粒、横向沉积纹、崖面风化与雕像表面共享同一组空间坐标。
-function nubianMaterial(limestone=false) {
+function nubianMaterial(limestone=false,grainScale=1) {
   const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});
   mat.customProgramCacheKey=()=>limestone?'giza-limestone':'nubian-rock';
   mat.onBeforeCompile=shader=>{
+    shader.uniforms.grainScale={value:grainScale};
     shader.vertexShader='varying vec3 stonePoint;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nstonePoint=position;');
     shader.fragmentShader=`
       varying vec3 stonePoint;
+      uniform float grainScale;
       float grains(vec2 p) {
         vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
         q+=dot(q,q.yzx+33.33);
@@ -60,18 +62,19 @@ function nubianMaterial(limestone=false) {
       }
     `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec3 p=stonePoint;
-        vec2 uvStone=p.xy+vec2(.47,.31)*p.z;
+        vec2 uvStone=(p.xy+vec2(.47,.31)*p.z)*grainScale;
         float cliff=smoothstep(29.,39.,abs(p.x)) + smoothstep(39.,44.,p.y);
         cliff=min(1.,cliff);
         float vein=0.55*mineral(uvStone*.45)+0.30*mineral(uvStone*1.6)+0.15*mineral(uvStone*6.);
         float grain=mineral(uvStone*21.);
-        vec2 bed=vec2(uvStone.x*.65,p.y*7.+vein*1.9+0.12*p.z+sin(uvStone.x*.4));
+        vec2 bed=vec2(uvStone.x*.65,p.y*7.*grainScale+vein*1.9+0.12*p.z+sin(uvStone.x*.4));
         float layers=mineral(bed);
         float cracks=smoothstep(.74,.99,mineral(uvStone*vec2(3.1,.55)+vein*1.4));
         float relief=.41*vein+.12*grain+.25*layers-.12*cracks;
         float wear=(vein-.5)*.61+(layers-.5)*.27+(grain-.5)*.34-cracks*.25;
         float recess=smoothstep(-2.,6.,p.z);
         float back=smoothstep(25.,78.,-p.z);
+        ${limestone ? "" : "cliff=max(cliff,back); diffuseColor.rgb*=mix(vec3(1.),vec3(1.1,.91,.77)*(.87+.24*mineral(bed*.18)),back);"}
         float shade=mix(.64,1.0,recess)+cliff*.055+.19*back;
         shade*=1.-.52*(1.-smoothstep(-12.,0.,p.z))*(1.-smoothstep(3.,6.,abs(p.x)))*(1.-smoothstep(10.,14.,p.y));
         ${limestone ? "shade=.96;" : ""}
@@ -132,6 +135,7 @@ function simbelRock(g) {
   const ridge=[];
   for (let i=0;i<36;i++) ridge.push([-25+50*i/35,39,-0.31]);
   const rim=[...rows[0].slice().reverse(),...ridge,...rows[1]];
+  const crags=mulberry32(2054);
   let prev=rim;
   for (let j=1;j<=12;j++) {
     const t=j/12;
@@ -145,11 +149,20 @@ function simbelRock(g) {
       const px=x*(1-t*t), pz=lerp(z,-21,t)+erode*2.2;
       // 立面后的山脊逐渐展宽，与下方沙丘在同一个坡向相接。
       const fade=smoothstep(22,83,-pz)*smoothstep(0,.42,t);
-      const crown=52-33*smoothstep(23,84,-pz)-.0038*px*px;
+      const ledge=Math.sin(top*.94+px*.13)+.6*Math.sin(px*.55+pz*.28);
+      const crown=52-33*smoothstep(23,84,-pz)-.0038*px*px+2.2*ledge*rear*(1-t);
       return [px,lerp(top,crown,fade)+erode*1.42-21*smoothstep(75,98,-pz)*fade,pz];
     });
     for (let i=1;i<row.length;i++)
       panel(g,prev[i-1],prev[i],row[i],row[i-1],cliff.clone().multiplyScalar(0.85+0.19*rng()));
+    // 在背坡网格上直接取露头位置，石层沿山脊逐渐变薄。
+    for(let i=0;i<row.length;i++) {
+      const [x,y,z]=row[i];
+      if(z>-29 || y<22 || y>49 || crags()>.26) continue;
+      const w=2.6+crags()*6.7,h=.68+crags()*1.65;
+      const tint=cliff.clone().lerp(NUBIA.cut,.08+.36*crags());
+      g.loft(x,z,[[y-6,w,w*.68],[y,w,w*.64],[y+h,w*.79,w*.42,.52]],tint,7,.66);
+    }
     prev=row;
   }
   // 崖顶节理在檐口上方断续延伸，避免一整片均匀的垂直切面。
@@ -161,7 +174,7 @@ function simbelRock(g) {
 }
 
 // 面部按颏、嘴唇、颧骨、眼窝、前额多段放样。另刻双眼与眼睑，头巾从耳后垂落。
-function royalHead(g,x,z,crown,beard) {
+function royalFace(g,x,z,temple=false) {
   const {figure,pale,accent,cut,deep}=NUBIA;
   g.at(x,0,z);
   g.loft(0,0,[
@@ -187,6 +200,13 @@ function royalHead(g,x,z,crown,beard) {
     g.cord(arc(0.23),0.088,deep);
     g.cord(arc(-0.19),0.072,pale);
     g.cord(arc(0.36),0.079,figure);
+    if(temple) {
+      // 卢克索保留完整的眼线与耳轮，头巾另按狮身像的轮廓制作。
+      g.cord([eyelid(1,0),p(2.04,26.74,1.43),p(2.23,26.85,1.12)],.067,deep);
+      g.ball(.179,...p(1.09,26.65,2.115),cut,1,.96,.43,2);
+      g.cord([p(2.48,25.08,.63),p(2.73,25.37,.79),p(2.91,26.34,.57),p(2.72,26.91,.57),p(2.33,26.79,.61)],.097,figure);
+      continue;
+    }
     g.loft(0,0,[[20.66,0.6,0.68,1.22,side*2.62],[21.5,0.94,1.15,1.01,side*2.63],
       [23.8,1.12,1.41,0.22,side*2.85],[26.3,0.97,1.61,-0.84,side*3.06],
       [28.52,0.79,1.68,-0.63,side*2.67],[29.32,0.45,1.2,-0.35,side*2.23]],accent,14,0.65);
@@ -206,6 +226,11 @@ function royalHead(g,x,z,crown,beard) {
     const v=c===deep?2.77:2.63;
     g.cord([[-0.84,24.58,2.36],[-0.49,y,2.57],[0,y-0.035,v],[0.49,y,2.57],[0.84,24.58,2.36]],r,c);
   }
+}
+
+function royalHead(g,x,z,crown,beard) {
+  const {figure,pale,accent,cut}=NUBIA;
+  royalFace(g,x,z);
   if (beard) {
     g.loft(0,2,[[19.85,0.83,0.72,0.54],[20.12,0.99,0.8,0.5],[23.6,0.86,0.81,0],[24,0.65,0.56,0]],accent,16,0.48);
     for (let j=0;j<10;j++) g.box(1.6,0.064,0.1,0,20.19+0.33*j,3.31-j*0.047,cut);
@@ -431,9 +456,46 @@ function fallenSculpture(g) {
     i%3?accent:wall,1.56,0.94,1.33,0);
 }
 
+// 山脚露出的层状砂岩。底层埋入实际坡面，上层沿节理错开、收窄。
+function simbelOutcrops(g,s) {
+  const rng=mulberry32(7114);
+  const ground=(x,z)=>(getHeight(s.x+z*SIMBEL_SCALE,s.z-x*SIMBEL_SCALE)-s.h)/SIMBEL_SCALE;
+  // 每个露头由走向相近、宽窄不同的石板叠成，局部留下冲刷沟。
+  for(const [cx,cz,span] of [[-66,-46,22],[-44,-63,23],[-16,-75,19],[14,-68,27],[52,-51,21],[74,-26,12],[-26,-104,12],[46,-94,9]]) {
+    for(let j=0;j<14;j++) {
+      const x=cx+(rng()-.5)*span*1.75,z=cz+(rng()-.5)*span*1.5;
+      const w=span*(.21+.62*rng()),depth=w*(.48+.47*rng());
+      const h=ground(x,z), top=h+(.13+.31*rng())*w;
+      const base=Math.min(h,ground(x+w,z),ground(x-w,z),ground(x,z+depth),ground(x,z-depth))-1;
+      const tone=NUBIA.cliff.clone().lerp(NUBIA.cut,.2+.47*rng());
+      const split=top-w*(.07+.12*rng());
+      g.loft(x,z,[
+        [base,w,depth],[split,w*.94,depth*.92],[split+.04,w*.86,depth*.81],
+        [split+.17,w*.91,depth*.86],[top,w*.65,depth*.62,.06*w,(rng()-.5)*w*.5]
+      ],tone,7,.75);
+    }
+  }
+}
+
+// 只取岩壳和背坡岩块的三角面，按原模型的旋转与比例投影成实心障碍。
+// 内廊上方的山体从拱顶起算，入口到尽头的地面仍可通行。
+function simbelRockCollision(b,s,g) {
+  const target=b.collision.at(s.x,s.h,s.z,s.ang,SIMBEL_SCALE);
+  for(let i=0;i<g.p.length;i+=9) {
+    const a=g.p.slice(i,i+3),p=g.p.slice(i+3,i+6),q=g.p.slice(i+6,i+9);
+    if(Math.max(a[1],p[1],q[1])<=0) continue;
+    const passage=Math.max(a[2],p[2],q[2])>-33 &&
+      Math.min(a[0],p[0],q[0])<5 && Math.max(a[0],p[0],q[0])>-5;
+    target.bottom[target.p.length/9]=s.h+(passage?12*SIMBEL_SCALE:0);
+    target.tri(a,p,q,NUBIA.cliff);
+  }
+}
+
 function buildSimbel(b,s,scene) {
   const g=new RockCarver(), d=new RockCarver();
   simbelRock(g);
+  simbelOutcrops(g,s);
+  simbelRockCollision(b,s,g);
   simbelFacade(g,d);
   [-24,-12,12,24].forEach((x,i)=>rockKing(g,x,i));
   fallenSculpture(g);
@@ -468,8 +530,6 @@ function buildSimbel(b,s,scene) {
     box(b,21,9,17,side*47,0,2);
   }
   box(b,73,10,17,0,0,-41);
-  b.collision.at(s.x,s.h,s.z,s.ang);
-  for(let j=0;j<8;j++) box(b.collision,108-8*j,Math.max(1,32*(1-j/8)**1.6),5.4,0,0,-52-j*5);
   box(b,7.6,2.47,2.66,-14.96,0,20.34);
   box(b,10,9,1,0,0,-33);
   return {shell,details};

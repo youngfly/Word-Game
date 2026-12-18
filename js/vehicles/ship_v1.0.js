@@ -1,7 +1,7 @@
 /* 云端漫游 v1.0 · 轮船：只能在水面上行驶的载具（水太浅会搁浅，码头、栈桥、礁石都会挡住） */
 'use strict';
 
-const SHIP_DIMS = vehicleDynamics({ HW: 3.0, HL: 7.5, draft:1.2, stride:1.2, response:7, maxF: 10, maxR: 3, maxBoost: 15, acc: 1.9, brake: 1.9, reverse: 1.1, drag: .22, resistance: .004, radius: 17, turn: 1.14, camDist: 30, camH: 12 });
+const SHIP_DIMS = vehicleDynamics({ HW: 3.0, HL: 7.5, draft:1.2, stride:1.2, response:7, maxF: 10, maxR: 4.2, maxBoost: 15, acc: 1.9, brake: 1.9, reverse: 1.6, drag: .22, resistance: .004, radius: 17, turn: 1.14, camDist: 30, camH: 12 });
 
 function buildShipModel(scene) {
   const group = new THREE.Group();

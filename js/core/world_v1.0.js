@@ -344,6 +344,15 @@ function courtDistance(x,z) {
   const c=CHINA_COURT,u=x-c.x,v=z-c.z;
   return Math.max(c.west-u,u-c.east,c.north-v,v-c.south);
 }
+// 西岸三处崖龛，原点在主像脚下，局部 +Z 指向河道。
+const GROTTOES=[
+  ['mogao','莫高窟',-2005,447,1.9,46],
+  ['longmen','龙门石窟',-2240,1050,1.7,68],
+  ['yungang','云冈石窟',-1718,1630,1.65,50]
+].map(([id,name,x,z,scale,span])=>({
+  id,name,x:x/WORLD_SCALE,z:z/WORLD_SCALE,scale,span,grotto:true,
+  h:16,ang:Math.PI/2,r1:66,r2:96,clear:46*scale,arrivalRadius:45
+}));
 const SITES = [
   // 欧洲：山城与风车村落向镜湖西岸延伸
   { id:'castle', name:'城堡', x:-1150,z:-1100, r1:108,r2:264, h:70,clear:100 },
@@ -377,9 +386,10 @@ const SITES = [
     scale:AVENUE.scale,r1:190,r2:280,seg:114,h:32,clear:84,ang:0,arrivalRadius:184 },
   { id:'luxor', name:'卢克索神庙',x:AVENUE.x,z:AVENUE.z+149*AVENUE.scale,
     scale:AVENUE.scale,r1:164,r2:254,seg:136,h:32,clear:74,ang:Math.PI,arrivalRadius:178 },
-  { id:'mosque', name:'穹顶大殿',x:873,z:681,r1:100,r2:176,clear:60 },
+  { id:'mosque', name:'穹顶大殿',x:320,z:1070,scale:2,r1:178,r2:280,h:16,clear:120,ang:0,arrivalRadius:142 },
   { id:'savanna', name:'草原村寨',x:1190,z:1330,r1:95,r2:158,clear:23 },
   { id:'beach', name:'沙滩',x:Math.sin(BEACH_ANG)*(rBeach-64),z:Math.cos(BEACH_ANG)*(rBeach-64),r1:144,r2:223,h:1.6,clear:18,ang:BEACH_ANG },
+  ...GROTTOES,
 ];
 [AVENUE,DESERT].forEach(scaleRegion);
 const SITE = {};
@@ -480,7 +490,7 @@ const ROADS = [
   [gatePoint(SITE.farm,0,82),planPoint(-916,1708),planPoint(-813,1794),[PORT_X, SITE.runway.z-115]],
   [[PORT_X+55,SITE.runway.z-110],[PORT_X+55,SITE.runway.z+97],
     [PORT_X+77,SITE.runway.z+196],[PORT_X+25,SITE.harbor.z-102],[PORT_X+25,SITE.harbor.z+42]],
-  [gatePoint(SITE.mosque,0,67),planPoint(873,777),planPoint(1000,783),planPoint(1160,753),planPoint(1375,670),planPoint(1450,618),planPoint(1560,580),planPoint(1560,385),gatePoint(SPHINX,0,53),gatePoint(SPHINX,0,33)],
+  [gatePoint(SITE.mosque,0,59*SITE.mosque.scale),planPoint(320,1160),planPoint(405,1160),planPoint(570,1010),planPoint(623,885),planPoint(680,794),planPoint(873,777),planPoint(1000,783),planPoint(1160,753),planPoint(1375,670),planPoint(1450,618),planPoint(1560,580),planPoint(1560,385),gatePoint(SPHINX,0,53),gatePoint(SPHINX,0,33)],
   [planPoint(1450,618),planPoint(1485,748),planPoint(1470,866),planPoint(1720,866)],
   [[SITE.simbel.x+40*SIMBEL_SCALE,SITE.simbel.z],[1470*WORLD_SCALE,SITE.simbel.z],planPoint(1470,866)],
   [[AVENUE.x,SITE.karnak.z+74*AVENUE.scale],[AVENUE.x,AVENUE.z],[AVENUE.x,SITE.luxor.z-67*AVENUE.scale]],
@@ -523,9 +533,11 @@ function applySites(h, x, z) {
   if(margin<160) h=lerp(h,SITE.desert.h,(1-smoothstep(56,160,margin))*smoothstep(0,4,h));
   for (const s of SITES) {
     // 院内平地共用园区标高，避免相邻院落的过渡坡重复压低山寺台基。
-    if(s.court && s!==SITE.pagoda) continue;
+    if(s.grotto || (s.court && s!==SITE.pagoda)) continue;
     if (Math.abs(x-s.x) > s.r2 || Math.abs(z-s.z) > s.r2+(s.seg || 0)) continue;
-    const w = siteBlend(s, x, z);
+    // 翡翠湖东岸只抬升干地，保留湖盆和原有水线。
+    let w = siteBlend(s, x, z);
+    if(s===SITE.mosque && w>0) w*=smoothstep(1+LAKE_SHORE,1.1,lakeDist(LAKES[1],x,z));
     if (w > 0) h = lerp(h, s.h, w);
   }
   // 邻近站点的缓坡不延伸到塔基下方，留出一个网格的插值余量。
@@ -760,6 +772,16 @@ for (let iz = 0; iz < N1; iz++) {
       const sh = riverShape(h, r.d, r.p.s, r.p.hw);
       // 入湖、入海只疏通浅处。河床不能抬高原有深水区，也不向海中延伸河堤。
       h = lakeAt(x,z) || (r.p.s<=SEA && h<=SEA) ? Math.min(h,sh) : sh;
+    }
+    // 在峡谷切坡之后开凿，背壁藏入山体，前坪在河滩前收口。
+    if(r && r.p.seg===1 && r.d>RIVER_HW+12 && x< -1500) {
+      for(const s of GROTTOES) {
+        const u=Math.abs(z-s.z),v=x-s.x;
+        if(u>s.span+44 || v< -66 || v>92) continue;
+        const w=(1-smoothstep(s.span+9,s.span+44,u))*smoothstep(-66,-23,v)*
+          (1-smoothstep(58,92,v))*smoothstep(RIVER_HW+12,RIVER_HW+31,r.d);
+        h=lerp(h,s.h,w);
+      }
     }
     H[i] = shapeCastleGround(h,x,z);
   }

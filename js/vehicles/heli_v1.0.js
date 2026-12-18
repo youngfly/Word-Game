@@ -1,7 +1,7 @@
 /* 云端漫游 v1.0 · 直升机：可以垂直起降的载具（↑ 上升 ↓ 下降，Shift 前进，空格后退） */
 'use strict';
 
-const HELI_DIMS = vehicleDynamics({ maxF: 48, maxR: 9, acc: 4.5, brake: 5, drag: 2.6, turn: 2.2, vy: 8, camDist: 20, camH: 8, r: 6 });
+const HELI_DIMS = vehicleDynamics({ maxF: 48, maxR: 12, reverse: 6, acc: 4.5, brake: 5, drag: 2.6, turn: 2.2, vy: 8, camDist: 20, camH: 8, r: 6 });
 
 function buildHeliModel(scene) {
   const group = new THREE.Group();
@@ -104,7 +104,8 @@ function createHeli(scene, grid, start) {
     h.vy=approachSpeed(h.vy,vyIn>0?HELI_DIMS.vy:vyIn*5*VEHICLE_SPEED,5*VEHICLE_SPEED,dt);
     // 反向先制动，松开操纵杆后逐渐恢复悬停。
     const target=keys.brake?-HELI_DIMS.maxR:keys.boost?HELI_DIMS.maxF:0;
-    const accel=target*h.speed<0?HELI_DIMS.brake:target?HELI_DIMS.acc:HELI_DIMS.drag;
+    const accel=target*h.speed<0?HELI_DIMS.brake:
+      target<0?HELI_DIMS.reverse:target>0?HELI_DIMS.acc:HELI_DIMS.drag;
     h.speed=approachSpeed(h.speed,target,accel,dt);
     const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
     h.steer = lerp(h.steer, steerIn, 1 - Math.exp(-dt * 10));

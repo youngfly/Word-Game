@@ -534,7 +534,7 @@ function buildPagoda(b, s) {
     b.box(6.8,top,0.87,0,0,z,P.stoneL);
     b.deck(6.8,.87,0,top,z);
   }
-  for(let i=0;i<12;i++) b.box(8,.56,.982,0,0,24.65+i*.99,i%2?P.pave:P.stoneL);
+
   // 山门
   b.at(s.x, y, s.z + 26, 0);
   b.cyl(0.6, 0.7, 9, -6, 0, 0, P.wallRed, 8); b.cyl(0.6, 0.7, 9, 6, 0, 0, P.wallRed, 8);

@@ -112,7 +112,11 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   }
   function dry(x,z) {
     if(deckAt(x,z)>-Infinity) return true;
-    for(const d of ponds) if((x-d.x)**2+(z-d.z)**2<d.r*d.r) return false;
+    for(const d of ponds) {
+      const dx=x-d.x,dz=z-d.z,dist2=dx*dx+dz*dz;
+      if(dist2>=d.r*d.r) continue;
+      if(!d.radiusAt || dist2<d.radiusAt(Math.atan2(dz,dx))**2) return false;
+    }
     return getHeight(x,z)>waterLevelAt(x,z)+0.045;
   }
   function slope(x,z,span=0.65) {
@@ -340,8 +344,8 @@ function parkedOverlap(blockers,x,z,r) {
   return false;
 }
 
-const CAR_DIMS = vehicleDynamics({ height:4.1, HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 30, maxR: 5, maxBoost: 46, acc: 4.8, brake: 7.8, reverse: 2.7, drag: .45, resistance: .00065, radius: 6, turn: 2.05, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 });
-const MOTO_DIMS = vehicleDynamics({ height:3.9, HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 36, maxR: 1.8, maxBoost: 58, acc: 6.6, brake: 8.2, reverse: 1.6, drag: .55, resistance: .0007, radius: 3.6, turn: 2.55, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 });
+const CAR_DIMS = vehicleDynamics({ height:4.1, HW: 1.9, HL: 3.4, wheelR: 0.85, steerWheels: [0, 1], maxF: 30, maxR: 7.5, maxBoost: 46, acc: 4.8, brake: 7.8, reverse: 4, drag: .45, resistance: .00065, radius: 6, turn: 2.05, lean: 0, camDist: 17, camH: 7.5, lampZ: 3.8, lampY: 2.4 });
+const MOTO_DIMS = vehicleDynamics({ height:3.9, HW: 0.7, HL: 1.9, wheelR: 0.62, steerWheels: [0], maxF: 36, maxR: 3.6, maxBoost: 58, acc: 6.6, brake: 8.2, reverse: 2.9, drag: .55, resistance: .0007, radius: 3.6, turn: 2.55, lean: 0.42, camDist: 12, camH: 5.2, lampZ: 1.7, lampY: 1.7 });
 
 function createVehicle(scene, grid, start, model, dims, blockers) {
   const { group, wheels, lensMat, beamMat, poolMat, cones, pool } = model;
@@ -444,50 +448,5 @@ function createVehicle(scene, grid, start, model, dims, blockers) {
 function createCar(scene, grid, start, blockers) { return createVehicle(scene, grid, start, buildCarModel(scene), CAR_DIMS, blockers || []); }
 function createMoto(scene, grid, start, blockers) {
   const moto=createVehicle(scene, grid, start, buildMotoModel(scene), MOTO_DIMS, blockers || []);
-  const jet=new THREE.Group();
-  jet.name='摩托车 · 加速尾焰';
-  jet.position.set(0.4,0.75,-2.11);
-  jet.visible=false;
-  moto.group.add(jet);
-
-  // 沿排气管的局部 -Z 轴构造双层火焰，随车身一起倾斜。
-  function flame(radius,length,start,end,opacity) {
-    const profile=[[0.75,0],[1,0.13],[0.63,0.48],[0.46,0.68],[0,1]];
-    const geo=new THREE.LatheGeometry(profile.map(([r,t])=>new THREE.Vector2(r*radius,t*length)),16);
-    const pos=geo.attributes.position, colors=[], hot=new THREE.Color(start), tip=new THREE.Color(end);
-    for(let i=0;i<pos.count;i++) colors.push(...hot.clone().lerp(tip,pos.getY(i)/length).toArray());
-    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-    geo.rotateX(-Math.PI/2);
-    const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
-      vertexColors:true,transparent:true,opacity,depthWrite:false
-    }));
-    mesh.renderOrder=opacity===1?1:2;
-    jet.add(mesh);
-    return mesh;
-  }
-  const core=flame(0.125,0.72,0xffffff,0xffed91,1);
-  const plume=flame(0.215,1,0x31bcff,0xff5a08,0.68);
-  const sparks=new THREE.BufferGeometry();
-  const dots=new THREE.BufferAttribute(new Float32Array(12*3),3);
-  sparks.setAttribute('position',dots);
-  const spray=new THREE.Points(sparks,new THREE.PointsMaterial({
-    color:0xffce62,size:0.065,transparent:true,depthWrite:false
-  }));
-  spray.frustumCulled=false;
-  jet.add(spray);
-  moto.updateBoost=(time,boost)=>{
-    jet.visible=boost && moto.speed>0;
-    if(!jet.visible) return;
-    const power=moto.speed/MOTO_DIMS.maxBoost;
-    jet.scale.z=1.35+2.35*power+0.13*Math.sin(41*time)+0.08*Math.cos(67*time);
-    jet.rotation.x=0.055+0.032*Math.sin(28*time);
-    plume.rotation.y=0.04*Math.sin(37*time);
-    core.scale.z=1+0.12*Math.sin(53*time);
-    for(let i=0;i<dots.count;i++) {
-      const t=(time*(3+i%4*0.3)+i*0.618)%1, r=0.07+0.23*t;
-      dots.setXYZ(i,r*Math.sin(i*2.4),r*Math.cos(i*2.4),-t*1.15);
-    }
-    dots.needsUpdate=true;
-  };
   return moto;
 }

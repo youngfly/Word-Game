@@ -44,6 +44,7 @@ class BuildingBuilder extends SolidGeometry {
     const geos=treeGeos(), palm=new GeoBuilder();
     palmTree(palm,0,0,0,0,8);
     geos.palm=palm.geometry();
+    geos.datePalm=datePalmGeometry();
     geos.sugi=sugiGeometry();
     geos.willow=gardenWillow();
     geos.sakuraPink=sakuraGeometry(false);
@@ -52,7 +53,8 @@ class BuildingBuilder extends SolidGeometry {
     for(const [name,items] of this.plants) {
       const isBamboo=name==="bamboo";
       if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items);
-      const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
+      const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
+        name==='datePalm'?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
       scatter(scene,geos[name],material,items,[],null,isBamboo?64:800);
       this.plantSamples[name]??=items[0];
     }
@@ -331,9 +333,10 @@ function buildLandmarks(scene) {
   buildRunway(places, SITE.runway);
   buildJapan(places, SITE.japan, scene);
   buildDesert(places, SITE.desert, scene);
-  buildKarnak(places, SITE.karnak);
-  buildLuxor(places, SITE.luxor);
+  buildKarnak(places, SITE.karnak,scene);
+  buildLuxor(places, SITE.luxor, scene);
   buildSimbel(places, SITE.simbel, scene);
+  for(const site of GROTTOES) buildGrotto(places,site,scene);
   buildRome(places, SITE.rome);
   buildChinaCourt(places,scene);
   buildNorthBamboo(places);
@@ -341,6 +344,7 @@ function buildLandmarks(scene) {
   const qiniandian=buildQiniandian(places,SITE.qiniandian,scene);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
   const waterworks=buildDashuifa(places,SITE.dashuifa,scene);
+  plantCourtGroves(places);
   buildMosque(places, SITE.mosque);
   buildMesaTown(places, SITE.mesa);
   buildGrassVillage(places,SITE.savanna,scene);

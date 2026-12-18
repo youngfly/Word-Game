@@ -17,7 +17,9 @@ function createFrameGate(fps=60) {
 function createFreeLook(canvas, camera, enabled) {
   const base = new THREE.PerspectiveCamera();
   const pivot = new THREE.Vector3(), offset = new THREE.Vector3(), angles = new THREE.Euler(0,0,0,'YXZ');
-  const rotation = new THREE.Quaternion();
+  const rotation = new THREE.Quaternion(), direction = new THREE.Vector3();
+  const maxLookUp = 85*Math.PI/180;
+  const upwardRange = () => Math.max(0,maxLookUp-Math.asin(clamp(base.getWorldDirection(direction).y,-1,1)));
   let pointer = null, x = 0, y = 0, yaw = 0, pitch = 0;
   function release(e) {
     if (pointer === null || (e?.pointerId != null && e.pointerId !== pointer)) return;
@@ -38,7 +40,7 @@ function createFreeLook(canvas, camera, enabled) {
     if (pointer !== e.pointerId) return;
     if (!(e.buttons & 1) || !enabled()) { release(e); return; }
     yaw -= (e.clientX-x)*0.006;
-    pitch = clamp(pitch+(e.clientY-y)*0.005,-0.82,1.25);
+    pitch = clamp(pitch+(e.clientY-y)*0.006,-upwardRange(),1.25);
     x = e.clientX; y = e.clientY;
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
@@ -59,7 +61,8 @@ function createFreeLook(canvas, camera, enabled) {
     offset.subVectors(base.position,pivot);
     const elevation = Math.atan2(offset.y,Math.hypot(offset.x,offset.z));
     const azimuth = Math.atan2(offset.x,offset.z);
-    const tilt = clamp(elevation+pitch,-0.72,1.4)-elevation;
+    // 仰视时相机降到目标附近的高度就停下，继续拖动只转镜头。
+    const tilt = clamp(elevation+pitch,Math.min(elevation,-.08),1.4)-elevation;
     // 在目标局部坐标系旋转位置与朝向，保留原镜头的前视量。
     rotation.setFromEuler(angles.set(-tilt,azimuth+yaw,0));
     offset.applyAxisAngle(up,-azimuth).applyQuaternion(rotation);
@@ -67,16 +70,24 @@ function createFreeLook(canvas, camera, enabled) {
     const p=camera.position;
     p.y=Math.max(p.y,Math.max(getHeight(p.x,p.z),waterLevelAt(p.x,p.z))+1.25);
     const actual = Math.atan2(p.y-pivot.y,Math.hypot(offset.x,offset.z));
-    rotation.setFromEuler(angles.set(elevation-actual,azimuth+yaw,0));
+    const lookTilt = pitch<0 ? Math.min(-pitch,upwardRange()) : elevation-actual;
+    rotation.setFromEuler(angles.set(lookTilt,azimuth+yaw,0));
     camera.quaternion.premultiply(inverse.setFromAxisAngle(up,-azimuth)).premultiply(rotation);
   }
   const up=new THREE.Vector3(0,1,0), inverse=new THREE.Quaternion();
   return {base,update,reset,release};
 }
 
-function boot() {
+async function boot() {
   const $ = (id) => document.getElementById(id);
   const loading = $('loading');
+  function progress(percent,stage) {
+    $('loadingBar').value=percent;
+    $('loadingPercent').textContent=percent+'%';
+    $('loadingStage').textContent=stage;
+    // 留出一帧绘制进度，再开始下一段同步计算。
+    return new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
+  }
   if (!window.THREE) { loading.textContent = '未找到 js/lib/three.min.js，请检查游戏目录是否完整'; return; }
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
@@ -96,19 +107,25 @@ function boot() {
   scene.fog = new THREE.Fog(HORIZON, 700, 6500);
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 1, 40000);
 
+  await progress(5,'塑造地形');
   const terrain=buildTerrain(scene);
+  await progress(22,'铺设河湖与海洋');
   const water = buildWater(scene);
   const lakes = buildLakes(scene);
   const river = buildRiver(scene);
+  await progress(32,'生成天空与天气');
   const sky = buildSky(scene);
   const snow = buildSnow(scene);
   const storm = buildStorm(scene);
   const weather = buildWeather(scene);
   const marine = buildMarineWeather(scene,storm.thunder);
   const sandstorm = buildSandstorm(scene);
+  await progress(40,'种植森林与草地');
   const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
+  await progress(56,'搭建城镇与地标');
   const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, qiniandian } = buildLandmarks(scene);
+  await progress(80,'布置灯光与载具');
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
   const glow = GLOW.mesh(glowMat, false);
@@ -146,6 +163,7 @@ function boot() {
   for(const [id,body,dims] of [['car',car,CAR_DIMS],['moto',moto,MOTO_DIMS],['horse',horse,HORSE_DIMS],['ship',ship,SHIP_DIMS],['jetboat',jetboat,JET_DIMS]]) {
     Object.assign(blockers[id],{body,dims});
   }
+  await progress(88,'创建角色与地图');
   const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
   // 在挂载滑翔伞前测量人物站立高度，避免把隐藏的装备算入身高。
   const standingHeight=new THREE.Box3().setFromObject(walker.group).getSize(new THREE.Vector3()).y;
@@ -153,8 +171,32 @@ function boot() {
   const worldMap=createWorldMap(grid,$('map'),$('mini'),travel);
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
+  await progress(96,'准备图鉴与操控');
   let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / jetboat 摩托快艇 / heli 直升机 / horse 马
   const vehicles={board,moto,ship,jetboat,horse,car};
+  const boostView=createBoostView(camera);
+  const boostJets={
+    moto:[createBoostJet(moto.group,'摩托车',.4,.75,-2.11,1)],
+    car:[-1,1].map(s=>createBoostJet(car.group,'汽车',s*1.2,.6,-4.54,1.15)),
+    plane:[-1,1].map(s=>createBoostJet(group,'飞机',s*.75,-.75,1.96,1.85)),
+    heli:[-1,1].map(s=>createBoostJet(heli.group,'直升机',s*.7,4.55,-1.65,1.45)),
+    ship:[-1,1].map(s=>createBoostJet(ship.group,'轮船',s*1.55,.32,-7.45,2.7,true)),
+    jetboat:[createBoostJet(jetboat.group,'摩托快艇',0,0,-3.16,1.9,true)]
+  };
+  function updateBoost(dt,enabled) {
+    let power=0;
+    if(enabled && vehicle && keys.boost && !keys.brake) {
+      if(vehicle==='plane' && state==='fly') power=plane.speed/(82*VEHICLE_SPEED);
+      else if(vehicle==='heli' && state==='drive') power=heli.speed/HELI_DIMS.maxF;
+      else if(state==='drive' && keys.up && !keys.down && blockers[vehicle]?.dims)
+        power=gv().speed/blockers[vehicle].dims.maxBoost;
+    }
+    power=clamp(power,0,1);
+    for(const id in boostJets) {
+      for(const jet of boostJets[id]) jet(time,id===vehicle?power:0);
+    }
+    boostView.update(dt,power,enabled && !!vehicle);
+  }
   const gv=()=>vehicles[vehicle];
   const focusPos = () => (vehicle === 'plane' ? plane.pos : vehicle === 'heli' ? heli.pos : vehicle ? gv().pos : walker.pos);
   const focusYaw = () => (vehicle === 'plane' ? plane.yaw : vehicle === 'heli' ? heli.yaw : vehicle ? gv().yaw : walker.yaw);
@@ -209,6 +251,7 @@ function boot() {
     state = 'walk';
     $('start').classList.add('hidden');
     $('hud').classList.remove('hidden');
+    $('mini').classList.remove('hidden');
     $('edge').textContent = '已到世界边缘';
     $('hint').textContent = HINT.walk;
     toast('按住鼠标左键拖动环视，松开回正。靠近载具按 F 驾驶');
@@ -237,6 +280,7 @@ function boot() {
   }
   function enterVehicle(v) {
     vehicle = v.id;
+    if(vehicle==='horse') horseLookY=horse.pos.y;
     walker.group.visible = false;
     nearVeh = null;
     if (v.id === 'plane') { state = 'takeoff'; $('edge').textContent = '已到世界边缘，正在自动返航'; $('hint').textContent = HINT.plane; toast('正在起飞…'); }
@@ -470,6 +514,7 @@ function boot() {
     timeDial.open(clockH,focusPos());
   });
   window.addEventListener('keydown', (e) => {
+    if(!loading.classList.contains('hidden')) return;
     if(timeDial.mode) { timeDial.keydown(e); return; }
     const guideKey=e.code==='KeyB'||e.key?.toLowerCase()==='b';
     const mapKey=e.code==='KeyM'||e.key?.toLowerCase()==='m';
@@ -610,6 +655,7 @@ function boot() {
   }
 
   // ---------- 地面载具（汽车 / 摩托车） ----------
+  let horseLookY=horse.pos.y;
   function drive(dt) {
     const g = gv();
     if(g===board) {
@@ -621,6 +667,11 @@ function boot() {
     if (want.y < camFloor) want.y = camFloor;
     follow.position.lerp(want, 1 - Math.exp(-dt * 7));
     look.set(g.pos.x + Math.sin(g.yaw) * 6, g.pos.y + 2.2, g.pos.z + Math.cos(g.yaw) * 6);
+    if(g===horse) {
+      // 与追尾相机同步缓动，过滤路面小起伏，陡坡上限制高度滞后。
+      horseLookY=clamp(lerp(horseLookY,g.pos.y,1-Math.exp(-dt*7)),g.pos.y-.7,g.pos.y+.7);
+      look.y=horseLookY+2.2;
+    }
     if(g===board) {
       follow.position.y=Math.max(follow.position.y,getHeight(follow.position.x,follow.position.z)+2.6);
       look.y=getHeight(look.x,look.z)+2;
@@ -885,7 +936,7 @@ function boot() {
     group.rotation.set(-plane.pitch, plane.yaw, plane.roll);
     car.sync(dt);
     moto.sync(dt);
-    moto.updateBoost(time,vehicle==='moto' && keys.up && keys.boost && !keys.brake && !keys.down && !lapse && !watching);
+    updateBoost(dt,!lapse && !watching);
     ship.sync(dt, time);
     jetboat.rider.visible=vehicle==='jetboat';
     jetboat.sync(dt,time);
@@ -931,6 +982,7 @@ function boot() {
   camera.lookAt(walker.pos);
   follow.position.copy(camera.position);
   follow.quaternion.copy(camera.quaternion);
+  await progress(100,'世界已就绪');
   loading.classList.add('hidden');
   $('start').classList.remove('hidden');
 
@@ -954,8 +1006,14 @@ function boot() {
     trees.update(camera.position,grid);
     qiniandian.update(camera.position);
     renderer.render(scene, camera);
+    boostView.draw(renderer);
   });
 }
 
 // 先让“正在生成世界”显示出来，再开始搭建
-window.addEventListener('load', () => setTimeout(boot, 50));
+window.addEventListener('load', () => {
+  boot().catch(error=>{
+    console.error(error);
+    document.getElementById('loading').textContent='加载失败：'+error.message;
+  });
+});

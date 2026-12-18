@@ -340,6 +340,178 @@ function camel(b, x, y, z, ry) {
   for (const [lx, lz] of [[-0.5, 1.5], [0.5, 1.5], [-0.5, -1.5], [0.5, -1.5]]) b.box(0.4, 2.6, 0.4, lx, 0, lz, CD);
 }
 
+// 枣椰的叶轴沿抛物线展开，两列羽片分别向外下垂。
+function datePalmGeometry() {
+  const g=new GeoBuilder();
+  for(let j=0;j<24;j++) {
+    const r=.51-.005*j;
+    g.cyl(r+.04,r-.06,.35,0,j/3,0,col([0x91623b,0x795135,0x946d45][j%3]),9);
+  }
+  for(let j=0;j<21;j++) {
+    const a=j*2.4,level=j%3,L=5.4-.75*level;
+    const point=(u,v=0,drop=0)=>{
+      const r=L*u;
+      return [Math.cos(a)*r-Math.sin(a)*v,7.86+u*(3.6+level*1.85)-5.48*u*u-drop,Math.sin(a)*r+Math.cos(a)*v];
+    };
+    const leaf=col([0x35643a,0x548035,0x82a344][level]);
+    for(let k=0;k<12;k++) {
+      const u=k/12, w=.17+.69*Math.sin(Math.PI*u);
+      const root=point(u),next=point(u+1/12);
+      for(const side of [-1,1]) {
+        const edge=point(u+.105,side*w,.42*w);
+        g.tri(root,next,edge,leaf);
+        g.tri(next,point(u+.164,side*w*.83,.61*w),edge,leaf);
+      }
+    }
+  }
+  for(let j=0;j<5;j++) {
+    const a=j*1.257,x=.82*Math.cos(a),z=.82*Math.sin(a);
+    beam(g,[0,7.9,0],[x,7.42,z],.075,P.wood);
+    for(let k=0;k<11;k++) g.ball(.13,x+.17*Math.sin(k*2.4),7.44-.069*k,z+.17*Math.cos(k*2.4),
+      col(k%2?0xc66724:0xe6a038),1,1.45,1,0);
+  }
+  return g.geometry();
+}
+
+// 吉萨台地上的浅泉。水色、滩地、植被和涉水边界共用同一条岸线。
+function buildGizaOasis(b,scene,ox,y,oz) {
+  const rng=mulberry32(7189), n=144, tau=2*Math.PI;
+  const radius=a=>21+3.2*Math.cos(2*a+.38)+2.7*Math.sin(3*a-.8)+1.2*Math.cos(5*a)+.63*Math.sin(9*a);
+  const point=(a,dr=0)=>[(radius(a)+dr)*Math.cos(a),(radius(a)+dr)*Math.sin(a)];
+  const wet=new GeoBuilder(), land=new GeoBuilder();
+  const edge=Array.from({length:n},(_,i)=>{
+    const a=i*tau/n, r=radius(a), spread=6+2*Math.sin(5*a)+rng()*2;
+    const p=(dist,h)=>[dist*Math.cos(a),h,dist*Math.sin(a)];
+    return [p(0,.16),p(.53*r,.16),p(r-2.8,.16),p(r,.16),p(r+.86,.19),
+      p(r+spread*.53,.14),p(r+spread,.082),p(r+spread+2+rng()*2,-.04)];
+  });
+  const colors=[0x086079,0x087f87,0x27b7ae,0x9bdbba,0xa68f56,0x819947,0xb4ae5f,0xe4bf82].map(col);
+  for(let i=0;i<n;i++) {
+    const a=edge[i],c=edge[(i+1)%n];
+    for(let j=0;j<7;j++) {
+      const batch=j<3?wet:land;
+      const vertex=(p,k)=>{
+        const tint=j<3?1:.88+.2*rng();
+        const color=colors[k];
+        batch.p.push(...p);
+        batch.c.push(color.r*tint,color.g*tint,color.b*tint);
+      };
+      if(j) {vertex(a[j],j);vertex(c[j],j);vertex(c[j+1],j+1);}
+      vertex(a[j],j);vertex(c[j+1],j+1);vertex(a[j+1],j+1);
+    }
+  }
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:65,specular:0x95d3db});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.oasisTime=WIND.time;
+    shader.vertexShader='varying vec2 springXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n springXZ=position.xz;');
+    shader.fragmentShader='varying vec2 springXZ; uniform float oasisTime;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+      #include <normal_fragment_maps>
+      float t=oasisTime;
+      vec2 p=springXZ;
+      p.x+=.32*sin(p.y*1.7+t)+.25*sin(p.x*.75-t);
+      p.y+=.34*sin(p.x*1.8+.56*t)+.23*cos(p.y*1.95-.43*t);
+      float a=sin(dot(p,vec2(1.35,4.3))-1.6*t);
+      float b=sin(dot(p,vec2(-2.1,6.2))+1.25*t+.7*sin(2.*p.x));
+      normal=normalize(normal+mat3(viewMatrix)*vec3(.048*a,0.,.055*b));
+      diffuseColor.rgb*=1.+.065*(a+b);
+      diffuseColor.rgb+=vec3(.11,.18,.17)*smoothstep(1.65,2.38,a+b+.52*sin(3.25*p.x+1.7*p.y+t));
+    `);
+  };
+  for(const [batch,material,name] of [[wet,mat,'泉水'],[land,MAT,'浅滩']]) {
+    const mesh=batch.mesh(material,false);
+    mesh.position.set(ox,y,oz);
+    mesh.name='吉萨绿洲 · '+name;
+    scene.add(mesh);
+  }
+  b.ponds.push({x:ox,z:oz,r:32,radiusAt:radius});
+  b.at(ox,y,oz);
+  const d=b.detail();
+  const rocks=[0xba895c,0xd2a16d,0x99704c,0xe4bc80].map(col);
+  const grass=[], reeds=[];
+  // 保留南岸入口和西侧取水处。
+  for(const [center,count] of [[.13,5],[.89,3],[2.61,4],[3.56,6],[4.36,3],[5.71,5]]) {
+    for(let i=0;i<count;i++) {
+      const a=center+(i-count/2)*.139,[x,z]=point(a,3+rng()*3+5*(i%2));
+      b.plant('datePalm',ox+x,y,oz+z,.83+rng()*.96,rng()*tau);
+    }
+  }
+  for(let i=0;i<90;i++) {
+    const a=i*tau/90;
+    if(Math.sin(a)>.78 || Math.cos(a)<-.975) {
+      for(let k=0;k<8;k++) {
+        const [x,z]=point(a+rng()*.12,1+rng()*6);
+        grass.push({x:ox+x,y:y+.07,z:oz+z,s:.35+rng()*.46,ry:rng()*tau,tint:.82+rng()*.3});
+      }
+      continue;
+    }
+    const density=.5+.5*Math.cos(8*a+.8);
+    for(let k=0;k<8+15*density;k++) {
+      const reed=k<5 && density>.56;
+      const [x,z]=point(a+rng()*.11,reed?rng()*1.45-.92:1+rng()*(3+density*4));
+      (reed?reeds:grass).push({x:ox+x,y:y+.1,z:oz+z,s:.58+rng()*.72,ry:rng()*tau,tint:.72+rng()*.49});
+    }
+    if(density<.45) {
+      for(let j=0;j<6;j++) {
+        const [x,z]=point(a+rng()*.1,rng()*3-.5);
+        const r=.14+rng()**3*1.07;
+        d.ball(r,x,.12,z,rocks[j%4],1.24,.4+rng()*.47,.87,0);
+      }
+    }
+    if(density>.86) {
+      const [x,z]=point(a,-1.3-rng()*2.7);
+      for(let k=0;k<5;k++) {
+        const u=x+rng()*2,v=z+rng()*2;
+        d.cyl(.2+rng()*.29,.23,.044,u,.17,v,col(k%2?0x457f44:0x6d9c42),10);
+        if(k) continue;
+        d.cyl(.03,.04,.27,u,.18,v,P.leafL,6);
+        for(let j=0;j<9;j++) {
+          const t=j*tau/9;
+          d.ball(.12,u+.16*Math.cos(t),.44+.05*(j%2),v+.16*Math.sin(t),col(j%2?0xe5dfff:0x9ca8fc),1,1.55,1,0);
+        }
+        d.ball(.105,u,.57,v,P.gold,1,1,1,0);
+      }
+    }
+  }
+  for(const stand of [grass,reeds]) {
+    const g=new GeoBuilder(), tall=stand===reeds;
+    for(let i=0;i<11;i++) {
+      const a=i*2.4,h=(tall?1.34:.58)*(.56+rng()*.65),c=Math.cos(a),s=Math.sin(a);
+      const leaf=col((tall?[0x557336,0x88a63b,0xb5bd54]:[0x7c982d,0xb3ac47,0x59792a])[i%3]);
+      g.tri([.17*c-.09*s,0,.17*s+.09*c],[.17*c+.09*s,0,.17*s-.09*c],[.54*c,h,.54*s],leaf);
+    }
+    if(tall) {
+      g.cyl(.029,.045,1.55,0,0,0,col(0x809239),5);
+      g.cyl(.055,.068,.39,0,1.48,0,col(0x86522f),6);
+    }
+    const material=windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),true);
+    scatter(scene,g.geometry(),material,stand,[]);
+  }
+  // 北岸歇脚棚，屋顶独立于通行碰撞，四根立柱落地。
+  b.at(ox+9,y,oz-25,-.32);
+  const roof=b.overhead(),camp=b.detail();
+  for(const x of [-5,5]) for(const z of [-3,3]) {
+    b.cyl(.15,.19,5.87,x,0,z,P.wood,8);
+    for(const h of [1,4.86,5.08]) camp.cyl(.19,.19,.12,x,h,z,P.woodL,8);
+  }
+  for(const z of [-3,3]) roof.box(10.7,.22,.22,0,5.22,z,P.wood);
+  for(let j=0;j<17;j++) {
+    const x=(j-8)*.66,cloth=col([0xb54626,0xf1cc87,0x963822,0x753221][j%4]);
+    const p=(side,z)=>[x+side*.33,5.15+.065*z*z-.38*(1-(x/5.6)**2),z];
+    for(let z=-4;z<4;z++) panel(roof,p(-1,z),p(1,z),p(1,z+1),p(-1,z+1),cloth);
+    for(const z of [-4,4]) roof.tri(p(-1,z),p(1,z),[x,p(1,z)[1]-.64,z],cloth);
+  }
+  camp.box(7,.06,4,0,.01,0,col(0x9b3924));
+  for(const x of [-3,-2.72,2.72,3]) camp.box(.12,.02,4,x,.072,0,col(0xf7c268));
+  for(let i=0;i<5;i++) {
+    const x=3.8+rng()*1.3,z=1.8-i*.85,r=.38+rng()*.18,clay=col(i%2?0xb35c31:0xd68648);
+    camp.ball(r,x,r,z,clay,1,1.23,1);
+    camp.cyl(r*.43,r*.64,r*.62,x,r*1.91,z,clay);
+    camp.cyl(r*.6,r*.6,.12,x,r*2.5,z,P.woodL);
+    camp.cyl(r*.42,r*.42,.02,x,r*2.5+.12,z,P.dark);
+  }
+}
+
 function buildDesert(b,s,scene) {
   const rng=mulberry32(3141), y=s.h;
   const stone=col(0xdbb87c), ash=col(0xb68c5f);
@@ -366,14 +538,7 @@ function buildDesert(b,s,scene) {
     b.add(frustumGeo(13,18,11,16,3+rng()*2),stone);
     b.box(2.4,2.6,0.55,0,0,8.87,ash);
   }
-  const ox=s.x+110,oz=s.z-190;
-  b.at(ox,y,oz);
-  b.cyl(21,21,0.22,0,0,0,ash,24);
-  b.cyl(17,17,0.38,0,0.04,0,P.water,24);
-  for (let i=0;i<8;i++) {
-    const angle=i*0.8+0.3,r=21+rng()*7;
-    palmTree(b,ox+Math.sin(angle)*r,y,oz+Math.cos(angle)*r,rng()*6.283,7+rng()*3.5);
-  }
+  buildGizaOasis(b,scene,s.x+110,y,s.z-190);
   for (const [cx,cz] of [[55,160],[67,156],[79,152],[91,148]]) camel(b,s.x+cx,y,s.z+cz,1.9);
   for (const [tx,tz,c] of [[130,103,0xd94f3d],[145,93,0x3f73bd],[153,110,0xf28c3e]]) {
     b.at(s.x+tx,y,s.z+tz);

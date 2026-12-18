@@ -109,6 +109,12 @@ const MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: tru
 
 // ---------- 地形 ----------
 const DEEP_SEA_COLOR = [0.10, 0.33, 0.50];
+function simbelSkirt(x,z) {
+  const rear=(SITE.simbel.x-x)/SIMBEL_SCALE,across=(z-SITE.simbel.z)/SIMBEL_SCALE;
+  if(rear<=0 || rear>=177 || Math.abs(across)>=140) return 0;
+  return (1-smoothstep(.59,1,Math.hypot((rear-21)/145,across/137)))*smoothstep(0,27,rear);
+}
+
 function terrainColor(x, z, h, slope) {
   const n = fbm(x * 0.012, z * 0.012, 3);
   const n2 = fbm(x * 0.05 + 40, z * 0.05 + 17, 2);
@@ -175,11 +181,8 @@ function terrainColor(x, z, h, slope) {
     const basalt=mix([0.16,0.14,0.13],[0.41,0.36,0.32],n2);
     c=mix(c,mix(pasture,basalt,smoothstep(0.28,0.87,slope)),smoothstep(0,3,h));
   }
-  const rear=(SITE.simbel.x-x)/SIMBEL_SCALE,across=(z-SITE.simbel.z)/SIMBEL_SCALE;
-  if(rear>0 && rear<177 && Math.abs(across)<140) {
-    const rockSkirt=(1-smoothstep(.45,1,Math.hypot((rear-21)/145,across/137)))*smoothstep(0,27,rear);
-    c=mix(c,mix([.51,.42,.32],[.79,.69,.56],n2),rockSkirt);
-  }
+  const skirt=simbelSkirt(x,z);
+  if(skirt) c=mix(c,mix([.49,.38,.29],[.85,.7,.54],n2),skirt);
   const ridge=siteDistance(SITE.machu,x,z+134);
   if(ridge<324 && h>50) {
     const green=mix([0.20,0.37,0.14],[0.54,0.70,0.28],n);
@@ -237,10 +240,11 @@ function buildTerrain(scene) {
       const hu = H[Math.max(iz - 1, 0) * N1 + ix], hd = H[Math.min(iz + 1, SEG) * N1 + ix];
       const slope = Math.hypot((hr - hl) / (2 * CELL), (hd - hu) / (2 * CELL));
       const c = terrainColor(x, z, h, slope);
-      sand[i] = 255*sandCover(x,z,h);
+      const skirt=simbelSkirt(x,z);
+      sand[i] = 255*sandCover(x,z,h)*(1-skirt);
       const ice=snowCover(x,z,h,slope);
       const shore=smoothstep(0.1,3.2,h)*(1-smoothstep(4.2,6.3,h));
-      sandstone[i] = 255*zoneWeight(CANYON,x,z)*smoothstep(0.16,0.86,slope)*smoothstep(12,31,h);
+      sandstone[i] = 255*Math.max(skirt,zoneWeight(CANYON,x,z)*smoothstep(0.16,0.86,slope)*smoothstep(12,31,h));
       const rock=Math.max(smoothstep(.52,1.15,slope),
         smoothstep(96,152,h)*(1-zoneWeight(STEPPE,x,z)),sandstone[i]/255,
         1-smoothstep(VOLCANO.r*.72,VOLCANO.r,Math.hypot(x-VOLCANO.x,z-VOLCANO.z)));
@@ -406,7 +410,7 @@ function buildRoads(scene) {
     return outside;
   }
   strips.sort((a,b)=>Number(b.center)-Number(a.center));
-  const paving=col(0xcac5b5),border=col(0x656e6c);
+  const paving=col(0xcac5b5),border=col(0x656e6c),stoneRanges=[];
   for(const [i,s] of strips.entries()) {
     let pieces=[s.poly];
     for(let j=0;j<i && pieces.length;j++) {
@@ -415,11 +419,16 @@ function buildRoads(scene) {
       pieces=pieces.flatMap(poly=>subtract(poly,other.poly));
     }
     const court=s.road===bambooPath || courtDistance((s.x0+s.x1)/2,(s.z0+s.z1)/2)<=0;
+    const first=b.p.length/3;
     for(const piece of pieces) pave(piece,court?(s.center?paving:border):(s.center?gravel:edge));
+    if(court) stoneRanges.push([first,b.p.length/3]);
   }
-  const mat = MAT.clone();
+  const mat = courtStoneMaterial();
   mat.polygonOffset=true; mat.polygonOffsetFactor=-1; mat.polygonOffsetUnits=-1;
   const roads=b.mesh(mat,false);
+  const marks=new Float32Array(b.p.length/3);
+  for(const [start,end] of stoneRanges) marks.fill(1,start,end);
+  roads.geometry.setAttribute('stonePaving',new THREE.BufferAttribute(marks,1));
   roads.name='道路与参道';
   scene.add(roads);
 }
@@ -1706,6 +1715,12 @@ function buildMeadow(scene,terrain,material) {
 
   // 非碰撞装饰也有硬质铺地。其余地面依实际建筑轮廓留白，不清空整个景区。
   function paved(grid,x,y,z) {
+    if(courtDistance(x,z)<=0) {
+      const u=x-CHINA_COURT.x,v=z-CHINA_COURT.z;
+      if(!grid.dry(x,z) || siteDistance(SITE.pagoda,x,z)<36.8 ||
+         (Math.abs(u-178)<13 && v>212 && v<226) ||
+         (Math.abs(u-178)<5 && v>=97 && v<=213)) return true;
+    }
     return siteDistance(SITE.qiniandian,x,z)<55.8 ||
       (Math.abs(x-SITE.launch.x)<48 && Math.abs(z-SITE.launch.z)<44) ||
       grid.top(x,z,.48,y-.04,y+1.25,true)>-Infinity;

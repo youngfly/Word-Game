@@ -74,15 +74,33 @@ function buildHorseModel(scene) {
   const legs = [leg(-0.45, 1.0), leg(0.45, 1.0), leg(-0.45, -1.2), leg(0.45, -1.2)];
   const rider = buildRider(group, 'horse');
   scene.add(group);
-  let phase = 0;
+  const seatY=rider.position.y;
+  let phase=0, effort=0, gallop=0;
   return {
     group, wheels: [], rider,
-    animate(dt, v) {                                                         // 速度越快摆得越大
-      const k = clamp(Math.abs(v.speed) / 8, 0, 1);
-      phase += Math.abs(v.speed) * dt * 0.9;
-      const sw = Math.sin(phase) * k * 0.7;
-      legs[0].rotation.x = sw; legs[3].rotation.x = sw;
-      legs[1].rotation.x = -sw; legs[2].rotation.x = -sw;
+    animate(dt, v) {
+      const speed=Math.abs(v.speed), blend=1-Math.exp(-dt*12);
+      effort=lerp(effort,Math.min(speed/8,1),blend);
+      gallop=lerp(gallop,smoothstep(7,HORSE_DIMS.maxF,speed),blend);
+      if(effort<.001 && !speed) effort=0;
+      // 高速时主要加大步幅，限制步频，避免冲刺时快速抖动。
+      phase+=Math.sign(v.speed)*dt*14*Math.tanh(speed/11);
+      const stride=effort*(.48+.2*gallop);
+      const beat=lerp(-Math.cos(2*phase)*.045,Math.sin(phase)*.13,gallop);
+      const lift=effort*beat;
+      // 只移动模型，碰撞位置和跟随镜头不参与马背起伏。
+      group.position.y+=lift;
+      rider.position.y=seatY-.28*lift;
+      rider.rotation.x=effort*gallop*(.12+.035*Math.cos(phase));
+      for(let i=0;i<legs.length;i++) {
+        // 小跑时对角交替，奔跑时前后腿分组，左右蹄略微错开。
+        const angle=phase+(i===1 || i===2 ? Math.PI : 0)
+          +(i%2 ? (0.7-Math.PI)*gallop : 0);
+        const leg=legs[i], swing=Math.sin(angle)*stride;
+        leg.rotation.x=swing;
+        const raise=Math.max(0,-Math.cos(angle))*effort*.24;
+        leg.scale.y=(1.9+lift-raise)/(1.9*Math.cos(swing*.65));
+      }
     },
   };
 }

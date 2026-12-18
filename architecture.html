@@ -41,14 +41,17 @@
 <script src="js/buildings/dashuifa_v1.0.js"></script>
 <script src="js/buildings/launch_v1.0.js"></script>
 <script src="js/buildings/launchFlight_v1.0.js"></script>
+<script src="js/buildings/karnakArt_v1.0.js"></script>
 <script src="js/buildings/egypt_v1.0.js"></script>
 <script src="js/buildings/simbel_v1.0.js"></script>
+<script src="js/buildings/grottoes_v1.0.js"></script>
 <script src="js/buildings/buildings_a_v1.0.js"></script>
 <script src="js/buildings/buildings_b_v1.0.js"></script>
 <script src="js/buildings/buildings_c_v1.0.js"></script>
 <script src="js/buildings/japan_v1.0.js"></script>
 <script src="js/buildings/heritage_v1.0.js"></script>
 <script src="js/buildings/buildings_d_v1.0.js"></script>
+<script src="js/buildings/courtLandscape_v1.0.js"></script>
 <script src="js/characters/walker_v1.0.js"></script>
 <script src="js/vehicles/car_v1.0.js"></script>
 <script src="js/vehicles/ship_v1.0.js"></script>
@@ -63,19 +66,31 @@ const views = [
   ['simbel','残像与侧倒的头冠',12,8.65,13,41,1.78,0.04],
   ['simbel','门楣与日神龛',2,24.6,0,31,1.53,-0.32],
   ['desert','吉萨三大金字塔',-130*WORLD_SCALE,105,-165*WORLD_SCALE,1870*WORLD_SCALE,0.88,0.36],
+  ['desert','吉萨绿洲 · 棕榈泉',110,2,-190,76,.38,.61],
+  ['desert','吉萨绿洲 · 水畔',110,1.6,-194,32,-.27,.095],
   ['desert','近看风积沙纹',94,0.18,-74,7,1.2,0.31],
   ['gizaStorm','吉萨 · 沙尘暴',-3,6,0,54,0.61,0.015],
   ['desert','吉萨高原 · 北向俯瞰',-108*WORLD_SCALE,4,-165*WORLD_SCALE,2270*WORLD_SCALE,0,1.55],
   ['sphinx','狮身人面像',0,7.4,0,53,0.29,0.12],
   ['sphinx','狮身人面像 · 面部',7,11.9,0,15,1.18,0.04],
   ['karnak','卡纳克神庙',0,7,10,259,0.41,0.67],
+  ['karnak','卡纳克 · 塔门献礼图',-29.5,14.5,71,42,.04,.03],
+  ['karnak','卡纳克 · 圣舟与外墙彩绘',52.5,4.6,-.58,23,1.33,.11],
+  ['karnak','卡纳克 · 北墙石刻',0,5,-89,39,3.32,.13],
   ['karnak','大多柱厅',0,13,-18,31,0.035,0.05],
   ['luxor','卢克索神庙',0,10,-59,102,3.34,0.29],
+  ['luxor','狮身像大道 · 法老面部',9.38,4.79,-113.4,5.63,-1.04,.02],
+  ['luxor','狮身像大道 · 侧面',10.6,3.43,-113.4,9.5,-.48,.08],
+  ['luxor','卢克索 · 王冠与面部',11.6,13.18,-69.64,12.6,3.51,.01],
   ['luxor','狮身像大道',0,6,-168,63,0.026,0.13],
+  ['mogao','赤岩峡谷 · 莫高窟北大像',0,17,0,64,1.51,.04],
+  ['longmen','赤岩峡谷 · 龙门奉先寺',0,15,0,70,1.57,.09],
+  ['yungang','赤岩峡谷 · 云冈露天大佛',0,15,0,56,1.71,-.06],
   ['simbel','阿布辛贝 · 背坡',-39,19,0,239,-1.05,.48],
   ['dashuifa','大水法 · 远瀛观',0,12,0,111,-.19,.245],
   ['dashuifa','大水法 · 十狗逐鹿',0,5,21,43,.34,.29],
   ['dashuifa','大水法 · 十三级喷水塔',31,8,21,34,1.05,.35],
+  ['mosque','翡翠湖东岸 · 穹顶大殿',-30,12,0,247,.94,.52],
   ['mosque','穹顶大殿 · 花石庭院',0,12,-1,57,.22,.11],
   ['mosque','穹顶大殿 · 宣礼塔',36,34,-46,49,1.86,.18],
   ['savanna','草原村寨 · 茅舍',0,4.8,38,25,3.29,.13],
@@ -95,6 +110,10 @@ const views = [
   ...ZODIAC.map(({name,x,z,yaw})=>['haiyan','生肖铜像 · '+name,-z,3.34,x,9.8,yaw+SITE.haiyan.ang+0.55,0.12]),
   ['garden','中式建筑群 · 五院全景',29,4,87,610,-.09,1.02],
   ['garden','中式建筑群 · 南门',-42,7,254,40,.24,.16],
+  ['garden','涵月池 · 石桥与叠山',178,3,171,96,.48,.49],
+  ['garden','听松池 · 太湖石',-46,3,-30,34,.14,.47],
+  ['garden','映枫池 · 殿东水院',45,3,-30,34,-.21,.52],
+  ['garden','五院青石 · 主路',33,.25,92,11,1.38,.46],
   ['garden','北门竹林 · 林间石径',80,3.2,-219,14,0,.05],
   ['garden','北门竹林 · 鸟瞰',80,4,-209,213,.12,.66],
   ['garden','园林大殿',0,10,-34,52,0.54,0.27],
@@ -222,12 +241,12 @@ function draw() {
       }
       aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
-    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['garden','source','launch','desert','gizaStorm','sphinx','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
+    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || ['garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
     scene.fog.near = panorama ? radius*.87 : landscape ? 520 : 130;
     scene.fog.far = panorama ? radius*2 : landscape ? 2150 : 600;
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
     const t=ms*0.001;
-    const animateWind=(key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
+    const animateWind=(key==='desert' && views[select.selectedIndex][1].includes('绿洲')) || (key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
     jetboat.rider.visible=key==='jetboat';
     jetboat.sync(0,animateWind?t:0);
     WIND.time.value=blowing||animateWind?t:0;

@@ -229,7 +229,7 @@ function createWalker(scene, grid, start, blockers) {
   const takeoff=w.pos.clone();
   // 仅缩放徒步水平运动，同步加减速，保持原来的起步与刹停时间。
   const moveScale=2;
-  const pace=keys=>moveScale*(keys.up?(keys.boost?5.6:1.65):keys.down?-1.15:0);
+  const pace=keys=>moveScale*(keys.up?(keys.boost?5.6:3.3):keys.down?-1.15:0);
   w.beginJump = function (impulse=3.9,keys={}) {
     takeoff.copy(w.pos);
     w.vy=impulse;

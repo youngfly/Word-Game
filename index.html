@@ -17,7 +17,19 @@
 
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; background: #fbeedd; z-index: 20;
       font-size: 20px; letter-spacing: 3px; color: #b08a66;
+    }
+    #loadingBar {
+      appearance: none; border: 0; width: min(300px, 76vw); height: 10px;
+      margin: 20px 0 10px; border-radius: 10px; overflow: hidden; background: #efdbc3;
+    }
+    #loadingBar::-webkit-progress-bar { background: #efdbc3; }
+    #loadingBar::-webkit-progress-value { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
+    #loadingBar::-moz-progress-bar { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
+    #loading small {
+      display: flex; justify-content: space-between; width: min(300px, 76vw);
+      color: #896345; font-size: 13px; letter-spacing: 1px; font-variant-numeric: tabular-nums;
     }
 
     .overlay {
@@ -206,7 +218,11 @@
   </style>
 </head>
 <body>
-  <div id="loading">正在生成世界…</div>
+  <div id="loading">
+    <label for="loadingBar">正在生成世界…</label>
+    <progress id="loadingBar" max="100" value="0"></progress>
+    <small><span id="loadingStage" role="status">准备资源</span><span id="loadingPercent">0%</span></small>
+  </div>
 
   <div id="start" class="overlay hidden">
     <div class="card">
@@ -231,7 +247,7 @@
     </div>
   </div>
 
-  <div id="mini"></div>
+  <div id="mini" class="hidden"></div>
 
   <div id="bag" class="hidden" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
     <section class="guide">
@@ -304,14 +320,17 @@
   <script src="js/buildings/dashuifa_v1.0.js"></script>
   <script src="js/buildings/launch_v1.0.js"></script>
   <script src="js/buildings/launchFlight_v1.0.js"></script>
+  <script src="js/buildings/karnakArt_v1.0.js"></script>
   <script src="js/buildings/egypt_v1.0.js"></script>
   <script src="js/buildings/simbel_v1.0.js"></script>
+  <script src="js/buildings/grottoes_v1.0.js"></script>
   <script src="js/buildings/buildings_a_v1.0.js"></script>
   <script src="js/buildings/buildings_b_v1.0.js"></script>
   <script src="js/buildings/buildings_c_v1.0.js"></script>
   <script src="js/buildings/japan_v1.0.js"></script>
   <script src="js/buildings/heritage_v1.0.js"></script>
   <script src="js/buildings/buildings_d_v1.0.js"></script>
+  <script src="js/buildings/courtLandscape_v1.0.js"></script>
   <script src="js/vehicles/snowboard_v1.0.js"></script>
   <script src="js/vehicles/plane_v1.0.js"></script>
   <script src="js/vehicles/car_v1.0.js"></script>
@@ -326,6 +345,7 @@
   <script src="js/characters/travel_v1.0.js"></script>
   <script src="js/core/time_v1.0.js"></script>
   <script src="js/core/guide_v1.0.js"></script>
+  <script src="js/core/boost_v1.0.js"></script>
   <script src="js/core/game_v1.0.js"></script>
 </body>
 </html>

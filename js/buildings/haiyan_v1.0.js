@@ -18,10 +18,6 @@ function buildHaiyan(b,s,scene) {
   b.box(104,0.3,96,0,-0.18,2,stone);
   b.box(101,0.32,93,0,-0.16,2,P.pave);
   const paving=b.detail();
-  for (let i=-12;i<=12;i++) {
-    paving.box(0.065,0.025,91,i*4,0.163,2,P.stoneD);
-    if (Math.abs(i)<12) paving.box(99,0.025,0.065,0,0.163,2+i*4,P.stoneD);
-  }
   for (const side of [-1,1]) {
     for (const z of [-17,-5,7,19,30]) {
       const x=side*45;

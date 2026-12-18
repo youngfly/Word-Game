@@ -63,10 +63,6 @@ function buildQiniandian(b,s,scene) {
   const d=b.detail();
   d.cyl(55,55,.16,0,-.12,0,trim,112);
   d.cyl(54.46,54.46,.17,0,-.12,0,col(0xc8c3b6),112);
-  for(let i=0;i<96;i++) {
-    const a=i*Math.PI/48;
-    b.detail(0,0,0,a).box(.036,.012,9.65,0,.05,49.62,trim);
-  }
   for(const side of [-1,1]) {
     for(const z of [57,66,75]) b.plant('cypress',s.x+side*12,s.h,s.z+z,1.06,z);
     for(let i=0;i<12;i++) {

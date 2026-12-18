@@ -58,10 +58,6 @@ function buildDashuifa(b,s,scene) {
       for(let k=-1;k<=1;k++) b.detail().ball(2,x,1.69,z+2.65*k,col(0x3b6737),1,.79,1,1);
     }
   }
-  for(let j=-9;j<=9;j++) {
-    b.detail().box(96,.013,.048,0,.123,j*5,shadow);
-    b.detail().box(.048,.014,91,j*5,.123,0,shadow);
-  }
   // 背景石龛，扇贝放射纹与狮首。七层跌水沿台阶进入菊花式水池。
   b.box(25,12.3,4,0,0,-11,stone);
   const d=b.detail();
