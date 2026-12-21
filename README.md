@@ -2,7 +2,7 @@
 
 [在线试玩](https://youngfly.github.io/Word-Game/) · [海岛巡览](https://youngfly.github.io/Word-Game/architecture.html) · [模型预览](https://youngfly.github.io/Word-Game/Preview.html)
 
-一款用 Three.js 和 Blender 制作的海岛探索游戏。你可以从机场起飞，沿雪山和河谷滑翔，在镜湖看霸王龙散步，或到中式园林看十二生肖喷水。游戏是纯前端静态项目，无需后端或构建步骤。
+一款用 Three.js 和 Blender 制作的海岛探索游戏。你可以从机场起飞，沿雪山和河谷滑翔，在镜湖驾驶快艇，或到中式园林看十二生肖喷水。游戏是纯前端静态项目，无需后端或构建步骤。
 
 ## 快速开始
 
@@ -14,7 +14,7 @@
 
 本地游玩时，下载并解压整个项目，保留 HTML 文件旁的 `js/` 和 `models/` 目录，用支持 WebGL 的现代浏览器打开页面。游戏默认以 **60 FPS** 为渲染目标，实际帧率取决于设备性能和场景复杂度。
 
-**第一次游玩可以先去镜湖。** 按 `B`，选择「动物 → 霸王龙 → 前往观察」，人物会落在它附近的安全陆地上。小地图和全岛地图不显示动物传送点。沿岸可以看到它交替迈步、转弯和摆尾。按 `H` 还能切换到火箭发射镜头，按 `Esc` 返回。
+**第一次游玩可以先去镜湖。** 按 `B`，在地貌图鉴里选择镜湖，沿岸观察游船和湖心漩涡。按 `H` 还能切换到火箭发射镜头，按 `Esc` 返回。
 
 ## 操作指南
 
@@ -110,16 +110,17 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 ## 模型资源与部署
 
-祈年殿由游戏和建筑巡览共用的建筑代码生成。发布时保留三个 HTML 入口、`js/` 和下列霸王龙模型资源的相对路径。GitHub Pages 可直接发布这些静态文件。
+祈年殿由游戏和建筑巡览共用的建筑代码生成。发布时保留三个 HTML 入口和 `js/` 的相对路径。GitHub Pages 可直接发布这些静态文件。
 
 | 资源 | 使用位置 | 加载方式 |
 | --- | --- | --- |
 | `js/buildings/qiniandian_v1.0.js` | 游戏及建筑巡览中的祈年殿 | 相机首次进入 670 米内生成精细构件，之后重复使用 |
-| `models/trex_walk.glb.js` | 游戏中的镜湖霸王龙 | 玩家进入 340 米内开始加载，280 米内显示 |
 
-霸王龙使用 `TRex_Walk_InPlace` 动画和 20 根骨骼。模型按人物站立高度的 4.1 倍等比缩放，站高约 14.4 米，体长约 41.5 米。游戏按沿岸行进距离推进动画，并根据脚掌位置调整落地高度。吉萨的狮身人面像由代码生成，不依赖外部模型。
+吉萨的狮身人面像由代码生成，不依赖外部模型。
 
-### 更新模型
+### 离线模型工具
+
+游戏入口已移除霸王龙和对应的模型加载器。以下工具和模型仅用于离线维护及测试。
 
 1. 将 Blender 导出的源文件放到本地 `models/`。Git 忽略 `blender/` 和原始 `*.glb`，克隆仓库后可以直接运行游戏。重新打包时才需要相应的源文件。
 2. 在项目根目录用 Node.js 运行下面的命令。省略模型名时默认打包霸王龙。
@@ -139,10 +140,10 @@ node tests/models.cjs
 | 命令 | 检查内容 |
 | --- | --- |
 | `node tests/architecture.cjs` | 海岛面积、地形、水系、道路、建筑碰撞和通行、祈年殿构件及远近切换 |
-| `node tests/gameplay.cjs` | 帧率控制、移动与制动、传送、跳伞、滑雪、霸王龙路线、天气与火箭发射 |
+| `node tests/gameplay.cjs` | 帧率控制、移动与制动、传送、跳伞、滑雪、天气与火箭发射 |
 | `node tests/models.cjs` | 模型解压、缓存与重试、霸王龙尺寸和步态、建筑巡览依赖。有源文件时还会核对打包结果 |
 
-要检查部署后的相对路径，可在项目根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本地游戏](http://127.0.0.1:8000/)。传送到祈年殿和霸王龙附近，确认精细模型与行走动画正常。自动化玩法测试模拟了浏览器输入和绘图接口，画面效果需在浏览器中检查。
+要检查部署后的相对路径，可在项目根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本地游戏](http://127.0.0.1:8000/)。传送到祈年殿和镜湖附近，确认精细模型与水面动画正常。自动化玩法测试模拟了浏览器输入和绘图接口，画面效果需在浏览器中检查。
 
 ## 源码索引
 
@@ -165,6 +166,8 @@ node tests/models.cjs
 | [js/buildings/runway_v1.0.js](js/buildings/runway_v1.0.js) | 机场、跑道与机库 |
 | [js/buildings/japanCastle_v1.0.js](js/buildings/japanCastle_v1.0.js) | 天守阁、石灯笼、拱桥与日本园区装配 |
 | [js/buildings/giza_v1.0.js](js/buildings/giza_v1.0.js) | 吉萨金字塔、狮身人面像、骆驼与绿洲 |
+| [js/buildings/yardang_v1.0.js](js/buildings/yardang_v1.0.js) | 雅丹魔鬼城的风蚀长垄、孤岩、石窗与崖脚碎石 |
+| [js/buildings/nuclear_v1.0.js](js/buildings/nuclear_v1.0.js) | 镜湖新城东南郊的星环核电站、穹顶厂房、双曲面冷却塔和动态水汽 |
 | [js/buildings/volcano_v1.0.js](js/buildings/volcano_v1.0.js) | 火山岛村落、熔岩湖与喷发动画 |
 | [js/buildings/rome_v1.0.js](js/buildings/rome_v1.0.js) | 古罗马神庙、凯旋门、斗兽场与水道桥 |
 | [js/buildings/chinaGarden_v1.0.js](js/buildings/chinaGarden_v1.0.js) | 中式园林、庭院水景、竹林与建筑群装配 |
@@ -186,7 +189,6 @@ node tests/models.cjs
 | [js/buildings/qiniandian_v1.0.js](js/buildings/qiniandian_v1.0.js) | 祈年殿、御路、坛台通行和远近模型切换 |
 | [js/buildings/simbel_v1.0.js](js/buildings/simbel_v1.0.js) | 阿布辛贝岩窟、拉美西斯二世巨像和砂岩材质 |
 | [js/characters/travel_v1.0.js](js/characters/travel_v1.0.js) | 安全落点搜索和降落伞模型 |
-| [js/characters/trex_v1.0.js](js/characters/trex_v1.0.js) | 镜湖霸王龙的巡游路线、骨骼动画和脚掌贴地 |
 | [js/characters/outfits_v1.0.js](js/characters/outfits_v1.0.js) | 服装建模、正反面预览、同步换装和本地存储 |
 | [js/characters/walker_v1.0.js](js/characters/walker_v1.0.js) | 行人步行、跳跃、落地和滑翔姿势 |
 | [js/core/guide_v1.0.js](js/core/guide_v1.0.js) | 海岛图鉴、载具召唤和地点导航 |

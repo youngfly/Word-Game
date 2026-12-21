@@ -80,6 +80,21 @@ function createWorldMap(grid, host, miniHost, travel) {
       }
     }
     bg.putImageData(img, 0, 0);
+    // 漩涡按真实作用半径标在底图上，大小地图共用。
+    bg.save();
+    bg.translate(toBase(WHIRL.x),toBase(WHIRL.z));
+    const vortexRadius=WHIRL.r*BASE_PX/MAP_SPAN;
+    bg.lineWidth=1.15;
+    bg.strokeStyle='rgba(194,249,255,.88)';
+    for(let arm=0;arm<3;arm++) {
+      bg.beginPath();
+      for(let k=0;k<=60;k++) {
+        const f=.16+.84*k/60,a=arm*2*Math.PI/3+3.9*Math.log(1+f*WHIRL.r*.043);
+        bg.lineTo(Math.sin(a)*f*vortexRadius,Math.cos(a)*f*vortexRadius);
+      }
+      bg.stroke();
+    }
+    bg.restore();
     // 新城底图的街道、楼群与四片公园采用与场景相同的街距。
     const cityRect=(x,z,w,color)=>{
       bg.fillStyle=color;
@@ -158,13 +173,13 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,u,v);
       g.fillStyle=color; g.fillText(label,u,v);
     }
-    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
+    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[0]?-30:l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
       ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], icefield:[59,-16], dashuifa:[-49,23],
       eiffel:[-75,4],tokyoTower:[32,9],burj:[39,19],liberty:[-66,28],
       moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[-48,14], research:[55,-17], metro:[-39,25],
-      starlight:[34,31],
+      starlight:[34,31], nuclear:[35,28],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
       lakeVillage:[26,27], garden:[-60,-1], qiniandian:[49,-8], haiyan:[50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-44,-29],
       farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],

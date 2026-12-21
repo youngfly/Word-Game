@@ -53,12 +53,21 @@ function buildLakeBoat(scene) {
   b.box(1.4, 0.9, 1.4, 0, 2.4, 11.5, P.woodL);
   const mesh = b.mesh(MAT);
   scene.add(mesh);
-  const l = LAKES[0], R = 96;
+  const l=LAKES[0];
+  let a=1.2,r=172,last;
   return {
     update(t) {
-      const a = t * 0.075 + 1.2;
-      mesh.position.set(l.x + Math.sin(a) * R, l.level + 0.35 + Math.sin(t * 1.3) * 0.22, l.z + Math.cos(a) * R);   // 漂在镜湖自己的湖面上
-      mesh.rotation.set(Math.sin(t * 1.1) * 0.03, a + Math.PI / 2, Math.sin(t * 0.9) * 0.05, 'YXZ');
+      const dt=last===undefined?0:clamp(t-last,0,.1);
+      last=t;
+      // 观光船循航线靠近，再以自身动力脱离；入旋时向内偏航、顺流加速。
+      const flow=whirlCurrent(r),target=170+64*Math.sin(t*.105);
+      const radial=clamp((target-r)*.28,-10,14)-flow.pull;
+      const tangent=8+r*flow.spin;
+      a+=dt*tangent/r;
+      r+=dt*radial;
+      const x=l.x+Math.sin(a)*r,z=l.z+Math.cos(a)*r;
+      mesh.position.set(x,l.level-whirlDrop(r)+.35+Math.sin(t*1.3)*.22,z);
+      mesh.rotation.set(Math.sin(t*1.1)*.03,a+Math.atan2(tangent,radial),Math.sin(t*.9)*.05-flow.spin*.34,'YXZ');
     },
   };
 }

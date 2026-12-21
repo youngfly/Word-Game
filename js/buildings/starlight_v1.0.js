@@ -6,11 +6,17 @@ function buildStarlight(b,s,scene) {
   const [ivory,rose,blue,navy,gold,aqua,red,mint,paving,leaf,glass]=
     [0xffefce,0xffaba4,0x3961ca,0x202956,0xffbc37,0x35cddd,0xe44754,0x5ac1ac,0xe9c4a1,0x388856,0x254974].map(col);
   const colors=[red,gold,mint,blue,rose];
-  b.at(s.x,s.h,s.z,s.ang);
+  // 静态建筑、活动设施及站点共用同一比例，人物保持原尺寸。
+  const scale=s.scale;
+  b.at(s.x,s.h,s.z,s.ang,scale);
+  // 只登记铺装面，避免把屋顶、轨道和装饰物下方的草坪一起清掉。
+  const pavement=pavementIndex(scene);
+  const plazaStart=b.p.length;
   // 北门、放映厅和两列带雨棚的街铺
   b.box(21,.16,110,0,0,27,paving);
   b.box(110,.14,11,0,0,0,paving);
   for(const z of [30,0,-32]) b.cyl(19,19,.19,0,0,z,ivory,48);
+  pavement.add(b.p.slice(plazaStart));
   for(const side of [-1,1]) {
     const x=side*10;
     b.box(5,10,6,x,0,71,red);
@@ -73,7 +79,7 @@ function buildStarlight(b,s,scene) {
   b.cyl(5,5,.4,0,0,-39,paving,24);
   for(let j=0;j<32;j++) {
     const a=j*tau/32,x=79*Math.sin(a),z=79*Math.cos(a);
-    if(z>65 && Math.abs(x)<23) continue;
+    if((z>65 && Math.abs(x)<23) || (x>65 && Math.abs(z)<14)) continue;
     b.cyl(.4,.6,3,x,0,z,P.trunk);
     b.ball(3,x,5,z,leaf,1,1.5,1);
   }
@@ -81,6 +87,7 @@ function buildStarlight(b,s,scene) {
   // 动态物件共用园区坐标，静态支架留在建筑碰撞网格内。
   const group=new THREE.Group();
   group.position.set(s.x,s.h,s.z);
+  group.scale.setScalar(scale);
   group.rotation.y=s.ang;
   scene.add(group);
   const d=b.detail();
@@ -88,13 +95,15 @@ function buildStarlight(b,s,scene) {
     ['星 梦 影 城 乐 园','#19204a'],['星光照相馆','#3c4279'],['糖果工坊','#aa3758'],
     ['海湾冰室','#157473'],['星际礼品店','#344670'],['玫瑰烘焙坊','#963e47'],
     ['胶片咖啡馆','#724336'],['云端之轮','#284577'],['极速彗星','#963132'],
-    ['星光剧场   CINEMA','#2d2349'],['售 票 处','#97293b'],['旋转木马','#8e3658']
+    ['星光剧场   CINEMA','#2d2349'],['售 票 处','#97293b'],['旋转木马','#8e3658'],
+    ['F  ·  第一视角乘坐','#116455']
   ],'星梦影城 · 灯箱');
   signs.add(0,0,8.55,72.59,13.6,1.43);
   function ring(x,y,z,r,w,color) {
     d.add(new THREE.RingGeometry(r-w,r,64),color,d.xf(x,y,z,0,-pi/2));
   }
   // 环园步道与主轴拼花
+  const pathStart=d.p.length;
   ring(0,.095,0,60,6,paving);
   for(const r of [54.35,59.95]) ring(0,.11,0,r,.3,ivory);
   for(const side of [-1,1]) {
@@ -103,6 +112,9 @@ function buildStarlight(b,s,scene) {
       beam(d,[side*7,.105,z],end,6,paving,.04);
       for(const dz of [-2.8,2.8]) beam(d,[side*7,.135,z+dz],[side*47,.135,z+dz],.2,ivory,.02);
     }
+  }
+  pavement.add(d.p.slice(pathStart));
+  for(const side of [-1,1]) {
     for(const x of [5.6,6.2]) d.box(.22,.02,108,side*x,.193,27,gold);
     for(let i=0;i<34;i++) {
       const z=i*3-20;
@@ -170,9 +182,9 @@ function buildStarlight(b,s,scene) {
       b.cyl(.24,.45,4,u,0,z,P.trunk);
       for(let k=0;k<3;k++) d.ball(2.3-k*.47,u,3+k*1.55,z,leaf,1,.86,1);
       for(const dz of [-5.7,5.7]) {
-        b.box(3.6,.18,.92,u,.57,z+dz,P.wood);
-        d.box(3.6,.52,.14,u,.88,z+dz-Math.sign(dz)*.4,P.wood);
-        for(const dx of [-1.4,1.4]) d.box(.16,1.2,.18,u+dx,0,z+dz-Math.sign(dz)*.38,navy);
+        b.box(3.6,.14,.76,u,.41,z+dz,P.wood);
+        d.box(3.6,.52,.14,u,.63,z+dz-Math.sign(dz)*.33,P.wood);
+        for(const dx of [-1.4,1.4]) d.box(.16,1.06,.18,u+dx,0,z+dz-Math.sign(dz)*.33,navy);
       }
     }
   }
@@ -215,9 +227,11 @@ function buildStarlight(b,s,scene) {
     }
     // 城堡两翼的睡莲池
     const x=side*38,z=-45;
+    const pondStart=d.p.length;
     for(const [r,y,c] of [[10,.24,ivory],[9.5,.28,aqua]]) {
       d.add(new THREE.CylinderGeometry(r,r,.28,36),c,d.xf(x,y-.14,z,0,0,0,1,1,.62));
     }
+    pavement.add(d.p.slice(pondStart));
     for(let i=0;i<12;i++) {
       const a=tau*i/12,u=x+7*Math.sin(a),v=z+4*Math.cos(a);
       d.cyl(.72,.72,.06,u,.3,v,leaf);
@@ -275,8 +289,14 @@ function buildStarlight(b,s,scene) {
   for(let i=0;i<18;i++) {
     const a=i*tau/18,x=22*Math.sin(a),y=22*Math.cos(a);
     const cabin=new GeoBuilder();
-    cabin.box(3,1.4,3,0,-3,0,colors[i%5]);
-    cabin.box(2.7,1.5,2.7,0,-1.6,0,glass);
+    cabin.box(3,.22,3,0,-3,0,colors[i%5]);
+    for(const side of [-1,1]) {
+      cabin.box(3,1.18,.14,0,-2.78,side*1.42,colors[i%5]);
+      cabin.box(.14,1.18,2.8,side*1.42,-2.78,0,colors[i%5]);
+      cabin.box(.64,.51,2.6,side*1.02,-2.78,0,navy);
+    }
+    for(const u of [-1.32,1.32]) for(const v of [-1.32,1.32])
+      cabin.box(.14,1.5,.14,u,-1.6,v,navy);
     cabin.box(3.2,.35,3.2,0,-.25,0,colors[i%5]);
     const pod=cabin.mesh(MAT);
     pod.position.set(x,y,0);
@@ -285,32 +305,96 @@ function buildStarlight(b,s,scene) {
 
   }
 
-  // 起伏的闭合双轨与短列车
-  function rail(a,r=21) {
-    return [48+r*Math.cos(a),12+8*Math.sin(3*a)+2*Math.cos(a),1.56*r*Math.sin(a)];
+  // 发射直道和回程各有独立的轨道中心线。回环横向错开，进出口留出车身净宽。
+  const points=[],loops=[];
+  const point=(x,y,z)=>points.push(new THREE.Vector3(x,y,z));
+  function loop(x,y,z,r,dir) {
+    const start=points.length;
+    for(let i=0;i<=48;i++) {
+      const a=tau*i/48;
+      point(x+dir*r*Math.sin(a),y+r*(1-Math.cos(a)),z-dir*12*(a-Math.sin(a))/tau);
+    }
+    loops.push({start,end:points.length-1,dir});
   }
-  for(let j=0;j<96;j++) {
-    const a=tau*j/96;
-    for(const r of [20,22]) beam(b,rail(a,r),rail(a+tau/96,r),.38,red);
-    beam(b,rail(a,20),rail(a,22),.24,gold);
-    if(j%4===0) {
-      const [x,y,z]=rail(a);
-      b.cyl(.36,.56,y,x,0,z,navy,8);
+  point(55,1,5); point(67,1,5); point(80,3,5); point(92,4,5);
+  loop(104,4,5,18,1);
+  point(119,4,-7); point(133,4,-7);
+  loop(148,4,-7,14,1);
+  point(161,4,-19); point(176,9,-19); point(191,21,-25);
+  point(199,29,-41); point(193,28,-59); point(176,17,-68);
+  point(154,6,-68); point(136,4,-68);
+  loop(121,4,-68,16,-1);
+  point(106,4,-56); point(91,9,-56); point(72,20,-55);
+  point(52,19,-48); point(35,12,-34); point(28,6,-15);
+  point(30,2,-3); point(37,1,4); point(45,1,5);
+  const track=new THREE.CatmullRomCurve3(points,true);
+  track.arcLengthDivisions=3000;
+  const length=track.getLength(), train=[];
+  // 车身与钢轨共用同一组姿态。翻转段用回环平面的法向定横轴，避免过垂直点时镜头跳转。
+  const count=Math.ceil(length/.65),ds=length/count;
+  const frames=[],seconds=[0],basis=new THREE.Matrix4();
+  const worldUp=new THREE.Vector3(0,1,0);
+  for(let i=0;i<count;i++) {
+    const t=track.getUtoTmapping(i/count),p=track.getPoint(t),f=track.getTangent(t);
+    const loop=loops.find(l=>t*points.length>=l.start && t*points.length<=l.end);
+    const right=loop?new THREE.Vector3(0,0,-loop.dir):new THREE.Vector3().crossVectors(worldUp,f);
+    const up=new THREE.Vector3().crossVectors(f,right).normalize();
+    right.crossVectors(up,f).normalize();
+    // 高位转弯与回站弯道向内倾斜。
+    const bank=p.x>165?-.83*smoothstep(165,196,p.x):
+      p.x<54?-.52*smoothstep(0,22,54-p.x)*smoothstep(0,12,5-p.z):0;
+    right.applyAxisAngle(f,bank);
+    up.crossVectors(f,right);
+    const q=new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(right,up,f));
+    frames.push({p,q,right,up});
+    const distance=(i+.5)*ds;
+    const speed=Math.min(Math.sqrt(1024-19.6*(p.y-4)),Math.sqrt(20*distance),Math.sqrt(8*(length-distance)));
+    seconds.push(seconds[i]+ds/speed);
+  }
+  const duration=seconds[count];
+  function distanceAt(t) {
+    let lo=0,hi=count;
+    while(hi-lo>1) {
+      const mid=(lo+hi)>>1;
+      if(seconds[mid]<=t) lo=mid; else hi=mid;
+    }
+    return ds*(lo+(t-seconds[lo])/(seconds[hi]-seconds[lo]));
+  }
+  // 轨枕与双轨分开合批，支柱只设在轨道下方没有其他车道的位置。
+  const steel=b.overhead();
+  const railPoint=(frame,side)=>frame.p.clone().addScaledVector(frame.right,side*.93).toArray();
+  for(let i=0;i<count;i+=2) {
+    const frame=frames[i],next=frames[i+2]||frames[0];
+    for(const side of [-1,1]) beam(steel,railPoint(frame,side),railPoint(next,side),.29,red);
+    if(i%4===0) beam(steel,railPoint(frame,-1),railPoint(frame,1),.2,gold);
+    const {x,y,z}=frame.p;
+    if(i%16 || y<1.5 || frame.up.y<.6) continue;
+    if(frames.some(({p},j)=>Math.abs(i-j)*ds>7 && p.y<y && Math.hypot(p.x-x,p.z-z)<3.6)) continue;
+    const base=(getHeight(s.x-x*scale,s.z-z*scale)-s.h)/scale-1;
+    b.cyl(.32,.58,y-base,x,base,z,navy,8);
+    b.cyl(.8,1,1.45,x,base,z,ivory,8);
+    if(y>7) for(const side of [-1,1]) {
+      const anchor=frames[(i+side*4+count)%count].p;
+      beam(steel,[x,y-4,z],anchor.toArray(),.28,navy);
     }
   }
-  const track=new THREE.CatmullRomCurve3(
-    Array.from({length:96},(_,i)=>new THREE.Vector3(...rail(tau*i/96))),true);
-  const length=track.getLength(), tangent=new THREE.Vector3(), train=[];
   for(let i=0;i<5;i++) {
     const g=new GeoBuilder();
-    g.box(2.5,.95,2.2,0,.27,0,i%2?gold:aqua);
-    g.box(2,.65,.38,0,1.2,-.74,navy);
+    g.box(2.42,.56,2.12,0,.26,0,i%2?gold:aqua);
+    g.box(2,.92,.28,0,.8,-.78,navy);
+    for(const side of [-1,1]) {
+      g.box(.16,.63,2,side*1.09,.8,0,red);
+      g.box(.12,.55,.12,side*.72,.8,.65,navy);
+    }
+    g.box(1.56,.12,.12,0,1.32,.65,navy);
     train.push(moving(g,0,0,0));
   }
 
   // 旋转木马亭，分色篷顶和木马共用转轴。
   const cx=-42,cz=31;
+  const carouselStart=b.p.length;
   b.cyl(11,11.3,.4,cx,0,cz,ivory,48);
+  pavement.add(b.p.slice(carouselStart));
   b.cyl(1,1.4,9,cx,0,cz,red,16);
   const carousel=new GeoBuilder();
   carousel.cyl(9.8,10,.38,0,0,0,gold,48);
@@ -386,8 +470,15 @@ function buildStarlight(b,s,scene) {
     for(let k=-3;k<=3;k++) d.box(.1,.28,1,x+k,.55,z,navy);
   }
   // 候车平台、排队栏杆、站名与轮缘灯
-  for(const [x,z,id] of [[-48,10,7],[48,10,8],[-42,44,11]]) {
-    b.box(17,.23,5,x,0,z,ivory);
+  const platformStart=b.p.length;
+  const platforms=[[-48,10,7],[55,10,8],[-42,44,11]];
+  b.box(24,.22,3.6,51,0,7.8,ivory);
+  for(const [x,z] of platforms) b.box(17,.23,5,x,0,z,ivory);
+  pavement.add(b.p.slice(platformStart));
+  for(const x of [40,62]) for(const z of [2,9]) b.cyl(.22,.28,5,x,0,z,navy);
+  steel.box(24,.38,8.6,51,5,5.5,red);
+  for(let x=40;x<=62;x+=2) steel.box(.17,.18,8.8,x,5.38,5.5,gold);
+  for(const [x,z,id] of platforms) {
     for(const side of [-1,1]) {
       b.cyl(.15,.25,4.8,x+side*4,0,z,navy);
       for(let k=0;k<5;k++) d.cyl(.06,.08,1.2,x+side*(4+k),0,z+1.8,gold);
@@ -396,20 +487,62 @@ function buildStarlight(b,s,scene) {
     d.box(9,1.65,.4,x,3.55,z,navy);
     signs.add(id,x,4.36,z+.23,8.8,1.51);
     signs.add(id,x,4.36,z-.23,8.8,1.51,pi);
+    signs.add(12,x,3.08,z+.24,6.2,.94);
+    signs.add(12,x,3.08,z-.24,6.2,.94,pi);
   }
   signs.finish();
-  function update(t) {
-    horses.rotation.y=t*.32;
+  const stations=[
+    {name:'极速彗星过山车',x:55,z:10,duration},
+    {name:'云端摩天轮',x:-48,z:10,duration:tau/.13},
+    {name:'旋转木马',x:-42,z:44,duration:tau/.32}
+  ];
+  let active=null,start=0;
+  const seat=new THREE.Object3D();
+  const offsets=[0,0,0];
+  function update(t,camera) {
+    const age=t-start;
+    const phase=id=>active===stations[id]?Math.min(age,active.duration):t-offsets[id];
+    horses.rotation.y=phase(2)*.32;
     earth.rotation.y=t*.28;
-    wheel.rotation.z=t*.13;
+    wheel.rotation.z=phase(1)*.13+pi;
     for(const pod of pods) pod.rotation.z=-wheel.rotation.z;
+    const distance=distanceAt(phase(0)%duration);
     train.forEach((car,i)=>{
-      const u=(1+(t*16-i*2.65)/length)%1;
-      track.getPointAt(u,car.position);
-      track.getTangentAt(u,tangent);
-      car.rotation.set(-Math.asin(tangent.y),Math.atan2(tangent.x,tangent.z),0,'YXZ');
+      const u=((distance-i*2.65+length)%length)/ds;
+      const j=Math.floor(u)%count,a=frames[j],b=frames[(j+1)%count];
+      car.position.lerpVectors(a.p,b.p,u%1);
+      car.quaternion.slerpQuaternions(a.q,b.q,u%1);
     });
+    if(!active || !camera) return;
+    if(age>=active.duration) return true;
+    // 座位使用父节点的世界变换，镜头随列车完整翻转，吊舱始终保持水平。
+    seat.getWorldPosition(camera.position);
+    seat.getWorldQuaternion(camera.quaternion);
   }
+  update.near=p=>Math.abs(p.y-s.h)<2.5 &&
+    stations.find(r=>Math.hypot(p.x-s.x+r.x*scale,p.z-s.z+r.z*scale)<5*scale);
+  update.board=(station,t)=>{
+    active=station;
+    start=t;
+    offsets[stations.indexOf(station)]=t;
+    if(active===stations[0]) {
+      train[0].add(seat);
+      seat.position.set(0,2.14,.02);
+      seat.rotation.set(-.07,pi,0,'YXZ');
+    } else if(active===stations[1]) {
+      pods[0].add(seat);
+      seat.position.set(0,-.94,1.14);
+      seat.rotation.set(-.32,pi+.52,0,'YXZ');
+    } else {
+      horses.add(seat);
+      seat.position.set(-.4,3.62,7.26);
+      seat.rotation.set(-.29,-pi/2-.34,0,'YXZ');
+    }
+  };
+  update.leave=()=>{
+    seat.removeFromParent();
+    active=null;
+  };
   update(0);
   return update;
 }

@@ -62,6 +62,19 @@ function shadeSand(shader) {
       float grit = texture2D(sandMap,q*0.098).r-0.5;
       float flecks = 0.66*grain+0.31*grit-0.23*smoothstep(0.32,0.48,-grit);
       float shade = heightTone + flecks + 0.31*(patchNoise.g-0.5)+0.12*bend;
+      // 雅丹谷地的深色砾带与浅色积沙顺岩垄延伸，边缘过渡到原沙漠。
+      vec2 delta=pSand-vec2(${YARDANG.x.toFixed(1)},${YARDANG.z.toFixed(1)});
+      if(dot(delta,delta)<310000.) {
+        float yaw=${YARDANG.ang.toFixed(5)};
+        vec2 valley=mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*delta;
+        float mask=(1.-smoothstep(200.,267.,abs(valley.x)))*(1.-smoothstep(358.,469.,abs(valley.y)));
+        vec2 uv=valley*vec2(.012,.0027)+patchNoise.gb*.085;
+        float wash=texture2D(sandMap,uv).g;
+        float bed=smoothstep(.32,.72,wash+grit*.17);
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.73,.57,.44),vec3(1.02,.93,.82),bed),
+          mask*vSand*(1.-smoothstep(.42,1.96,footprint)));
+        shade+=mask*.18*sin(valley.x*.53+patchNoise.b*5.+wash*9.)*(1.-smoothstep(.23,1.6,footprint));
+      }
       // 风掠过沙面时，只有表层浮沙移动。
       if (sandLift > 0.001) {
         vec2 uv = mat2(0.8,-0.6,0.6,0.8)*(pSand-sandDrift);

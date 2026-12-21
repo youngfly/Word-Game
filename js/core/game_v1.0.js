@@ -165,9 +165,6 @@ async function boot() {
   }
   await progress(88,'创建角色与地图');
   const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
-  // 在挂载滑翔伞前测量人物站立高度，避免把隐藏的装备算入身高。
-  const standingHeight=new THREE.Box3().setFromObject(walker.group).getSize(new THREE.Vector3()).y;
-  const trex=createLakeTrex(scene,grid,standingHeight);
   const worldMap=createWorldMap(grid,$('map'),$('mini'),travel);
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
@@ -203,7 +200,8 @@ async function boot() {
   let state = 'ready';   // ready 等待开始 / walk 步行 / jump 腾空 / chute 滑翔 / takeoff 起飞 / fly 飞行 / drive 驾驶 / landing 降落
   let watching=false;
   const timeDial=createTimeDial(camera);
-  const view = createFreeLook(renderer.domElement,camera,()=>!timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
+  let parkRide=null;
+  const view = createFreeLook(renderer.domElement,camera,()=>!parkRide && !timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
   const follow = view.base;
   let nearVeh = null;
   let time = 0, orbit = 0.6, region = '';
@@ -365,7 +363,6 @@ async function boot() {
     const spot=drySpot(walker,site.x,site.z,runway?20:site.arrivalRadius??site.r1*0.76,
       runway?Math.PI/2:site.id==='harbor'?Math.PI:site.ang||0);
     if (!spot) { toast('附近没有安全落点'); return; }
-    if(site.id==='trex')spot.yaw-=.14; // 将霸王龙置于画面偏左，避开右上角小地图
     if (state==='ready') start();
     if (vehicle==='plane'||vehicle==='heli') parkAircraft();
     else if (vehicle) { gv().speed=0; gv().steer=0; }
@@ -458,7 +455,33 @@ async function boot() {
     leaveToWalk(msg);
     walker.sync(0);
   }
+  function leaveRide() {
+    places.starlight.leave();
+    camera.near=parkRide.near;
+    camera.updateProjectionMatrix();
+    parkRide=null;
+    walker.group.visible=true;
+    clearControls();
+    view.reset();
+    view.update(0,walker.pos,2);
+    $('hint').textContent=HINT.walk;
+    toast('已返回上客区');
+  }
   function toggleVehicle() {
+    const station=state==='walk' && !vehicle && places.starlight.near(walker.pos);
+    if(station) {
+      clearControls();
+      view.reset();
+      parkRide={near:camera.near,last:null,speed:0,direction:new THREE.Vector3()};
+      camera.near=.08;
+      camera.updateProjectionMatrix();
+      walker.speed=0;
+      walker.group.visible=false;
+      places.starlight.board(station,time);
+      $('hint').textContent=station.name+'　第一视角　F / Esc 返回上客区';
+      toast('已登上'+station.name+'，一圈后自动下客');
+      return;
+    }
     if(vehicle==='board') { unstrap('已收起滑雪板'); return; }
     if (!vehicle) {
       const v = nearestVehicle();
@@ -510,7 +533,7 @@ async function boot() {
   }
   renderer.domElement.addEventListener('click',leaveLaunchView);
   $('timeButton').addEventListener('click',()=>{
-    if(timeDial.mode || watching || state==='ready' || worldMap.visible || bag.visible) return;
+    if(parkRide || timeDial.mode || watching || state==='ready' || worldMap.visible || bag.visible) return;
     clearControls();
     view.release();
     timeDial.open(clockH,focusPos());
@@ -518,6 +541,10 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if(!loading.classList.contains('hidden')) return;
     if(timeDial.mode) { timeDial.keydown(e); return; }
+    if(parkRide) {
+      if(!e.repeat && (e.code==='KeyF' || e.key?.toLowerCase()==='f' || e.code==='Escape')) leaveRide();
+      return;
+    }
     if(bag.visible && e.target===$('guideSearch') && (e.isComposing || e.code!=='Escape')) return;
     const guideKey=e.code==='KeyB'||e.key?.toLowerCase()==='b';
     const mapKey=e.code==='KeyM'||e.key?.toLowerCase()==='m';
@@ -719,6 +746,13 @@ async function boot() {
       if($('hint').textContent!==HINT[state]) $('hint').textContent=HINT[state];
       return;
     }
+    const station=places.starlight.near(walker.pos);
+    if(station) {
+      if(nearVeh!==station) toast('按 F 乘坐'+station.name);
+      nearVeh=station;
+      $('hint').textContent='F 乘坐'+station.name+'　第一视角体验';
+      return;
+    }
     const near = nearestVehicle();
     if (near && near !== nearVeh) toast('按 F 上' + near.name);
     nearVeh = near;
@@ -819,7 +853,7 @@ async function boot() {
     { id: 'horse', icon: '🐎', name: '马', rule: '不能放在水上', fail: '附近没有能放马的陆地' },
   ];
   const wardrobe=createWardrobe(renderer,[walker.group,moto.rider,horse.rider,jetboat.rider,board.rider]);
-  const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, trex.site, wardrobe);
+  const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, wardrobe);
 
   // 飞机要放得下：周围一小圈都得是平地、没有水、没有建筑和树，也没有别的载具
   function planeSpotOk(x, z) {
@@ -882,8 +916,8 @@ async function boot() {
     const expected=Math.hypot(actor.speed,vertical)+wind;
     const measured=dt>0?distance/dt:0;
     const sp=ap!==subject || landingOnFoot?0:measured>expected+2?expected:measured;
-    $('speed').textContent = Math.round(sp * 3.6);
-    $('alt').textContent = Math.round(ap.y);
+    $('speed').textContent = Math.round((parkRide?parkRide.speed:sp) * 3.6);
+    $('alt').textContent = Math.round(parkRide?camera.position.y:ap.y);
     const r = regionAt(ap.x, ap.z);
     if (r !== region) {
       region = r;
@@ -924,7 +958,9 @@ async function boot() {
     blockers.jetboat.x=jetboat.pos.x; blockers.jetboat.z=jetboat.pos.z;
     blockers.heli.x = heli.pos.x; blockers.heli.z = heli.pos.z;
     blockers.horse.x = horse.pos.x; blockers.horse.z = horse.pos.z;
-    if(lapse) {
+    if(parkRide) {
+      // 保留步行者和跟随镜头的上客位置。
+    } else if(lapse) {
       // 播放期间人物和载具保持原位，跟随相机保留进入前的姿态。
     } else if(watching) {
       // 观测期间保留玩家和载具的位置，避免镜头移开时载具继续前行。
@@ -968,7 +1004,7 @@ async function boot() {
     for (const m of mills) m.rotation.z -= dt * 1.1;
     waterClock.update(clockH,time,focus);
     places.metroClocks.update(clockH);
-    places.starlight(time);
+    if(places.starlight(time,camera)) leaveRide();
     waterworks.update(time,focus);
     fountain.update(time,focus);
     boats.update(time);
@@ -978,9 +1014,13 @@ async function boot() {
     water.update(time);
     lakes.update(time);
     river.update(time);
-    if(watching) launch.watch(camera);
+    if(parkRide) {
+      if(parkRide.last && dt>0) parkRide.speed=parkRide.last.distanceTo(camera.position)/dt;
+      parkRide.last??=new THREE.Vector3();
+      parkRide.last.copy(camera.position);
+      camera.getWorldDirection(parkRide.direction);
+    } else if(watching) launch.watch(camera);
     else if(!lapse) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
-    trex.update(dt,focusPos());
     weather.update(dt,time,camera,climateDt,climateTime,marine);
     places.bambooLeaves.update(camera.position);
     sandstorm.update(dt,time,camera);
@@ -993,7 +1033,8 @@ async function boot() {
     const beam = smoothstep(0.12, 0.45, sky.night);   // 驾驶中的地面载具在夜里自动开灯
     car.setBeam(vehicle === 'car' ? beam : 0);
     moto.setBeam(vehicle === 'moto' ? beam : 0);
-    if(!timeDial.mode) worldMap.update(focus, focusYaw(), time);
+    if(parkRide) worldMap.update(camera.position,Math.atan2(parkRide.direction.x,parkRide.direction.z),time);
+    else if(!timeDial.mode) worldMap.update(focus, focusYaw(), time);
     glowMat.opacity = sky.night * 0.95;
     glow.visible = sky.night > 0.03;
     updateHud(dt,focus,beforeState);

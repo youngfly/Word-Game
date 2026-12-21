@@ -452,6 +452,7 @@ function buildLandmarks(scene) {
   buildSpaceResearch(places,SITE.research,scene);
   buildMetro(places,SITE.metro,scene);
   buildMetroFringe(places,scene);
+  buildNuclearStation(places,SITE.nuclear,scene);
   places.starlight=buildStarlight(places,SITE.starlight,scene);
   buildPagoda(places, SITE.pagoda);
   buildFarm(places,SITE.farm,scene);

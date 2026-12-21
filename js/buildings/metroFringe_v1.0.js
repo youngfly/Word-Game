@@ -8,28 +8,29 @@ function buildMetroFringe(b,scene) {
   const roof=[0x9e4934,0x53636b,0xb85d3c,0x47595d].map(col);
   const cloth=[0xb83d32,0x2d806c,0xd89530,0x3c6698].map(col);
   // 同层数、同配色的住宅共用一套几何，实例矩阵调整面宽、进深和朝向。
+  const shopHeight=n=>9+7*(n-1);
   function shopFacade(floors,type) {
-    const g=new GeoBuilder(),w=16,h=4*floors,wall=plaster[type],cap=roof[type];
+    const g=new GeoBuilder(),w=16,h=shopHeight(floors),wall=plaster[type],cap=roof[type];
     g.box(w,h,10,0,0,0,wall);
     for(let side=0;side<4;side++) {
       g.at(0,0,0,side*Math.PI/2);
       const front=side%2?w/2:5,width=side%2?10:w;
       const panes=side%2?2:4;
       for(let level=0;level<floors;level++) {
-        const y=level*4;
+        const y=level?shopHeight(level):0;
         if(level) g.box(width,.19,.21,0,y,front,cream);
         if(!side && !level) continue;
         for(let j=0;j<panes;j++) {
           const x=((j+.5)/panes-.5)*width;
-          g.box(2.08,2.07,.18,x,y+1,front,cream);
-          g.box(1.81,1.79,.09,x,y+1.14,front+.1,glass);
-          g.box(.084,1.82,.08,x,y+1.13,front+.17,ink);
-          g.box(2.31,.13,.41,x,y+.92,front+.1,cap);
+          g.box(2.35,3.52,.18,x,y+1.62,front,cream);
+          g.box(2.07,3.2,.09,x,y+1.78,front+.1,glass);
+          g.box(.1,3.2,.08,x,y+1.78,front+.17,ink);
+          g.box(2.56,.2,.41,x,y+1.47,front+.1,cap);
         }
         if(!side && level) {
           g.box(9.2,.22,1.53,0,y,front+.75,cream);
-          g.box(9.1,.12,.11,0,y+1.21,front+1.41,ink);
-          for(let i=-5;i<=5;i++) g.box(.065,1.05,.075,i*.9,y+.21,front+1.41,ink);
+          g.box(9.1,.15,.11,0,y+2.02,front+1.41,ink);
+          for(let i=-5;i<=5;i++) g.box(.085,1.82,.075,i*.9,y+.21,front+1.41,ink);
         }
       }
     }
@@ -38,12 +39,13 @@ function buildMetroFringe(b,scene) {
     g.box(w+.3,.46,10.32,0,h,0,ink);
     g.box(5.1,1.66,3.6,-2.3,h+.46,-1.8,wall);
     g.box(5.4,.26,3.9,-2.3,h+2.12,-1.8,cream);
-    g.box(14.9,3.31,.12,0,0,5.05,ink);
-    for(let j=-3;j<=3;j++) g.box(1.82,2.76,.13,j*2.08,j?.33:0,5.15,glass);
+    g.box(14.9,5.4,.12,0,0,5.05,ink);
+    for(let j=-3;j<=3;j++) g.box(1.96,4.5,.13,j*2.08,j?.52:0,5.15,glass);
+    g.box(14.9,.42,.25,0,7.56,5.1,cap);
     for(let j=-8;j<=8;j++) {
       const fabric=j%2?cream:cloth[type];
-      g.add(new THREE.BoxGeometry(.9,.13,2.34),fabric,g.xf(j*.9,3.31,6.06,0,.24));
-      g.box(.9,.36,.12,j*.9,2.71,7.17,fabric);
+      g.add(new THREE.BoxGeometry(.9,.13,2.34),fabric,g.xf(j*.9,5.45,6.06,0,.24));
+      g.box(.9,.36,.12,j*.9,4.85,7.17,fabric);
     }
     return g.geometry();
   }
@@ -61,7 +63,7 @@ function buildMetroFringe(b,scene) {
       continue;
     }
     if(kind==='house') {
-      placeVilla(b,x,z,a,w,depth,lot.style,lot.setback);
+      placeVilla(b,x,z,a,w,depth,lot.style,lot.setback,true);
       const side=Math.sin(x+z)>0?1:-1,[tx,tz]=point(side*(w/2+1.9),-depth*.24);
       if(!nearRoad(tx,tz,7)) b.plant(lot.style%2?'cypress':'round',tx,getHeight(tx,tz)-.24,tz,.87,a);
       continue;
@@ -81,8 +83,8 @@ function buildMetroFringe(b,scene) {
     // 台基下缘随坡地加深，临路踏步从门槛落到实地。
     const bottom=low-.45;
     b.at(x,bottom,z,a).box(w+.7,y-bottom,depth+.7,0,0,0,P.stoneD);
-    b.collision.at(x,y,z,a).box(w,4*floors,depth,0,0,0,ink);
-    b.flight.at(x,y,z,a).box(w,2.4,depth,0,4*floors,0,roof[type]);
+    b.collision.at(x,y,z,a).box(w,shopHeight(floors),depth,0,0,0,ink);
+    b.flight.at(x,y,z,a).box(w,2.4,depth,0,shopHeight(floors),0,roof[type]);
     const door=depth/2,drop=y-getHeight(...point(0,door+1.5));
     const steps=Math.max(1,Math.ceil(drop/.34));
     for(let j=0;j<steps;j++) {
@@ -94,7 +96,7 @@ function buildMetroFringe(b,scene) {
       const [u,v]=point((rng()<.5?-1:1)*(w/2+2.3),depth*.32);
       b.plant(rng()<.28?'cypress':'round',u,getHeight(u,v)-.2,v,.82+rng()*.41,rng()*6);
     }
-    if(rng()<.66) GLOW.at(x,y,z,a).box(1.72,1.64,.05,w/8,5.2,door+.15*depth/10,P.white);
+    if(rng()<.66) GLOW.at(x,y,z,a).box(1.96,3.1,.05,w/8,10.83,door+.15*depth/10,P.white);
   }
   // 在空地上点植树丛，避开门前小径、耕地和路口。
   for(let i=0;i<145;i++) {

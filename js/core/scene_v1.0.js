@@ -75,7 +75,7 @@ class GeoBuilder {
   // 窗户/灯具：本体正常着色，同时在夜间发光集合里登记一份略大的发光体
   glowBox(w, h, d, x, y, z, color, ry = 0) {
     this.box(w, h, d, x, y, z, color, ry);
-    GLOW.at(this.ox, this.oy, this.oz, this.ry).box(w + 0.16, h + 0.16, d + 0.16, x, y - 0.08, z, P.white, ry);
+    GLOW.at(this.ox, this.oy, this.oz, this.ry, this.unit).box(w + 0.16, h + 0.16, d + 0.16, x, y - 0.08, z, P.white, ry);
     return this;
   }
   cyl(rt, rb, h, x, y, z, color, seg = 10, ry = 0) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), color, this.xf(x, y + h / 2, z, ry)); }
@@ -687,7 +687,7 @@ function seaExposure(x,z) {
   return smoothstep(5,21,-getHeight(x,z));
 }
 function alignToSwell(group,p,yaw,t,r) {
-  const strength=WIND.gale.value*seaExposure(p.x,p.z);
+  const strength=Math.hypot(p.x-WHIRL.x,p.z-WHIRL.z)<WHIRL.r ? 1 : WIND.gale.value*seaExposure(p.x,p.z);
   if(!strength) return;
   const dx=r*Math.sin(yaw),dz=r*Math.cos(yaw);
   const slope=(x,z)=>Math.atan2(waveSurface(p.x+x,p.z+z,t)-waveSurface(p.x-x,p.z-z,t),2*r);
@@ -710,6 +710,92 @@ function waveVertex(x,z,t) {
   const storm=WIND.gale.value*seaExposure(x,z);
   return (wave+storm*(wave*.85+1.12*Math.sin(x*.034+z*.027-t*1.1)))*(.1+.9*smoothstep(60*WORLD_SCALE,170,riverDist(x,z)))*
     (1-smoothstep(HALF-400,HALF+480,Math.max(Math.abs(x),Math.abs(z))));
+}
+
+// 不规则断面：雪盖、斜切冰缘和伸到水下的蓝冰层。
+function floeGeometry(rand) {
+  const b=new GeoBuilder(), rim=[], n=7+Math.floor(rand()*5);
+  for(let i=0;i<n;i++) {
+    const a=(i+.45*rand())*Math.PI*2/n,r=.7+.3*rand();
+    const x=Math.cos(a)*r,z=Math.sin(a)*r,h=.13+.08*rand();
+    rim.push([[x*.84,h,z*.84],[x,h*.58,z],[x*.93,-.22,z*.93]]);
+  }
+  for(let i=0;i<n;i++) {
+    const a=rim[i],c=rim[(i+1)%n];
+    b.tri([.08,.23,-.1],c[0],a[0],col(0xeefaff));
+    for(let j=0;j<2;j++) {
+      const tint=col(j ? (rand()<.5?0x67bdd5:0x84d3e2) : 0xbce9f6);
+      b.tri(a[j],c[j],a[j+1],tint).tri(a[j+1],c[j],c[j+1],tint);
+    }
+    b.tri([0,-.26,0],a[2],c[2],col(0x539abf));
+  }
+  return b.geometry();
+}
+
+function buildFloes(scene,source) {
+  const rand=mulberry32(source?3691:5297), pieces=[];
+  const peak=SNOW_PEAKS.find(m=>m.name==='云霁雪山');
+  const origin=source?SOURCE_LAKE:FJORD;
+  function place(x,z,r) {
+    const margin=r+1.5;
+    if(pieces.some(p=>Math.hypot(x-p.x,z-p.z)<margin+p.r+1.5)) return;
+    // 覆盖整个冰块与漂移范围，避开浅滩、航道和雪线以下的河段。
+    for(let i=0;i<=8;i++) {
+      const a=i*Math.PI/4,u=x+(i?margin:0)*Math.cos(a),v=z+(i?margin:0)*Math.sin(a);
+      const h=source?SOURCE_LAKE.level:SEA;
+      if(source ? h<snowLine(peak,u,v) : Math.abs(fjordSection(u,v).d)<48) return;
+      if(waterLevelAt(u,v)!==h || getHeight(u,v)>h-2) return;
+    }
+    pieces.push({x,z,r,aspect:.55+.43*rand(),phase:rand()*6.28,yaw:rand()*6.28});
+  }
+  if(source) {
+    for(const p of RIVER) {
+      if(p.seg!==0 || p.s<SOURCE_LAKE.level) break;
+      if(lakeDist(SOURCE_LAKE,p.x,p.z)<.94) continue;
+      const q=RIVER[p.index+1],dx=q.x-p.x,dz=q.z-p.z,len=Math.hypot(dx,dz);
+      for(let i=0;i<18;i++) {
+        const d=(i%2?1:-1)*(16+rand()*(p.hw-24))/len,t=rand();
+        place(p.x+dx*t+dz*d,p.z+dz*t-dx*d,1.4+rand()*4.8);
+      }
+    }
+  } else {
+    for(const side of [-1,1]) for(let i=0;i<18;i++) {
+      const t=45+90*i+rand()*50,d=side*(61+rand()*(26+55*smoothstep(340,1420,t)));
+      for(let j=0;j<5;j++) {
+        const p=fjordPoint(t+(j?rand()*64-32:0),d+(j?rand()*40-20:0));
+        place(p.x,p.z,j?2+rand()*5:7+rand()*8);
+      }
+    }
+  }
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,flatShading:true,shininess:24});
+  const dummy=new THREE.Object3D(),batches=[];
+  for(let k=0;k<3;k++) {
+    const group=pieces.filter((_,i)=>i%3===k);
+    if(!group.length) continue;
+    const mesh=new THREE.InstancedMesh(floeGeometry(rand),mat,group.length);
+    mesh.name=source?'天池河源浮冰':'峡湾浮冰';
+    mesh.position.set(origin.x,0,origin.z);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.receiveShadow=true;
+    scene.add(mesh);
+    batches.push({mesh,group});
+  }
+  function update(t) {
+    for(const {mesh,group} of batches) {
+      group.forEach((p,i)=>{
+        const a=t*.29+p.phase,x=p.x+.58*Math.sin(a),z=p.z+.39*Math.cos(a);
+        const y=source?SOURCE_LAKE.level+.045*Math.sin(2*a):waveSurface(x,z,t);
+        dummy.position.set(x-origin.x,y,z-origin.z);
+        dummy.rotation.set(.026*Math.sin(a),p.yaw+.07*Math.cos(a),.021*Math.cos(2*a));
+        dummy.scale.set(p.r,.55+p.r*.6,p.r*p.aspect);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i,dummy.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate=true;
+    }
+  }
+  update(0);
+  return update;
 }
 
 function buildWater(scene) {
@@ -769,7 +855,8 @@ function buildWater(scene) {
     new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(lin(0.10), lin(0.33), lin(0.50)) }));
   floor.position.y = -24.5;
   scene.add(floor);
-  return { update(t) { uniforms.uTime.value = t; } };
+  const updateIce=buildFloes(scene,false);
+  return { update(t) { uniforms.uTime.value = t; updateIce(t); } };
 }
 
 // 四段直道和四个四分之一圆共用一条环流坐标。南岸向西流，过弯后沿西岸向北。
@@ -1019,6 +1106,7 @@ function buildLakes(scene) {
   const mat = new THREE.MeshLambertMaterial({ color: 0x319baf, transparent: true, opacity: 0.88 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uWhirl={value:new THREE.Vector3(WHIRL.x,WHIRL.z,WHIRL.r)};
     shader.vertexShader = 'uniform float uTime;\nvarying vec2 vWPos;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 wp = modelMatrix * vec4(position, 1.0);
       vWPos = vec2(wp.x, wp.z);`);
@@ -1031,15 +1119,45 @@ function buildLakes(scene) {
       float detail = (sin(q.x * 3.1 + uTime * .23) + sin(q.y * 2.7 - uTime * .15)
                     + sin((q.x + q.y) * 2.3 + uTime * 1.1) + sin((q.x - q.y) * 1.9 - uTime * 0.9)) * 0.25 * near;
       diffuseColor.rgb *= 0.97 + detail * 0.14;
-      diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.5, 0.95, detail) * 0.07;`);
+      diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.5, 0.95, detail) * 0.07;
+      vec2 delta=vWPos-uWhirl.xy;
+      float radius=length(delta);
+      if(radius<uWhirl.z) {
+        float edge=1.-smoothstep(.46,1.,radius/uWhirl.z);
+        float theta=atan(delta.x,delta.y+.0001);
+        float winding=log(1.+radius*.043);
+        float phase=theta-3.9*winding-.32*uTime;
+        float chop=sin(7.*theta-36.*winding-2.9*uTime)+.6*sin(radius*.56+theta*4.+uTime*2.);
+        float arms=cos(5.*phase+.49*chop+.7*detail);
+        float streak=cos(13.*phase-7.*winding+.85*chop-1.1*uTime);
+        float lace=smoothstep(.56,.99,arms+.19*streak)*(.56+.35*chop+.36*detail)
+                  +.32*smoothstep(.78,1.,streak);
+        float throat=smoothstep(4.,39.,radius+.9*chop);
+        vec3 pool=mix(vec3(.003,.025,.065),vec3(.012,.24,.32),throat);
+        pool+=vec3(.012,.082,.09)*(arms+.4*streak)*throat;
+        diffuseColor.rgb=mix(diffuseColor.rgb,pool,.92*edge);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.98,1.),edge*throat*clamp(lace,0.,.94));
+        diffuseColor.a=mix(diffuseColor.a,.98,edge);
+      }`);
+    shader.fragmentShader='uniform vec3 uWhirl;\n'+shader.fragmentShader;
     surfaceLight(shader,'0.076');
   };
   const current=buildQingxi(scene,uniforms.uTime);
   for (const l of LAKES) {
     const N = 384, pos = [l.x, l.level, l.z], idx = [];
+    // 只在镜湖中心加密，湖面与船体浮力使用同一漏斗剖面。
+    const rings=l===LAKES[0] ? 36 : 0;
+    if(rings) pos[1]-=whirlDrop(0);
+    for(let j=1;j<=rings;j++) {
+      const r=WHIRL.r*j/rings;
+      for(let i=0;i<N;i++) {
+        const a=i*2*Math.PI/N;
+        pos.push(l.x+r*Math.sin(a),l.level-whirlDrop(r),l.z+r*Math.cos(a));
+      }
+    }
     const EDGE = LAKE_HOLD;      // 湖面铺到这里为止，正好与河面水带的起点重合
     for (let i = 0; i < N; i++) {
-      const a = (i / N) * 6.283, sx = Math.sin(a), sz = Math.cos(a);
+      const a = (i / N) * 2*Math.PI, sx = Math.sin(a), sz = Math.cos(a);
       // 从湖心向外找岸线：地面高于水面就停；出了湖面范围也停（河道那一段由河面水带接手）
       let r = 4;
       // 天池出口绕过石岬，射线会先穿岸再入水，让地形裁掉岬角下的湖面。
@@ -1047,6 +1165,10 @@ function buildLakes(scene) {
         (l===SOURCE_LAKE || getHeight(l.x + sx * r, l.z + sz * r) < l.level + 0.3)) r += 1;
       pos.push(l.x + sx * r, l.level, l.z + sz * r);
       idx.push(0, 1 + i, 1 + ((i + 1) % N));   // 逆时针（从上方看），法线朝上
+      for(let j=0;j<rings;j++) {
+        const u=1+j*N+i,v=1+j*N+(i+1)%N;
+        idx.push(u,u+N,v+N,u,v+N,v);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -1204,7 +1326,7 @@ function buildCurrent(scene) {
     const dx=q.x-p.x,dz=q.z-p.z;
     const w=(lateral*lerp(p.hw,q.hw,f)+.62*Math.sin(.87*sec+17*lateral))/Math.hypot(dx,dz);
     const x=lerp(p.x,q.x,f)+w*dz,z=lerp(p.z,q.z,f)-w*dx;
-    return out.set(x,lerp(p.s,q.s,f)+.089,z);
+    return out.set(x,lerp(p.s,q.s,f)+.089-whirlDrop(Math.hypot(x-WHIRL.x,z-WHIRL.z)),z);
   }
   return t=>{
     let count=0;
@@ -1258,7 +1380,8 @@ function buildRiver(scene) {
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
   scene.add(mesh);
-  return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);} };
+  const updateIce=buildFloes(scene,true);
+  return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);updateIce(t);} };
 }
 
 function riverMaterial(clock,jade) {
@@ -1931,6 +2054,10 @@ function buildStorm(scene) {
 
 // ---------- 树木 ----------
 function nearSite(x, z, margin) {
+  // 过山车西侧延伸区只清理树木，保留原有地形。
+  const park=SITE.starlight;
+  if(x>park.x-207*park.scale-margin && x<park.x-68*park.scale+margin &&
+     z>park.z-14*park.scale-margin && z<park.z+76*park.scale+margin) return true;
   if(iceRegion(x,z) && polarCover(x,z,1)>.08) return true;
   if(nearMetroLot(x,z,6)) return true;
   if(castleTownDistance(x,z)<margin) return true;

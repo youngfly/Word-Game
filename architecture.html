@@ -45,6 +45,7 @@
 <script src="js/buildings/grottoes_v1.0.js"></script>
 <script src="js/buildings/metro_v1.0.js"></script>
 <script src="js/buildings/metroFringe_v1.0.js"></script>
+<script src="js/buildings/nuclear_v1.0.js"></script>
 <script src="js/buildings/starlight_v1.0.js"></script>
 <script src="js/buildings/villas_v1.0.js"></script>
 <script src="js/buildings/metroTowers_v1.0.js"></script>
@@ -62,6 +63,7 @@
 <script src="js/buildings/lighthouse_v1.0.js"></script>
 <script src="js/buildings/runway_v1.0.js"></script>
 <script src="js/buildings/japanCastle_v1.0.js"></script>
+<script src="js/buildings/yardang_v1.0.js"></script>
 <script src="js/buildings/giza_v1.0.js"></script>
 <script src="js/buildings/volcano_v1.0.js"></script>
 <script src="js/buildings/japan_v1.0.js"></script>
@@ -87,6 +89,8 @@ const views = [
   ['simbel','门楣与日神龛',2,24.6,0,31,1.53,-0.32],
   ['yardang','雅丹魔鬼城 · 风蚀垄群',0,24,0,758,.78,.61],
   ['yardang','雅丹魔鬼城 · 谷底',0,7,0,83,YARDANG.ang,.025],
+  ['yardang','雅丹魔鬼城 · 风蚀石窗',69,18,-33,84,-.68,.18],
+  ['yardang','雅丹魔鬼城 · 岩塔群',-83,25,30,199,.59,.34],
   ['desert','吉萨三大金字塔',-130*WORLD_SCALE*DESERT_FACTOR,105,-165*WORLD_SCALE*DESERT_FACTOR,1870*WORLD_SCALE*DESERT_FACTOR,0.88,0.36],
   ['desert','吉萨绿洲 · 棕榈泉',110*DESERT_FACTOR,2,-190*DESERT_FACTOR,76,.38,.61],
   ['desert','吉萨绿洲 · 水畔',110*DESERT_FACTOR,1.6,-190*DESERT_FACTOR-4,32,-.27,.095],
@@ -130,8 +134,10 @@ const views = [
   ['icefield','云霁峡湾 · 北岸全景',-860,40,-520,1980,.14,1.18],
   ['icefield','云霁峡湾 · 东北海口',-635,48,-598,465,2.06,.17],
   ['icefield','云霁峡湾 · 冰原尽头',-1440,36,-203,232,2.49,.13],
+  ['icefield','云霁峡湾 · 海面浮冰',fjordPoint(430,-64).x-NORTH_ICE.x,0,fjordPoint(430,-64).z-NORTH_ICE.z,145,2.35,.58],
   ['ski2','白峰山 · 雪线',0,-112,0,781,1.22,.24],
   ['source','云霁天池 · 雪山河源',0,0,0,620,1.18,.72],
+  ['source','云霁天池 · 河源碎冰',178,0,165,108,1.12,.65],
   ['haiyan','圆明园西洋楼 · 海晏堂',-8,7.8,0,98,-Math.PI/2,0.26],
   ['haiyan','十二生肖 · 正午水法',-20,3.65,0,48,-1.57,0.33],
   ['haiyan','贝壳水景',-7,5.1,0,19,-1.34,0.12],
@@ -196,7 +202,15 @@ const views = [
   ['metro','镜湖新城 · 天际线',0,255,0,1590,-.38,.39],
   ['metro','镜湖新城 · 南郊村镇',216,-2,523,193,.22,.42],
   ['metro','镜湖新城 · 西郊田园',-570,-4,190,246,-1.65,.56],
-  ['starlight','星梦影城乐园 · 西南郊',0,10,0,164,3.44,.64],
+  ['starlight','星梦影城乐园 · 西南郊',-58,10,12,268,3.36,.58],
+  ['starlight','星梦影城乐园 · 北门售票窗与游客',-10,1.8,-75,9,3.58,.09],
+  ['nuclear','星环核电站 · 城郊全景',0,35,0,335,3.56,.44],
+  ['nuclear','星环核电站 · 反应堆穹顶',0,29,-15,144,3.12,.105],
+  ['nuclear','星环核电站 · 双曲面冷却塔',0,51,54,234,.48,.23],
+  ['nuclear','星环核电站 · 穹顶环廊',0,39,-15,90,3.93,.38],
+  ['nuclear','星环核电站 · 入口与管廊',-9,14,-35,55,3.64,.09],
+  ['starlight','星梦影城乐园 · 极速彗星',-122,15,30,151,3.53,.35],
+  ['starlight','星梦影城乐园 · 过山车站台',-55,3,-9,22,3.77,.17],
   ['starlight','星梦影城乐园 · 电影街',0,6,-57,34,Math.PI,.11],
   ['starlight','星梦影城乐园 · 星冠城堡',0,16,40,64,3.35,.16],
   ['starlight','星梦影城乐园 · 旋转木马',42,6,-31,28,2.38,.27],
@@ -320,8 +334,8 @@ function draw() {
       aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
     const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || key==='metro' || ['yardang','karst','garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
-    scene.fog.near = panorama ? radius*.87 : landscape ? 520 : 130;
-    if(key==='metro') scene.fog.near=Math.max(520,radius*.94);
+    scene.fog.near = panorama ? radius*.87 : landscape || key==='starlight' ? 520 : 130;
+    if(key==='metro'||key==='nuclear') scene.fog.near=Math.max(520,radius*.94);
     scene.fog.far = panorama ? radius*2 : landscape ? 2150 : 600;
     if(key==='metro') scene.fog.far=Math.max(2400,radius+3200);
     if(key==='icefield') {
@@ -356,6 +370,7 @@ function draw() {
     qiniandian.update(key==='garden' && panorama ? target : camera.position);
     waterClock.update(12,t,target);
     places.starlight(t);
+    if(key==='nuclear') WIND.time.value=t;
     waterworks.update(t,target);
     fountain.update(t,target);
     for (const m of buildingDetails) {
@@ -365,7 +380,7 @@ function draw() {
     const flowing=key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[select.selectedIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
-    if (flowing || blowing || animateWind || launch.active || key==='mosque' || key==='starlight') draw();
+    if (flowing || blowing || animateWind || launch.active || key==='mosque' || key==='starlight' || key==='nuclear') draw();
   });
 }
 function show(i) {
@@ -373,7 +388,10 @@ function show(i) {
   aside.textContent=tourHelp;
   select.selectedIndex = (i+views.length)%views.length;
   const [key,,x,y,z,d,a,e] = views[select.selectedIndex], site=previewSites[key];
-  visitor.group.visible=key==='portrait';
+  const atTicket=key==='starlight' && z===-75;
+  visitor.group.visible=key==='portrait' || atTicket;
+  if(atTicket) visitor.group.position.set(site.x-9*site.scale,site.h+.16*site.scale,site.z-76.3*site.scale);
+  else if(key==='portrait') visitor.group.position.set(site.x,site.h,site.z);
   displayBoard.hide();
   if(key==='ski0') displayBoard.mount(new THREE.Vector3(site.x,site.h,site.z),site.yaw);
   if(key==='ski1') {

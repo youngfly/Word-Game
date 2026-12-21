@@ -31,7 +31,10 @@ function metroFacade() {
           across=atan(offset.x,offset.y)*84.8/6.2831853;
         }
         float plane=dot(facadePos.xz,axis);
-        vec2 uv=vec2(across/2.65,(facadePos.y-.5)/3.65);
+        bool residential=max(abs(facadePos.x),abs(facadePos.z))>216.;
+        float level=residential?(facadePos.y-.38)/7.:
+          (facadePos.y<9.36?(facadePos.y-.36)/9.:1.+(facadePos.y-9.36)/7.5);
+        vec2 uv=vec2(across/3.3,level);
         vec2 pane=abs(fract(uv)-.5);
         float seed=fract(sin(floor(plane)*21.23)*316.16);
         float masonry=step(.24,diffuseColor.r)*step(diffuseColor.b,diffuseColor.r);
@@ -175,18 +178,18 @@ function metroArcTower(b,s,x,z,glass,trim) {
   const metal=col(0xc5dbe1), edge=col(0x233f54), blue=col(0x246987);
   const foot=b.collision.at(s.x+x,s.h,s.z+z);
   const N=32;
-  for(const [y,h,rx,rz] of [[11.46,58.4,19,16],[69.86,54.75,16.7,14.3],[124.61,43.8,14.3,12.5]]) {
+  for(const [y,h,rx,rz] of [[24.36,120,19,16],[144.36,112.5,16.7,14.3],[256.86,90,14.3,12.5]]) {
     const pt=(i,v,k=1)=>[rx*k*Math.sin(i*2*Math.PI/N),v,rz*k*Math.cos(i*2*Math.PI/N)];
     for(let i=0;i<N;i++) {
       panel(glass,pt(i,y),pt(i+1,y),pt(i+1,y+h),pt(i,y+h),blue);
       trim.tri([0,y+h,0],pt(i,y+h),pt(i+1,y+h),edge);
       beam(trim,pt(i,y,1.003),pt(i,y+h,1.003),i%4?.19:.46,metal);
-      for(let level=0;level<h-.01;level+=7.3) {
+      for(let level=0;level<h-.01;level+=15) {
         const t=level+y;
         panel(trim,pt(i,t,1.012),pt(i+1,t,1.012),pt(i+1,t+.39,1.012),pt(i,t+.39,1.012),edge);
       }
       beam(trim,pt(i,y+h,1.025),pt(i+1,y+h,1.025),.78,metal);
-      if(y>120) {
+      if(y>250) {
         const crown=j=>pt(j,y+h+7+6*Math.cos(j*2*Math.PI/N),.98);
         beam(trim,pt(i,y+h),crown(i),.39,metal);
         beam(trim,crown(i),crown(i+1),.55,metal);
@@ -196,13 +199,13 @@ function metroArcTower(b,s,x,z,glass,trim) {
     foot.cyl(rx,rx,h,0,y,0,edge,16);
   }
   const fl=b.flight.at(s.x+x,s.h,s.z+z);
-  fl.cyl(14,14,13,0,168.41,0,metal,16);
-  trim.cyl(.22,.7,23,0,168.41,0,metal,10);
-  fl.cyl(.6,.6,23,0,168.41,0,metal,8);
-  GLOW.at(s.x+x,s.h,s.z+z).ball(.55,0,191.4,0,P.white);
+  fl.cyl(14,14,13,0,346.86,0,metal,16);
+  trim.cyl(.22,.7,23,0,346.86,0,metal,10);
+  fl.cyl(.6,.6,23,0,346.86,0,metal,8);
+  GLOW.at(s.x+x,s.h,s.z+z).ball(.55,0,369.85,0,P.white);
   for(const u of [-1,1]) {
-    trim.box(5.2,3.8,.51,0,.38,u*17.2,edge);
-    for(const v of [-1,1]) trim.box(2.27,3.35,.22,v*1.2,.42,u*17.53,blue);
+    trim.box(5.2,5.1,.51,0,.38,u*17.2,edge);
+    for(const v of [-1,1]) trim.box(2.27,4.5,.22,v*1.2,.42,u*17.53,blue);
   }
 }
 
@@ -381,27 +384,30 @@ function cityOuterBlocks(b,s,glass,trim) {
   const random=mulberry32(7309);
   const colors=[0xba6748,0xe6ceb0,0x6796ad,0x48677e,0x76a3a4,0xe2dad0].map(col);
   const rim=col(0xe7ddcd),slate=col(0x354752),grass=col(0x759956);
-  function apartment(x,z,w,d,h,c) {
+  function apartment(x,z,w,d,levels,c) {
+    const h=.38+7*Math.max(3,Math.round(levels));
+    w=Math.min(w*1.09,w<20?20.4:42);
+    d=Math.min(42,d*1.1);
     glass.at(x,0,z);
     trim.at(x,0,z);
     const hit=b.collision.at(s.x+x,s.h,s.z+z);
-    glass.box(w,h,d,0,.38,0,c);
-    hit.box(w,h,d,0,.38,0,c);
-    trim.box(w+.6,.66,d+.6,0,4.44,0,rim);
+    glass.box(w,h-.38,d,0,.38,0,c);
+    hit.box(w,h-.38,d,0,.38,0,c);
+    trim.box(w+.6,.66,d+.6,0,7.16,0,rim);
     trim.box(w+.8,.91,d+.8,0,h,0,slate);
-    if(h>41) {
-      glass.box(w*.74,9.6,d*.78,0,h+.91,0,c);
-      hit.box(w*.74,9.6,d*.78,0,h+.91,0,c);
-      trim.box(w*.74+.51,.64,d*.78+.51,0,h+10,0,rim);
+    if(h>77) {
+      glass.box(w*.74,13.6,d*.78,0,h+.91,0,c);
+      hit.box(w*.74,13.6,d*.78,0,h+.91,0,c);
+      trim.box(w*.74+.51,.64,d*.78+.51,0,h+14,0,rim);
     }
-    const top=h+(h>41?10.64:.91);
+    const top=h+(h>77?14.64:.91);
     trim.box(w*.37,2.7,d*.32,0,top,0,slate);
     b.flight.at(s.x+x,s.h,s.z+z).box(w*.37,2.7,d*.32,0,top,0,slate);
     for(const u of [-1,1]) {
-      trim.box(5.5,3.85,.51,0,.39,u*d/2,slate);
-      trim.box(7.6,.36,2.38,0,4,u*(d/2+1),c);
+      trim.box(5.5,5.1,.51,0,.39,u*d/2,slate);
+      trim.box(7.6,.36,2.38,0,5.4,u*(d/2+1),c);
       for(const v of [-1,1]) {
-        trim.box(2.25,3.32,.36,v*1.26,.39,u*(d/2+.27),colors[2]);
+        trim.box(2.25,4.5,.36,v*1.26,.39,u*(d/2+.27),colors[2]);
         trim.box(.61,h,.65,v*(w/2-.45),.38,u*d/2,rim);
       }
     }
@@ -411,16 +417,16 @@ function cityOuterBlocks(b,s,glass,trim) {
     if(Math.max(Math.abs(x),Math.abs(z))<216 || cityPlaza(s.x+x,s.z+z)) continue;
     b.box(54,.25,54,x,.13,z,col(0xb2b3b0));
     const type=Math.floor(random()*colors.length),stories=Math.floor(random()*12);
-    const height=Math.max(Math.abs(i+.5),Math.abs(j+.5))===CITY_HALF-.5
-      ? 16+Math.floor(stories*.52)*3.65 : 18+stories*3.65;
+    const levels=Math.max(Math.abs(i+.5),Math.abs(j+.5))===CITY_HALF-.5
+      ? 4+Math.floor(stories*.52) : 5+stories;
     if((i*3+j*7)%9===0) {
       b.box(40,.1,40,x,.38,z,grass);
       for(const a of [-13,0,13]) for(const d of [-13,13])
         b.plant('round',s.x+x+a,s.h+.46,s.z+z+d,1.24,random()*6);
     } else if((i+j)%2===0) {
-      apartment(x-11,z,18,35,height,colors[type]);
-      apartment(x+11,z,19,31,height*.69,colors[(type+1)%6]);
-    } else apartment(x,z,32+random()*8,31+random()*9,height*1.26,colors[type]);
+      apartment(x-11,z,18,35,levels,colors[type]);
+      apartment(x+11,z,19,31,levels*.69,colors[(type+1)%6]);
+    } else apartment(x,z,32+random()*8,31+random()*9,levels*1.26,colors[type]);
     for(const u of [-1,1]) {
       b.plant('round',s.x+x+u*23,s.h+.38,s.z+z+u*15,.92,random()*6);
       b.cyl(.12,.21,6,x+u*24,.38,z-u*23,slate,7);
@@ -452,7 +458,13 @@ function buildMetro(b,s,scene) {
   b.at(s.x,s.h,s.z);
   b.box(CITY_EDGE*2,.32,CITY_EDGE*2,0,-.19,0,asphalt);
   const tree=(x,z,k)=>b.plant('round',s.x+x,s.h+.37,s.z+z,k,rng()*6);
-  function tower(x,z,w,d,height,type,spire) {
+  function tower(x,z,w,d,floors,type,spire) {
+    const height=9.36+(floors-1)*7.5;
+    const curved=x===108 && z===-36;
+    if(!curved) {
+      w=w<20?20.3:Math.min(43,w*1.1);
+      d=Math.min(43,d*1.1);
+    }
     const tint=palette[type],frame=type===2?stone:type===4?col(0xac6c53):steel;
     glass.at(x,0,z);
     trim.at(x,0,z);
@@ -462,10 +474,9 @@ function buildMetro(b,s,scene) {
       b.collision.at(s.x+x,s.h,s.z+z).box(width,h,depth,0,y,0,c);
       trim.box(width+.56,.54,depth+.56,0,y+h-.5,0,frame);
     };
-    volume(w,d,.36,11.1,tint);
+    volume(w,d,.36,24,tint);
     const tw=w-3,td=d-3;
-    const curved=x===108 && z===-36;
-    if(!curved) volume(tw,td,11.46,height-11.46,tint);
+    if(!curved) volume(tw,td,24.36,height-24.36,tint);
     const fine=b.detail(x,0,z);
     const shop=Math.abs(Math.round(x*3+z*7+height))%6;
     const awning=[0x21594e,0x914758,0x294465,0xaf5735,0x307b8c,0x473e47][shop];
@@ -476,15 +487,15 @@ function buildMetro(b,s,scene) {
       // 玻璃门、铜拉手和左右橱窗。展示架内侧用深色衬板压出层次。
       for(const side of [-1,1]) {
         const bay=half-2.32,m=side*(2.32+bay/2);
-        r.box(bay,3.85,.49,m,.39,f+.23,steel);
-        r.box(bay-.32,3.34,.16,m,.67,f+.5,col(0x315465));
+        r.box(bay,5.06,.49,m,.39,f+.23,steel);
+        r.box(bay-.32,4.5,.16,m,.67,f+.5,col(0x315465));
         r.box(.075,1.16,.16,side*.27,1.41,f+.49,brass);
         r.box(bay,.29,.79,m,.44,f+.34,stone);
         r.box(bay,.12,.36,m,2.72,f+.65,brass);
         const n=Math.ceil(bay/2.6);
         for(let k=0;k<n;k++) {
           const u=m+bay*((k+.5)/n-.5);
-          r.box(.14,3.43,.31,u-bay/n/2,.7,f+.66,steel);
+          r.box(.14,4.56,.31,u-bay/n/2,.7,f+.66,steel);
           r.box(1.21,.12,.35,u,1.18,f+.68,P.wood);
           for(let t=-1;t<=1;t++) {
             const item=u+t*.34;
@@ -498,13 +509,13 @@ function buildMetro(b,s,scene) {
                 [chalk,brass,col(0xb95639),col(0x659a82)][(t+1+k+shop)%4]);
             }
           }
-          r.box(1.43,.09,.16,u,3.74,f+.68,chalk);
+          r.box(1.43,.09,.16,u,4.92,f+.68,chalk);
         }
       }
-      r.box(w-1.15,.25,2.12,0,4.69,f+1.02,col(awning));
-      for(let n=0;n<17;n++) r.box((w-1.2)/17,.33,.16,(n-8)*(w-1.2)/17,4.43,f+2,n%2?chalk:col(awning));
-      r.box(8.48,1.61,.51,0,4.96,f+.3,steel);
-      signs.add(shop,x,5.76,z+face*(f+.58),8.26,1.49,face<0?Math.PI:0);
+      r.box(w-1.15,.25,2.12,0,5.92,f+1.02,col(awning));
+      for(let n=0;n<17;n++) r.box((w-1.2)/17,.33,.16,(n-8)*(w-1.2)/17,5.66,f+2,n%2?chalk:col(awning));
+      r.box(8.48,1.61,.51,0,6.2,f+.3,steel);
+      signs.add(shop,x,7,z+face*(f+.58),8.26,1.49,face<0?Math.PI:0);
     }
     if(curved) {
       metroArcTower(b,s,x,z,glass,trim);
@@ -533,7 +544,7 @@ function buildMetro(b,s,scene) {
       for(let n=0;n<15;n++) fine.box(.93,.08,.12,0,height+.36+n*.55,2.84,steel);
     } else if(!spire) {
       // 不同楼型交替采用外挑阳台和横向设备层。
-      for(let y=15.1;y<height-2;y+=type===2?11:14.6) {
+      for(let y=31.86;y<height-2;y+=type===2?22.5:30) {
         if(type===2||type===3) for(const face of [-1,1]) {
           const u=face*(td/2+1.05);
           fine.box(tw*.62,.26,2.3,0,y,u,stone);
@@ -547,33 +558,33 @@ function buildMetro(b,s,scene) {
     }
 
     for(const side of [-1,1]) {
-      for(const sign of [-1,1]) trim.box(.86,height-11,.86,side*tw/2,11,sign*td/2,frame);
+      for(const sign of [-1,1]) trim.box(.86,height-24,.86,side*tw/2,24,sign*td/2,frame);
       for(let i=-2;i<=2;i++) {
         if(type===2 || spire) {
-          trim.box(.62,height-11,.53,i*tw/5,11,side*td/2,stone);
-          trim.box(.53,height-11,.62,side*tw/2,11,i*td/5,stone);
+          trim.box(.62,height-24,.53,i*tw/5,24,side*td/2,stone);
+          trim.box(.53,height-24,.62,side*tw/2,24,i*td/5,stone);
         }
-        trim.box(.4,5,.55,i*w/5,.4,side*d/2,frame);
+        trim.box(.4,6.5,.55,i*w/5,.4,side*d/2,frame);
       }
-      trim.box(4.3,3.72,.27,0,.43,side*(d/2+.14),steel);
-      for(const u of [-1,1]) trim.box(1.8,3.27,.14,u,.45,side*(d/2+.32),col(0x558192));
+      trim.box(4.3,5.1,.27,0,.43,side*(d/2+.14),steel);
+      for(const u of [-1,1]) trim.box(1.8,4.5,.14,u,.45,side*(d/2+.32),col(0x558192));
       if(!spire) trim.box(3.7,2.6,4,side*tw*.29,height,0,walk);
       // 街角店面与遮阳蓬。
-      trim.box(.38,4.94,d-.8,side*w/2,.4,0,steel);
+      trim.box(.38,6.6,d-.8,side*w/2,.4,0,steel);
       for(let n=-2;n<=2;n++) {
-        trim.box(.16,3.3,d*.167,side*(w/2+.23),.76,n*d*.19,col(0x467282));
-        trim.box(1.85,.29,d*.18,side*(w/2+.84),4.31,n*d*.19,n%2?stone:brass);
+        trim.box(.16,4.5,d*.167,side*(w/2+.23),.76,n*d*.19,col(0x467282));
+        trim.box(1.85,.29,d*.18,side*(w/2+.84),5.54,n*d*.19,n%2?stone:brass);
       }
-      if(type===4) for(let h=7;h<height-4;h+=7.3) {
+      if(type===4) for(let h=24.36;h<height-4;h+=15) {
         const dz=side*(td/2+1.07);
         trim.box(7.4,.23,2.33,0,h,dz,steel);
         trim.box(7.4,.11,.13,0,h+1.32,dz+side,steel);
         for(let n=-3;n<=3;n++) trim.box(.1,1.2,.11,n,h+.17,dz+side,steel);
-        if(h+7.3<height-4) for(const u of [-.45,.45])
-          beam(trim,[-2+u,h,dz],[2+u,h+7.3,dz],.13,steel);
+        if(h+15<height-4) for(const u of [-.45,.45])
+          beam(trim,[-2+u,h,dz],[2+u,h+15,dz],.13,steel);
       }
     }
-    trim.box(w+.48,.58,d+.48,0,5.32,0,frame);
+    trim.box(w+.48,.58,d+.48,0,8.78,0,frame);
     if(spire) {
       for(let i=0;i<4;i++) {
         const a=tw*(.84-i*.185),c=td*(.84-i*.185),h=height+8*i;
@@ -669,11 +680,11 @@ function buildMetro(b,s,scene) {
       continue;
     }
     const landmark=(i===-2&&j===-1)||(i===1&&j===-2);
-    if(i===1 && j===-1) tower(x,z,40,34,168,0,false);
-    else if(landmark) tower(x,z,39,41,i<0?194:151,2,true);
+    if(i===1 && j===-1) tower(x,z,40,34,46,0,false);
+    else if(landmark) tower(x,z,39,41,i<0?53:41,2,true);
     else if(Math.max(Math.abs(x),Math.abs(z))>150 && rng()<.76) {
-      for(const u of [-1,1]) tower(x+u*10.8,z,19,32+4*rng(),24+Math.floor(rng()*8)*3.65,u<0?4:2,false);
-    } else tower(x,z,30+10*rng(),29+10*rng(),63+Math.floor(rng()*25)*3.65,[0,1,3,5,6][Math.floor(rng()*5)],false);
+      for(const u of [-1,1]) tower(x+u*10.8,z,19,32+4*rng(),7+Math.floor(rng()*8),u<0?4:2,false);
+    } else tower(x,z,30+10*rng(),29+10*rng(),17+Math.floor(rng()*25),[0,1,3,5,6][Math.floor(rng()*5)],false);
   }
   cityOuterBlocks(b,s,glass,trim);
   for(const t of CITY_TOWERS) buildCityLandmark(b,scene,t);
@@ -717,8 +728,8 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
   const accent=({hospital:jade,school:brick,police:blue,fire:red,cinema:purple,bank:cream,library:jade,mall:gold})[p.id];
   // 外墙凸窗、压顶线脚与竖向分格。楼面通风设备置于女儿墙之后。
   function wing(x,z,w,d,n,color,band) {
-    const top=.38+4*n;
-    b.box(w,4*n,d,x,.38,z,color);
+    const top=9.38+7.5*(n-1);
+    b.box(w,top-.38,d,x,.38,z,color);
     box(w+.7,.55,d+.7,x,top,z,band);
     for(const side of [-1,1]) {
       fine.box(w,.66,.23,x,top+.55,z+side*(d/2-.16),white);
@@ -731,37 +742,37 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
       }
     }
     for(let i=0;i<n;i++) {
-      const y=1.27+i*4;
+      const floor=i?9.38+(i-1)*7.5:.38,y=floor+(i?1.55:2.15);
       for(const side of [-1,1]) {
         const f=z+side*d/2;
         fine.box(w-.68,.15,.66,x,y-.13,f,band);
-        fine.box(w-.68,.087,.29,x,y+1.73,f+side*.09,white);
+        fine.box(w-.68,.087,.29,x,y+3.15,f+side*.09,white);
         for(let j=1;j<w-1;j+=6.3) {
-          fine.box(.48,4,.55,x+j-w/2,y-.83,f,band);
-          fine.box(2.72,.46,.15,x+j+1.61-w/2,y+1.83,f+side*.16,sky);
+          fine.box(.48,i?7.5:9,.55,x+j-w/2,floor,f,band);
+          fine.box(2.72,.46,.15,x+j+1.61-w/2,y+3.25,f+side*.16,sky);
         }
-        box(w-1.6,2.37,.18,x,y,f,glass);
-        box(.16,2.37,d-1.6,x+side*w/2,y,z,glass);
-        for(let u=2;u<w-1;u+=3.15) box(.22,2.46,.32,x-w/2+u,y,f,white);
-        for(let u=2;u<d-1;u+=3.15) box(.32,2.46,.22,x+side*w/2,y,z-d/2+u,white);
+        box(w-1.6,4.32,.18,x,y,f,glass);
+        box(.16,4.32,d-1.6,x+side*w/2,y,z,glass);
+        for(let u=2;u<w-1;u+=3.15) box(.22,4.45,.32,x-w/2+u,y,f,white);
+        for(let u=2;u<d-1;u+=3.15) box(.32,4.45,.22,x+side*w/2,y,z-d/2+u,white);
       }
-      box(w+.45,.32,d+.45,x,y+2.44,z,band);
+      box(w+.45,.32,d+.45,x,y+4.48,z,band);
     }
     return top;
   }
   function lobby(x,z,c) {
     for(const side of [-1,1]) {
       fine.box(.1,1.38,.13,x+side*.59,1.46,z+.49,gold);
-      fine.box(.88,.17,4.71,x+side*6.5,4.86,z+2.27,steel);
+      fine.box(.88,.17,4.71,x+side*6.5,6.02,z+2.27,steel);
       fine.box(3,.65,1.37,x+side*8.51,.38,z+2.19,cream);
       for(let j=-1;j<=1;j++) fine.ball(.73,x+side*8.51+j*.93,1.18,z+2.19,col(0x457144),1,.86,.94,1);
     }
-    for(let j=-3;j<=3;j++) fine.box(.13,.2,4.72,x+2*j,4.24,z+2.26,steel);
+    for(let j=-3;j<=3;j++) fine.box(.13,.2,4.72,x+2*j,5.4,z+2.26,steel);
     fine.box(11,.05,2.71,x,.39,z+2.5,accent);
-    box(10,4.2,.66,x,.38,z,steel);
-    for(let j=-2;j<=2;j++) box(1.65,3.45,.14,x+j*1.86,.47,z+.36,sky);
-    box(15,.51,5,x,4.35,z+2.24,c);
-    for(const u of [-6.6,6.6]) b.cyl(.24,.28,4,x+u,.38,z+4,c,10);
+    box(10,5.3,.66,x,.38,z,steel);
+    for(let j=-2;j<=2;j++) box(1.65,4.5,.14,x+j*1.86,.47,z+.36,sky);
+    box(15,.51,5,x,5.51,z+2.24,c);
+    for(const u of [-6.6,6.6]) b.cyl(.24,.28,5.15,x+u,.38,z+4,c,10);
   }
   function vehicle(x,z,kind) {
     const fire=kind==='fire',police=kind==='police',c=fire?red:white;
@@ -804,10 +815,10 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
     const roof=wing(0,-9,34,20,9,white,jade);
     wing(0,5,42,11,3,white,jade);
     lobby(0,10.5,jade);
-    box(8,24,1,0,12.6,1.49,white);
-    cross(0,31,2.08,1.91);
+    box(8,45,1,0,24.9,1.49,white);
+    cross(0,61,2.08,1.91);
     sign(p.name,0,9.15,10.98,16,3,'#00676f');
-    sign('急 诊  EMERGENCY',0,4.82,15.39,14,1.48,'#ab2528');
+    sign('急 诊  EMERGENCY',0,5.98,15.39,14,1.48,'#ab2528');
     b.cyl(9.2,9.2,.53,0,roof+.52,-9,jade,48);
     g.add(new THREE.TorusGeometry(7,.19,6,48),white,g.xf(0,roof+1.07,-9,0,Math.PI/2));
     for(const u of [-2,2]) box(.82,.08,7,u,roof+1.07,-9,white);
@@ -823,26 +834,26 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
     }
   } else if(p.id==='school') {
     wing(0,-12,42,14,4,brick,cream);
-    b.box(8,23,7,-10,.38,-3,brick);
-    box(9,.67,8,-10,22.8,-3,cream);
-    g.cone(6.37,6,-10,23.45,-3,steel,4,Math.PI/4);
-    g.add(new THREE.CylinderGeometry(2.71,2.71,.39,32),white,g.xf(-10,19.3,.6,0,Math.PI/2));
+    b.box(8,40,7,-10,.38,-3,brick);
+    box(9,.67,8,-10,39.8,-3,cream);
+    g.cone(6.37,6,-10,40.45,-3,steel,4,Math.PI/4);
+    g.add(new THREE.CylinderGeometry(2.71,2.71,.39,32),white,g.xf(-10,36.3,.6,0,Math.PI/2));
     for(let i=0;i<12;i++) {
       const a=i*Math.PI/6;
-      g.ball(.14,-10+2.33*Math.sin(a),19.3+2.33*Math.cos(a),.84,steel);
+      g.ball(.14,-10+2.33*Math.sin(a),36.3+2.33*Math.cos(a),.84,steel);
     }
-    b.metroClocks.face(g.ox-10,19.3,g.oz+.84,0,2.71);
-    g.ball(.21,-10,19.3,1.08,gold);
+    b.metroClocks.face(g.ox-10,36.3,g.oz+.84,0,2.71);
+    g.ball(.21,-10,36.3,1.08,gold);
     lobby(6,-5,cream);
-    sign(p.name,6,7,-4.43,15,3,'#7b3324','#ffe3a2');
+    sign(p.name,6,8,-4.43,15,3,'#7b3324','#ffe3a2');
     for(const side of [-1,1]) {
-      fine.box(.63,21.8,.51,-10+side*3.47,.38,.52,cream);
+      fine.box(.63,38.8,.51,-10+side*3.47,.38,.52,cream);
       for(let j=0;j<3;j++) {
-        fine.box(1.8,3,.29,-10+side*1.68,2.2+j*4.57,.62,glass);
-        fine.box(2.2,.25,.75,-10+side*1.68,2+j*4.57,.63,cream);
+        fine.box(1.8,5,.29,-10+side*1.68,2.2+j*8.4,.62,glass);
+        fine.box(2.2,.25,.75,-10+side*1.68,2+j*8.4,.63,cream);
       }
     }
-    for(const y of [1.1,15.32,22.05]) fine.box(8.55,.37,7.6,-10,y,-3,cream);
+    for(const y of [1.1,32.32,39.05]) fine.box(8.55,.37,7.6,-10,y,-3,cream);
     box(31,.05,17,0,.39,12,jade);
     box(.14,.03,17,0,.45,12,white);
     g.add(new THREE.TorusGeometry(2.68,.082,5,32),white,g.xf(0,.49,12,0,Math.PI/2));
@@ -878,19 +889,20 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
       for(let j=0;j<8;j++) fine.box(.91,.42,.36,x,.42+j*.42,8.13,j%2?steel:gold);
     }
     signs.add(10,g.ox-12,3.09,g.oz+8.52,7.8,1.26);
-    for(let j=0;j<14;j++) fine.box(2.36,.1,.38,14,4+j*1.55,-1.13,steel);
-    for(const u of [-1,1]) fine.box(.17,21,.38,14+u*1.18,3.95,-1.13,steel);
+    for(let j=0;j<32;j++) fine.box(2.36,.1,.38,14,4+j*1.55,-1.13,steel);
+    for(const u of [-1,1]) fine.box(.17,49,.38,14+u*1.18,3.95,-1.13,steel);
   } else if(p.id==='police') {
     wing(0,-6,36,23,5,white,blue);
-    b.box(12,22,4,0,.38,7,blue);
+    b.box(12,41,4,0,.38,7,blue);
     lobby(0,9,white);
     sign(p.name,0,8,9.32,11.82,2.4);
     sign('POLICE',0,16,9.34,10,2.4);
-    g.cyl(.14,.39,10,0,22,7,steel,8);
-    for(let j=0;j<4;j++) box(4-j*.64,.14,.36,0,26+j*1.53,7,steel);
+    g.cyl(.14,.39,10,0,41,7,steel,8);
+    b.flight.at(p.x,h,p.z).box(1,10,1,0,41,7,steel);
+    for(let j=0;j<4;j++) box(4-j*.64,.14,.36,0,45+j*1.53,7,steel);
     vehicle(11,18,'police');
     for(const u of [-1,1]) {
-      fine.box(.47,21,.7,u*5.42,.39,9,white);
+      fine.box(.47,40,.7,u*5.42,.39,9,white);
       fine.box(3.5,.08,9,u*14,.39,16,steel);
       for(let n=0;n<4;n++) fine.box(3.5,.03,.1,u*14,.47,12+n*2.75,white);
     }
@@ -922,10 +934,10 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
       g.add(new THREE.TorusGeometry(1.54,.21,8,32),gold,g.xf(0,19,13.93));
     }
     else {
-      g.ball(10,0,16,-5,jade,1,.76,1,3);
-      for(let j=0;j<8;j++) g.add(new THREE.TorusGeometry(10,.13,5,32),gold,g.xf(0,16,-5,j*Math.PI/8,0,0,1,.76,1));
-      g.cyl(.78,1.1,1.9,0,23,-5,gold);
-      b.flight.at(p.x,h,p.z).box(16,9,16,0,16,-5,steel);
+      g.ball(10,0,31.88,-5,jade,1,.76,1,3);
+      for(let j=0;j<8;j++) g.add(new THREE.TorusGeometry(10,.13,5,32),gold,g.xf(0,31.88,-5,j*Math.PI/8,0,0,1,.76,1));
+      g.cyl(.78,1.1,1.9,0,38.88,-5,gold);
+      b.flight.at(p.x,h,p.z).box(16,9,16,0,31.88,-5,steel);
     }
   } else {
     const mall=p.id==='mall',color=mall?jade:purple;
@@ -944,8 +956,8 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
     lobby(0,12,gold);
     sign(p.name,0,14,12.81,23,3.7,mall?'#065563':'#52264d');
     if(!mall) for(let j=-10;j<=10;j++) {
-      g.ball(.158,j*.69,4.62,17.01,white);
-      GLOW.at(p.x,h,p.z).box(.29,.29,.31,j*.69,4.45,16.99,gold);
+      g.ball(.158,j*.69,5.78,17.01,white);
+      GLOW.at(p.x,h,p.z).box(.29,.29,.31,j*.69,5.61,16.99,gold);
     }
     else for(let j=-4;j<=4;j++) box(1.71,7.1,.51,j*1.83,5,12.3,sky);
   }

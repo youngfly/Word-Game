@@ -225,6 +225,18 @@ const LAKES = [
   SOURCE_LAKE,
 ];
 LAKES.forEach(scaleRegion);
+// 镜湖漩涡。方位角从 +Z 转向 +X，水面、观光船与可驾驶船共用半径和流速。
+const WHIRL={x:LAKES[0].x,z:LAKES[0].z,r:220,core:36};
+function whirlDrop(r) {
+  if(r>=WHIRL.r) return 0;
+  return 9*(1-smoothstep(85,WHIRL.r,r))/(1+(r/WHIRL.core)**2);
+}
+function whirlCurrent(r) {
+  const strength=1-smoothstep(48,WHIRL.r,r);
+  const scale=strength/Math.hypot(r,WHIRL.core);
+  // 核心为有限角速度的旋转水团，径向速度平滑归零，船可自行驶出。
+  return {spin:15*scale,pull:10*scale*r*smoothstep(8,42,r)};
+}
 const LAKE_BANK = 0.25;   // 湖堤向自然地形过渡的宽度（以湖半径为单位）
 
 // 到湖心的归一化距离（带一点噪声，岸线才不是正圆）；< 1 表示在湖里
@@ -509,7 +521,8 @@ const SITES = [
   { id:'launch', name:'火箭发射塔', x:205,z:-548,r1:83,r2:106,clear:134,arrivalRadius:69 },
   { id:'research', name:'航天研究中心', x:320,z:-548,r1:96,r2:130,clear:49,arrivalRadius:52,ang:-Math.PI/2 },
   { id:'metro', name:'镜湖新城', x:518,z:-180,h:24,r1:476,r2:564,clear:828,ang:0,arrivalRadius:54 },
-  { id:'starlight', name:'星梦影城乐园', x:225,z:116,h:12,r1:101,r2:142,clear:108,ang:Math.PI,arrivalRadius:62 },
+  { id:'nuclear', name:'星环核电站', x:840,z:165,h:19,r1:148,r2:202,clear:144,ang:Math.PI,arrivalRadius:82 },
+  { id:'starlight', name:'星梦影城乐园', x:225,z:142,h:12,r1:156,r2:192,scale:1.65,clear:108,ang:Math.PI,arrivalRadius:62*1.65 },
   { id:'pagoda', name:'山寺', ...courtSite(-150,-22,6),r1:48,r2:91,clear:52 },
   { id:'qiniandian', name:'祈年殿', ...courtSite(178,-24),r1:92,r2:136,clear:39,arrivalRadius:108 },
   { id:'garden', name:'中式园林', ...courtSite(0,0),r1:108,r2:180,clear:36 },
@@ -695,6 +708,7 @@ function distSeg(x, z, ax, az, bx, bz) {
 }
 
 function siteDistance(s, x, z) {
+  if(s.id==='nuclear') return Math.max(Math.abs(x-s.x),Math.abs(z-s.z)*1.16);
   if(s.id==='metro') return Math.max(Math.abs(x-s.x),Math.abs(z-s.z));
   if(s.id==='japan') return castleRadius(x,z);
   return s.seg ? distSeg(x, z, s.x, s.z + s.seg, s.x, s.z - s.seg) : Math.hypot(x - s.x, z - s.z);
@@ -1086,7 +1100,7 @@ function waterLevelAt(x, z) {
   const radius=castleRadius(x,z);
   if(radius>MOAT.inner && radius<MOAT.outer) return MOAT.level;
   const l = lakeZoneAt(x, z);
-  if (l) return l.level;
+  if (l) return l===LAKES[0] ? l.level-whirlDrop(Math.hypot(x-l.x,z-l.z)) : l.level;
   const r = riverAt(x, z);
   if (r && r.d < r.p.hw + 6) return r.p.s;
   return SEA;
@@ -1133,6 +1147,9 @@ for (let iz = 0; iz < N1; iz++) {
         h=lerp(h,s.h,w);
       }
     }
+    // 加深旋涡下方湖床，给船身和湖底网格插值留足吃水空间。
+    if(Math.abs(x-WHIRL.x)<WHIRL.r && Math.abs(z-WHIRL.z)<WHIRL.r)
+      h-=13*(1-smoothstep(18,WHIRL.r,Math.hypot(x-WHIRL.x,z-WHIRL.z)));
     H[i] = fjordHeight(glacierHeight(bayHeight(creekBed(shapeCastleGround(h,x,z),x,z),x,z),x,z),x,z);
   }
 }
@@ -1320,7 +1337,10 @@ function planMetroFringe() {
   }
   // 西郊环路南行至乐园正门。
   const park=SITE.starlight;
-  ROADS.push([[s.x-554,s.z+425],[park.x,park.z-113],[park.x,park.z-81]]);
+  ROADS.push([[s.x-554,s.z+425],[park.x,park.z-81*park.scale-32],[park.x,park.z-81*park.scale]]);
+  const plant=SITE.nuclear;
+  ROADS.push([[s.x+554,s.z+425],[plant.x-51,plant.z-192],
+    [plant.x,plant.z-151],[plant.x,plant.z-101]]);
   // 沿道路按里程排院落。相邻支路共用地块清单，避免转角重叠。
   function reserve(lot) {
     const {x,z,r}=lot;
@@ -1373,6 +1393,17 @@ function planMetroFringe() {
   for(const lot of lots) if(lot.kind==='house') {
     lot.style=(villa++*5)%8;
     lot.floors=2;
+  }
+  // 在原址扩建，沿用地块规划的道路退距和相邻院落间距。
+  for(const lot of lots) if(lot.kind==='house'||lot.kind==='shop') {
+    const {x,z,w,depth}=lot;
+    for(const scale of [1.24,1.16,1.08]) {
+      const r=Math.hypot(w,depth)*scale/2+1;
+      if(siteDistance(s,x,z)<CITY_EDGE+r+1 || siteDistance(park,x,z)<park.r1+r ||
+         nearRoad(x,z,r+6) || lots.some(p=>p!==lot && Math.hypot(x-p.x,z-p.z)<r+p.r+1.4)) continue;
+      Object.assign(lot,{w:w*scale,depth:depth*scale,r});
+      break;
+    }
   }
   return {lanes,lots,fields};
 }

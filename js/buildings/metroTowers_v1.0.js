@@ -82,7 +82,7 @@ function cityIronTower(g,solid,flight,t) {
     // 东京塔的低层塔脚大楼。
     solid.box(46,19,43,0,.38,0,white);
     g.box(46,19,43,0,.38,0,white);
-    for(let i=0;i<5;i++) g.box(46.4,2.3,43.4,0,1.1+i*3.65,0,glass);
+    for(let i=0;i<2;i++) g.box(46.4,4.8,43.4,0,2.1+i*8.1,0,glass);
     for(const v of [-1,1]) for(let u=-20;u<=20;u+=4)
       g.box(.46,19,.42,u,.38,v*21.72,white);
     g.box(21,.7,6,0,5,24,main);
@@ -139,7 +139,7 @@ function cityBurj(g,solid,flight,t) {
     body.cyl(r,r,h,0,y,0,blue,16);
     g.at(0,0,0);
     g.cyl(r,r,h,0,y,0,blue,36);
-    const floors=Math.round(h/4);
+    const floors=Math.max(1,Math.round(h/7.5));
     for(let k=0;k<floors;k++) g.cyl(r+.31,r+.31,.57,0,y+k*h/floors,0,silver,36);
     for(let side=0;side<3;side++) {
       const a=side*2*Math.PI/3+Math.PI/3;

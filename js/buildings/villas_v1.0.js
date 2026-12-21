@@ -3,7 +3,7 @@
 
 const VILLA_NAMES=['白石露台','山墙木作','陶瓦拱廊','青瓦雅居','松木山舍','法式阁楼','红砖庭院','海蓝双山墙'];
 
-function villaGeometry(style) {
+function villaGeometry(style,city=false) {
   const g=new GeoBuilder();
   const wall=col([0xeeeae0,0xffe7bb,0xffe2ad,0xf8f4ea,0xbb7950,0xe8d4ba,0xad5541,0xcee1e4][style]);
   const roof=col([0x435159,0x784235,0xc8542b,0x37434a,0x324b4a,0x3a4a60,0x53555a,0x356482][style]);
@@ -78,12 +78,13 @@ function villaGeometry(style) {
   box(11,4,5+front,0,4,(front-5)/2,wall);
   box(11.18,.31,10.18,0,0,0,stone);
   box(11.22,.2,10.18,0,3.78,0,trim);
-  box(2.4,3.39,.3,0,0,5.07,trim);
-  box(1.99,3.14,.16,0,0,5.23,wood);
+  const doorScale=city?4.5/(3.14*1.75):1;
+  box(2.4,3.39*doorScale,.3,0,0,5.07,trim);
+  box(1.99,3.14*doorScale,.16,0,0,5.23,wood);
   for(const side of sides) {
-    box(.69,1.23,.08,side*.47,1.6,5.34,pane);
-    box(.67,.8,.09,side*.47,.37,5.34,trim);
-    box(.085,.49,.1,side*.13,1.24,5.36,brass);
+    box(.69,1.23*doorScale,.08,side*.47,1.6*doorScale,5.34,pane);
+    box(.67,.8*doorScale,.09,side*.47,.37*doorScale,5.34,trim);
+    box(.085,.49*doorScale,.1,side*.13,1.24*doorScale,5.36,brass);
     box(.23,.61,.19,side*1.39,2.04,5.23,ink);
     box(.16,.41,.12,side*1.39,2.14,5.35,brass);
     windowBay(side*3.44,.78,5,modern?3.23:2.39,2.45,3);
@@ -204,11 +205,14 @@ function villaGeometry(style) {
     }
     for(let j=0;j<7;j++) box(11.08,.064,10.09,0,.51+j*.46,0,white);
   }
+  // 层高由实例变换调整，屋脊与烟囱仅跟随屋檐抬升。
+  if(city) for(let i=1;i<g.p.length;i+=3) if(g.p[i]>8) g.p[i]=8+(g.p[i]-8)/1.75;
   return g.geometry();
 }
 
 // 在各区域共用实例批次，按实际坡面放置台基、踏步、庭灯及临路绿篱。
-function placeVilla(b,x,z,a,w,depth,style,yard=0) {
+function placeVilla(b,x,z,a,w,depth,style,yard=0,city=false) {
+  const sy=city?1.75:1,key=city?style+VILLA_NAMES.length:style;
   const c=Math.cos(a),s=Math.sin(a);
   const ground=(u,v)=>getHeight(x+c*u+s*v,z+c*v-s*u);
   const porch=depth*.67,door=depth/2;
@@ -220,35 +224,35 @@ function placeVilla(b,x,z,a,w,depth,style,yard=0) {
   }
   const y=high+.12,bottom=low-.51;
   b.villas??=new Map();
-  if(!b.villas.has(style)) {
-    const geo=villaGeometry(style);
+  if(!b.villas.has(key)) {
+    const geo=villaGeometry(style,city);
     geo.computeBoundingBox();
-    b.villas.set(style,{geo,items:[]});
+    b.villas.set(key,{geo,items:[]});
   }
-  const {geo,items}=b.villas.get(style);
+  const {geo,items}=b.villas.get(key);
   const matrix=new THREE.Matrix4().makeRotationY(a);
-  matrix.scale(new THREE.Vector3(w/11,1,depth/10)).setPosition(x,y,z);
+  matrix.scale(new THREE.Vector3(w/11,sy,depth/10)).setPosition(x,y,z);
   items.push(matrix);
   const base=b.at(x,bottom,z,a),pad=y-bottom;
   base.box(w+.62,pad,depth+.6,0,0,0,P.stoneD);
   base.box(w+.51,pad-.05,porch-door+.2,0,0,(door+porch)/2,P.stoneD);
   base.box(w+.6,.14,porch-door+.34,0,pad-.14,(door+porch)/2,P.stoneL);
   const hit=b.collision.at(x,y,z,a);
-  hit.box(w,8,depth,0,0,0,P.stoneD);
+  hit.box(w,8*sy,depth,0,0,0,P.stoneD);
   const posts=style===1||style===5?[2.18]:[1.84,5.06];
   for(const side of [-1,1]) for(const u of posts)
-    hit.box(.36,3.8,.36,side*u*w/11,0,depth*.623,P.stoneD);
+    hit.box(.36,3.8*sy,.36,side*u*w/11,0,depth*.623,P.stoneD);
   const air=b.flight.at(x,y,z,a);
-  air.box(w+.72,geo.boundingBox.max.y-8,depth+.8,0,8,0,P.stoneD);
-  air.box(w,.32,porch-door,0,3.8,(door+porch)/2,P.stoneD);
+  air.box(w+.72,(geo.boundingBox.max.y-8)*sy,depth+.8,0,8*sy,0,P.stoneD);
+  air.box(w,.32*sy,porch-door,0,3.8*sy,(door+porch)/2,P.stoneD);
   const glow=GLOW.at(x,y,z,a);
-  for(const side of [-1,1]) glow.box(.16*w/11,.4,.12,side*1.39*w/11,2.14,.536*depth,P.white);
-  if(style%3!==1) glow.box(w*.21,2.33,.045,-3.44*w/11,.83,depth*.521,P.white);
+  for(const side of [-1,1]) glow.box(.16*w/11,.4*sy,.12,side*1.39*w/11,2.14*sy,.536*depth,P.white);
+  if(style%3!==1) glow.box(w*.21,2.33*sy,.045,-3.44*w/11,.83*sy,depth*.521,P.white);
   for(let j=0;j<12;j++) {
     const v=porch+.34+j*.44,top=y-.16-j*.29,h=ground(0,v);
     if(top<h-.08) break;
     const foot=Math.min(ground(-1.7,v),ground(1.7,v),h)-.38;
-    base.box(3.45,top-foot,.48,0,foot-bottom,v,P.stoneL);
+    base.box(city?4.2:3.45,top-foot,.48,0,foot-bottom,v,P.stoneL);
   }
   if(!yard) return;
   const d=b.detail(),wall=col(0xe1d4ba),hedge=col(style%2?0x457148:0x66823a);
@@ -277,9 +281,9 @@ function addVillas(b,scene) {
     const bounds=new THREE.Box3(),p=new THREE.Vector3();
     items.forEach((m,i)=>{mesh.setMatrixAt(i,m);bounds.expandByPoint(p.setFromMatrixPosition(m));});
     geo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
-    geo.boundingSphere.radius+=20;
+    geo.boundingSphere.radius+=26;
     mesh.castShadow=mesh.receiveShadow=mesh.frustumCulled=true;
-    mesh.name='乡间别墅 · '+VILLA_NAMES[style];
+    mesh.name='乡间别墅 · '+VILLA_NAMES[style%VILLA_NAMES.length];
     scene.add(mesh);
   }
 }
