@@ -1,7 +1,7 @@
-// node js/models/pack-hall.cjs [模型名 ...] 打包游戏资源，默认更新祈年殿。
+// node js/models/pack-hall.cjs [模型名 ...] 打包游戏资源，默认更新霸王龙。
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 const ids=process.argv.slice(2);
-if(!ids.length) ids.push('qiniandian');
+if(!ids.length) ids.push('trex_walk');
 for(const id of ids) {
   if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(id)) throw Error('无效模型名 '+id);
   const source=path.resolve(__dirname,'../../models/'+id+'.glb');

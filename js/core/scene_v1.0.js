@@ -161,10 +161,15 @@ function terrainColor(x, z, h, slope) {
     if (jm > 0) c = mix(c, mix([0.17, 0.42, 0.21], [0.27, 0.56, 0.27], n2), jm * 0.92);
     // 火山岛：玄武岩，火山口内是烧红的岩石
     const dv = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
-    if (dv < VOLCANO.r) {
-      const w = (1 - smoothstep(VOLCANO.r * 0.72, VOLCANO.r * 0.98, dv)) * smoothstep(3, 16, h);
-      c = mix(c, mix([0.36, 0.33, 0.34], [0.25, 0.23, 0.25], n2), w);
-      if (dv < VOLCANO.cr * 1.15) c = mix(c, [0.56, 0.18, 0.10], 1 - smoothstep(VOLCANO.cr * 0.45, VOLCANO.cr * 1.15, dv));
+    if (dv < VOLCANO.isle) {
+      const ash=fbm(x*.009,z*.009,4);
+      const rock=mix([.14,.14,.17],[.45,.42,.4],n2);
+      const scoria=mix(rock,[.49,.24,.15],smoothstep(.49,.79,ash)*.83);
+      const cover=smoothstep(.12,.78,slope)+1-smoothstep(475,865,dv+170*(ash-.5));
+      const grove=mix([.15,.34,.22],[.56,.64,.29],n);
+      c=mix(c,mix(grove,scoria,Math.min(1,cover)),smoothstep(1,8,h));
+      if(h<6) c=mix(c,rock,(1-smoothstep(2,6,h))*smoothstep(.42,.62,ash));
+      if(dv<VOLCANO.cr) c=mix(c,[.64,.19,.08],1-smoothstep(52,VOLCANO.cr,dv));
     }
     const summit=Math.hypot(x-FUJI.x,z-FUJI.z)/FUJI.rx;
     if(summit<1) {
@@ -176,13 +181,19 @@ function terrainColor(x, z, h, slope) {
     const rd = riverDist(x, z);
     if (rd < RIVER_HW + RIVER_BANK) c = mix(c, [0.92, 0.84, 0.62], (1 - smoothstep(RIVER_HW * 0.7, RIVER_HW + RIVER_BANK, rd)) * 0.8);
   }
-  if(Math.abs(x-RAPA.x)<435 && Math.abs(z-RAPA.z)<322 && h>0) {
-    const pasture=mix([0.31,0.43,0.16],[0.83,0.73,0.36],0.53*n+0.47*n2);
-    const basalt=mix([0.16,0.14,0.13],[0.41,0.36,0.32],n2);
-    c=mix(c,mix(pasture,basalt,smoothstep(0.28,0.87,slope)),smoothstep(0,3,h));
-  }
   const skirt=simbelSkirt(x,z);
   if(skirt) c=mix(c,mix([.49,.38,.29],[.85,.7,.54],n2),skirt);
+  // 海湾范围用于定位，只有实际出水的岛体才使用岩壁配色。
+  const bay=h>SEA && inKarstBay(x,z) && bayHeight(SEA,x,z)>SEA;
+  const karst=bay?1:karstWeight(x,z);
+  if(karst && h>(bay?SEA:KARST.level)) {
+    const green=mix([.095,.29,.20],[.42,.61,.26],n);
+    const limestone=mix([.23,.33,.32],[.79,.80,.71],n2);
+    const flutes=fbm(x*.061,z*.058,3);
+    const flank=smoothstep(.56,1.98,slope)*(.38+.62*smoothstep(.21,.62,flutes));
+    const face=bay?mix([.22,.29,.29],mix(green,limestone,flank),smoothstep(2,14,h)):mix(green,limestone,flank);
+    c=mix(c,face,karst*smoothstep(0,2.8,h-(bay?SEA:KARST.level)));
+  }
   const ridge=siteDistance(SITE.machu,x,z+134);
   if(ridge<324 && h>50) {
     const green=mix([0.20,0.37,0.14],[0.54,0.70,0.28],n);
@@ -192,6 +203,18 @@ function terrainColor(x, z, h, slope) {
   const trail=inariDistance(x,z);
   if(trail<54) c=mix(c,mix([0.12,0.24,0.14],[0.38,0.51,0.21],n2),1-smoothstep(12,54,trail));
   if(h>142) c=mix(c,SNOW,snowCover(x,z,h,slope));
+  if(iceRegion(x,z)) {
+    const face=smoothstep(.28,1.1,slope);
+    const blue=mix([.88,.96,1],[.29,.69,.87],.48*smoothstep(4560,5420,-z)+.52*face);
+    c=mix(c,blue,polarCover(x,z,h));
+  }
+  const fjord=fjordWeight(x,z);
+  if(fjord>0) {
+    const stone=mix([.19,.25,.30],[.59,.64,.68],n2);
+    const tundra=mix([.22,.34,.29],[.46,.54,.34],n);
+    const cliffs=mix(tundra,stone,Math.max(smoothstep(.18,.82,slope),smoothstep(32,87,h),1-smoothstep(3,15,h)));
+    c=mix(c,mix(cliffs,SNOW,snowCover(x,z,h,slope)),fjord);
+  }
   const shade = 0.94 + n2 * 0.12;
   return [c[0] * shade, c[1] * shade, c[2] * shade];
 }
@@ -221,6 +244,73 @@ function meadowTexture() {
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.needsUpdate=true;
   return map;
+}
+
+const magmaTime={value:0},magmaHeat={value:0};
+function volcanicMaterial(terrain){
+  const material=terrain.clone();
+  material.onBeforeCompile=shader=>{
+    terrain.onBeforeCompile(shader);
+    Object.assign(shader.uniforms,{magmaTime,magmaHeat,vent:{value:new THREE.Vector2(VOLCANO.x,VOLCANO.z)}});
+    shader.fragmentShader='uniform float magmaTime,magmaHeat; uniform vec2 vent;\n'+
+      shader.fragmentShader.replace('#include <output_fragment>',`
+      vec2 flank=vRock.xz-vent;
+      float radius=length(flank);
+      if(radius<670. && radius>45.){
+        vec2 faultUV=flank*.004;
+        float warp=texture2D(sandMap,faultUV).g-.5;
+        float fissure=abs(sin(atan(flank.y,flank.x)*5.+2.4*warp+.33*sin(radius*.041)));
+        float band=1.-smoothstep(.01,.12,fissure);
+        float flow=texture2D(sandMap,vec2(warp*.19,radius*.006-magmaTime*.031)).g;
+        float heat=band*(1.-smoothstep(126.,260.+410.*magmaHeat,radius))*smoothstep(50.,105.,radius);
+        outgoingLight+=heat*vec3(1.,.17,.012)*(.31+1.8*magmaHeat)*smoothstep(.23,.74,flow);
+      }
+      #include <output_fragment>`);
+  };
+  return material;
+}
+
+function buildPeakSurface(scene,patch,material,name) {
+  const {cols,rows,step,heights,x0,z0}=patch;
+  const count=cols*rows,xyz=new Float32Array(3*count),colors=new Float32Array(3*count);
+  const cover=new Uint8Array(3*count),empty=new THREE.BufferAttribute(new Uint8Array(count),1,true);
+  const indices=new Uint32Array((cols-1)*(rows-1)*6);
+  let n=0;
+  for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+    const a=j*cols+i,x=x0+step*i,z=z0+step*j,h=heights[a];
+    xyz[3*a]=x;xyz[3*a+1]=h;xyz[3*a+2]=z;
+    const slope=getSlope(x,z),c=terrainColor(x,z,h,slope);
+    // 岩顶之下的岸坡也处在阴影里，随进深压暗，避免洞内露出日照亮斑。
+    const shade=patch===peakLand ? smoothstep(-3,14,QINGXI_CAVE.z-z)*
+      (1-smoothstep(48,57,QINGXI_CAVE.z-z))*
+      (1-smoothstep(24,31,Math.abs(x-QINGXI_CAVE.x)))*
+      (1-smoothstep(22,30,h-KARST.level)) : 0;
+    for(let k=0;k<3;k++) colors[3*a+k]=lin(c[k])*(1-.992*shade);
+    const rock=Math.max(smoothstep(.55,1.35,slope),1-smoothstep(510,825,Math.hypot(x-VOLCANO.x,z-VOLCANO.z)));
+    cover[3*a]=255*(1-rock);
+    cover[3*a+1]=255*rock;
+    if(patch===fjordGrid) {
+      const snow=snowCover(x,z,h,slope);
+      cover[3*a]*=1-snow;
+      cover[3*a+1]*=1-snow;
+      cover[3*a+2]=255*snow;
+    }
+    if(i===cols-1 || j===rows-1) continue;
+    const b=a+1,c0=a+cols,d=c0+1;
+    indices[n++]=a;indices[n++]=c0;indices[n++]=b;
+    indices[n++]=b;indices[n++]=c0;indices[n++]=d;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geo.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
+  geo.setAttribute('sand',empty);geo.setAttribute('sandstone',empty);
+  geo.setIndex(new THREE.BufferAttribute(indices,1));
+  geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,material);
+  mesh.name=name;
+  mesh.receiveShadow=true;
+  scene.add(mesh);
 }
 
 function buildTerrain(scene) {
@@ -261,10 +351,12 @@ function buildTerrain(scene) {
   for (let iz = 0; iz < SEG; iz++) {
     for (let ix = 0; ix < SEG; ix++) {
       const a = iz * N1 + ix, b = a + 1, c = a + N1, d = c + 1;
+      const patch=peakGrid(pos[3*a],pos[3*a+2]);
+      if(patch) { ix+=(patch.x1-pos[3*a])/CELL-1; continue; }
       // 同一行完全平坦的深海床合并绘制，海岸和陆地保留完整网格。
       let right=b;
       if(H[a]===-24 && H[c]===-24 && H[b]===-24 && H[d]===-24) {
-        while(ix+1<SEG && H[right+1]===-24 && H[right+1+N1]===-24) { right++; ix++; }
+        while(ix+1<SEG && H[right+1]===-24 && H[right+1+N1]===-24 && !peakGrid(pos[3*right],pos[3*right+2])) { right++; ix++; }
       }
       idx[k++] = a; idx[k++] = c; idx[k++] = right;
       idx[k++] = right; idx[k++] = c; idx[k++] = right+N1;
@@ -316,6 +408,19 @@ function buildTerrain(scene) {
           float drift=groundPatch.g*.32+fleck.g*.19+.065*ridge*nearTex+.29*(facets-.5);
           float glint=smoothstep(.85,.99,facets+.11*sin(dot(cameraPosition,vec3(.22,.07,.12))+91.*grit.g));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.832,.91,1.)*(.97+drift)+glint*.38,vCover.z);
+          if(vRock.z < -4120. && abs(vRock.x+560.)<2200.) {
+            // 冰舌上游覆雪、下游露蓝冰，陡壁上沿高度显露压实的冰层。
+            float north=smoothstep(4120.,5200.,-vRock.z);
+            float cliff=1.-smoothstep(.52,.95,abs(normalize(cross(dFdx(vRock.xyz),dFdy(vRock.xyz))).y));
+            float layer=vRock.y*.55+1.6*sin(vRock.x*.041)+sin(vRock.z*.066)+groundPatch.r*2.;
+            float band=.5+.5*sin(layer);
+            float fissure=abs(sin(vRock.z*.092+vRock.x*.021+groundPatch.b*2.9+sin(vRock.x*.035)));
+            float split=1.-smoothstep(.01,.08+min(.2,fwidth(fissure)),fissure);
+            float bare=clamp(north*(.43+groundPatch.g*.73+cliff*.72)+split*north*.54,0.,1.);
+            vec3 blue=mix(vec3(.055,.37,.62),vec3(.52,.87,.98),.47+.21*band+groundPatch.r*.63-.25*cliff);
+            blue*=1.+fleck.g*.22-.35*split+.12*sin(layer*3.)*cliff;
+            diffuseColor.rgb=mix(diffuseColor.rgb,blue,bare*vCover.z);
+          }
         }
         if (vRock.w > 0.01) {
           float bed = vRock.y + 2.7*sin(vRock.x*0.019+vRock.z*0.012) + 0.45*sin(vRock.z*0.1);
@@ -327,11 +432,48 @@ function buildTerrain(scene) {
   };
   mesh.receiveShadow = true;
   scene.add(mesh);
+  buildPeakSurface(scene,peakLand,mesh.material,'青溪峰林 · 溶蚀山脊');
+  buildPeakSurface(scene,peakBay,mesh.material,'翠屿湾 · 海蚀孤峰');
+  buildPeakSurface(scene,fjordGrid,mesh.material,'云霁峡湾 · 冰蚀岩壁');
+  const basalt=volcanicMaterial(mesh.material);
+  volcanicTiles.forEach((tile,i)=>buildPeakSurface(scene,tile,basalt,'火山岛 · 地形 '+i));
   buildRoads(scene);
   return mesh;
 }
 
 // 依次用地形三角形的三条边裁切路面，转弯处共用斜接点。
+// 只用于植被避让。按实际铺装三角形建空间索引，覆盖斜路、路口斜接角和无碰撞铺面。
+const pavementByScene=new WeakMap();
+function pavementIndex(scene){
+  if(pavementByScene.has(scene)) return pavementByScene.get(scene);
+  const tiles=new Map(),tile=v=>Math.floor(v/12),key=(x,z)=>x+4096*z;
+  const clearance=1.35; // 草丛半径和迎风摆动余量
+  const index={
+    add(p,begin=0,end=p.length){
+      for(let i=begin;i<end;i+=9){
+        const x=p[i],z=p[i+2],u=p[i+3],v=p[i+5],a=p[i+6],b=p[i+8];
+        if(Math.abs((u-x)*(b-z)-(v-z)*(a-x))<1e-7) continue;
+        const x0=tile(Math.min(x,u,a)-clearance),x1=tile(Math.max(x,u,a)+clearance);
+        const z0=tile(Math.min(z,v,b)-clearance),z1=tile(Math.max(z,v,b)+clearance);
+        const triangle={p,i};
+        for(let j=z0;j<=z1;j++) for(let k=x0;k<=x1;k++){
+          const id=key(k,j);
+          if(!tiles.has(id)) tiles.set(id,[]);
+          tiles.get(id).push(triangle);
+        }
+      }
+    },
+    covers(x,z){
+      const list=tiles.get(key(tile(x),tile(z)));
+      if(!list) return false;
+      for(const {p,i} of list) if(touchesTriangle(x,z,clearance,p,i)) return true;
+      return false;
+    }
+  };
+  pavementByScene.set(scene,index);
+  return index;
+}
+
 function buildRoads(scene) {
   const b = new GeoBuilder();
   const gravel = col(0xbfa27b), edge = col(0x8b7458);
@@ -350,7 +492,11 @@ function buildRoads(scene) {
   function pave(poly,color) {
     const xs=poly.map(p=>p[0]), zs=poly.map(p=>p[1]);
     const grid = v=>Math.floor(v/CELL)*CELL;
-    const vertex = p=>[p[0],getHeight(...p)+0.06,p[1]];
+    const vertex = p=>{
+      const h=getHeight(...p)+.06;
+      const crossing=Math.abs(p[0]-CREEK_BRIDGE.x)<31 && Math.abs(p[1]-CREEK_BRIDGE.z)<102;
+      return [p[0],crossing?Math.max(h,CREEK_BRIDGE.height):h,p[1]];
+    };
     for (let x=grid(Math.min(...xs)); x<=Math.max(...xs); x+=CELL) {
       const strip=clip(clip(poly,u=>u-x),u=>x+CELL-u);
       if (strip.length<3) continue;
@@ -367,6 +513,46 @@ function buildRoads(scene) {
       }
     }
   }
+  // 连接村道与门前踏步，商铺门前留宽一些。
+  const path=col(0xd2bb93),forecourt=col(0xc5bbaa);
+  for(const {x,z,a,kind,depth,setback} of METRO_FRINGE.lots) {
+    if(kind!=='house' && kind!=='shop') continue;
+    const c=Math.cos(a),s=Math.sin(a),shop=kind==='shop',w=shop?3.5:1.32;
+    const point=(u,v)=>[x+c*u+s*v,z+c*v-s*u];
+    const start=depth/2,end=setback-5.4;
+    pave([point(-w,start),point(w,start),point(w,end),point(-w,end)],shop?forecourt:path);
+  }
+  const endPaths=b.p.length;
+  // 田垄和地头沿同一套地形三角形铺开。窄垄两侧补上斜面，低视角也有起伏。
+  const crops=[0xb3b44b,0x779c3c,0xdab956,0x59914b].map(col);
+  const soil=col(0x997447),furrow=col(0x7a583f);
+  for(const [i,{x,z,w,depth,a}] of METRO_FRINGE.fields.entries()) {
+    const c=Math.cos(a),s=Math.sin(a),rows=Math.floor(w/1.55);
+    const point=(u,v)=>[x+u*c+v*s,z+v*c-u*s];
+    const patch=(u,v,h,color)=>pave([point(u,-h),point(u,h),point(v,h),point(v,-h)],color);
+    const end=depth/2-1,span=(w-2)/rows;
+    for(const side of [-1,1]) {
+      patch(side*w/2,side*(w/2-1),depth/2,soil);
+      pave([point(1-w/2,side*end),point(w/2-1,side*end),point(w/2-1,side*(end+1)),point(1-w/2,side*(end+1))],soil);
+    }
+    const crop=crops[i%4],shade=crop.clone().multiplyScalar(.74);
+    for(let j=0;j<rows;j++) {
+      const u=1-w/2+j*span;
+      patch(u,u+span,end,furrow);
+      const ridge=v=>[.12,.5,.88].map((t,k)=>{
+        const [px,pz]=point(u+span*t,v);
+        return [px,getHeight(px,pz)+(k===1?.5+.13*Math.sin(j*7+v):.06),pz];
+      });
+      let last=ridge(-end);
+      const steps=Math.ceil(end);
+      for(let k=1;k<=steps;k++) {
+        const next=ridge(lerp(-end,end,k/steps));
+        for(let m=0;m<2;m++) panel(b,last[m],next[m],next[m+1],last[m+1],m?shade:crop);
+        last=next;
+      }
+    }
+  }
+  const startRoads=b.p.length;
   // 石参道按地形三角形裁切，弯道和陡坡上也不会悬浮。
   const steps=INARI_PATH.map(({x,z,angle})=>[-3.5,-3,0,3,3.5].map(d=>
     [x+Math.cos(angle)*d,z-Math.sin(angle)*d]));
@@ -426,6 +612,9 @@ function buildRoads(scene) {
   const mat = courtStoneMaterial();
   mat.polygonOffset=true; mat.polygonOffsetFactor=-1; mat.polygonOffsetUnits=-1;
   const roads=b.mesh(mat,false);
+  const pavement=pavementIndex(scene),vertices=roads.geometry.attributes.position.array;
+  pavement.add(vertices,0,endPaths);
+  pavement.add(vertices,startRoads);
   const marks=new Float32Array(b.p.length/3);
   for(const [start,end] of stoneRanges) marks.fill(1,start,end);
   roads.geometry.setAttribute('stonePaving',new THREE.BufferAttribute(marks,1));
@@ -553,6 +742,8 @@ function buildWater(scene) {
       float near = 1.0 - smoothstep(500.0, 2000.0, length(vViewPosition));   // 远处不画细纹，避免出现摩尔纹
       float detail = (sin(vWPos.x * 0.31 + uTime * 2.3) + sin(vWPos.y * 0.27 - uTime * 1.9)
                     + sin((vWPos.x * 0.7 + vWPos.y * 0.6) * 0.23 + uTime * 1.5) + sin((vWPos.x * 0.5 - vWPos.y * 0.8) * 0.19 - uTime * 1.2)) * 0.25 * fade * near;
+      float bay=1.-smoothstep(480.,1010.,length(vWPos-vec2(${SEA_KARST.x}.,${SEA_KARST.z}.)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.325,.304),bay*.88);
       float crest = vWave + detail * 0.2;
       float breaker=smoothstep(1.12,2.15,crest);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.48,.66,.73),breaker*near*(.65+.32*detail));
@@ -675,6 +866,154 @@ function moatPetals(scene,clock,path) {
 // ---------- 湖面：每个湖有自己的水面高度（都高于海平面），所以各自铺一张水面 ----------
 // 湖岸线带噪声、不是正圆，所以沿每个方向向外找到水面与地形的交点，水面网格贴着真实岸线走，
 // 多出来的一点边被湖岸挡住，不会悬在空中
+// 筏首朝局部 +Z。每种篷色只构建一次，船体和撑篙分别合批。
+function bambooRaft(canvas){
+  const b=new GeoBuilder(),bamboo=col(0xc99846),rope=col(0x553922),trim=col(0x865522);
+  const straw=col(0xe7bb65);
+  const rod=(x,y,z,r,len,angle,color)=>b.add(new THREE.CylinderGeometry(r,r,len,8),color,b.xf(x,y,z,0,angle));
+  for(let i=-5;i<=5;i++){
+    const x=i*.315,wood=bamboo.clone().multiplyScalar(.81+.27*hash2(i,48));
+    rod(x,0,-.45,.157,9.5,Math.PI/2,wood);
+    for(let j=-4;j<=4;j++) rod(x,0,j+.05*hash2(i,j),.166,.046,Math.PI/2,trim);
+    rod(x,.19,4.98,.154,1.46,1.30,wood);
+    rod(x,.39,5.68,.114,.04,1.30,straw);
+  }
+  for(const z of [-4.46,-2.8,.72,3.9]){
+    b.box(3.6,.125,.16,0,.142,z,trim);
+    for(const x of [-1.52,-.65,.65,1.52]) b.box(.112,.43,.19,x,-.142,z,rope);
+  }
+  for(let j=0;j<13;j++) b.box(2.94,.104,.307,0,.25,-3.05+j*.32,j%2?bamboo:straw);
+  for(const x of [-1.31,1.31]){
+    for(const z of [-2.96,.63]) b.cyl(.064,.073,1.87,x,.24,z,trim,8);
+    b.box(.12,.12,3.7,x,1.03,-1.16,trim);
+    b.box(.46,.12,3.4,x*.8,.76,-1.16,trim);
+    for(const z of [-2.45,.16]) b.box(.19,.42,.22,x*.8,.35,z,rope);
+    b.ball(.21,x,1.61,.88,col(0xe74422),1,1.28,1,1);
+    b.cyl(.105,.105,.11,x,1.89,.88,straw,8);
+    b.cyl(.03,.064,.24,x,1.14,.88,col(0xf49a2a),7);
+  }
+  const arch=(i,z)=>[1.59*Math.sin(i*.24),1.91+.89*Math.cos(i*.24),z];
+  for(let i=-5;i<5;i++){
+    panel(b,arch(i,-3.36),arch(i,.99),arch(i+1,.99),arch(i+1,-3.36),i===-5||i===4?straw:canvas);
+    for(const z of [-3.36,-1.18,.99]) beam(b,arch(i,z),arch(i+1,z),.087,trim);
+  }
+  b.cyl(.44,.32,.57,.62,.18,-4,straw,12);
+  b.cyl(.37,.37,.025,.62,.745,-4,rope,12);
+  for(const y of [.29,.48,.68]) b.cyl(.35+(y-.29)*.22,.35+(y-.29)*.22,.038,.62,y,-4,trim,12);
+  const raft=b.mesh(MAT);
+  const pole=new GeoBuilder();
+  // 上握点以上仅留一截篙柄，收篙时避开筏工的脸和斗笠。
+  pole.cyl(.046,.062,6.56,0,-6.2,0,bamboo,8);
+  const oar=pole.mesh(MAT);
+  oar.name='竹篙';
+  raft.add(oar);
+  return raft;
+}
+
+function qingxiRafts(scene,route,sample){
+  const styles=[0x245c78,0xc98440,0x28766b].map(c=>bambooRaft(col(c)));
+  const rafts=Array.from({length:9},(_,i)=>{
+    const raft=styles[i%3].clone();
+    raft.name='青溪竹筏 '+(i+1);
+    scene.add(raft);
+    return raft;
+  });
+  const fore=new THREE.Vector3(),aft=new THREE.Vector3();
+  const span=qingxiPath.length+85;
+  const strokes=rafts.map(buildBoatman);
+  return t=>{
+    rafts.forEach((raft,i)=>{
+      const d=10+((i+.42)*span/rafts.length+t*1.38)%span;
+      const lane=(i%2?1:-1)*(.61+.13*Math.sin(.014*d+i));
+      sample(route,d,lane,raft.position);
+      sample(route,d-5,lane,aft);
+      sample(route,d+5,lane,fore);
+      const phase=t*1.42+i*2.7;
+      raft.position.y+=.035*Math.sin(phase)-.068;
+      raft.rotation.set(.011*Math.sin(phase),Math.atan2(fore.x-aft.x,fore.z-aft.z),.021*Math.cos(phase),'YXZ');
+      strokes[i](phase);
+    });
+  };
+}
+
+// 水面和河床共用中心线，沿程坐标在出峡位置归零并接入下游水带。
+function buildQingxi(scene,clock) {
+  const pool=KARST.water,exit=creekSection(QINGXI.start);
+  const geo=new THREE.PlaneGeometry(pool.width,pool.length,146,208).rotateX(-Math.PI/2);
+  const pos=geo.attributes.position;
+  const flow=new Float32Array(pos.count),side=new Float32Array(pos.count);
+  for(let i=0;i<pos.count;i++){
+    const x=pool.x+pos.getX(i),z=pool.z+pos.getZ(i);
+    const p=qingxiProjection(x,z);
+    const turn=smoothstep(QINGXI.start-16,QINGXI.start,x);
+    flow[i]=lerp(p.flow,x-QINGXI.start,turn);
+    side[i]=lerp(p.side/52,(exit.z-z)/(exit.hw+9),turn);
+  }
+  geo.setAttribute('aFlow',new THREE.BufferAttribute(flow,1));
+  geo.setAttribute('aSide',new THREE.BufferAttribute(side,1));
+  const jade=riverMaterial(clock,true);
+  const creek=new THREE.Mesh(geo,jade);
+  creek.name=KARST.name+' · 碧水';
+  creek.position.set(pool.x,KARST.level,pool.z);
+  creek.receiveShadow=true;
+  scene.add(creek);
+
+  // 漂沫从北端出发，沿同一条回弯穿桥出海。
+  const route=(()=>{
+    const points=qingxiPath.points.slice();
+    for(let x=QINGXI.start+12;x<QINGXI.mouth;x+=12){
+      const p=creekSection(x);
+      points.push(new THREE.Vector3(x,p.s,p.z));
+    }
+    const path=new THREE.CatmullRomCurve3(points);
+    path.arcLengthDivisions=points.length*4;
+    const length=path.getLength(),samples=path.getSpacedPoints(Math.ceil(length/2));
+    return {samples,length};
+  })();
+  const rng=mulberry32(719),n=1400;
+  const bubbles=Array.from({length:n},()=>{
+    const offset=2*rng()-1;
+    return {offset,phase:rng()*route.length,size:.44+2.6*rng()};
+  });
+  const foam=new THREE.BufferGeometry();
+  const vertices=new THREE.BufferAttribute(new Float32Array(n*6),3).setUsage(THREE.DynamicDrawUsage);
+  foam.setAttribute('position',vertices);
+  const lines=new THREE.LineSegments(foam,new THREE.LineBasicMaterial({
+    color:0xd9fff7,transparent:true,opacity:.62,depthWrite:false}));
+  lines.name='青溪 · 顺流漂沫';
+  lines.renderOrder=3;
+  lines.frustumCulled=false;
+  scene.add(lines);
+  function sample({samples,length},distance,offset,out){
+    const u=distance/length*(samples.length-1),i=Math.floor(u),a=samples[i],b=samples[i+1];
+    const dx=b.x-a.x,dz=b.z-a.z;
+    const width=lerp(9,16,smoothstep(0,58,distance))+16*smoothstep(QINGXI.start,QINGXI.start+120,a.x);
+    const lateral=(width*offset+.65*Math.sin(distance*.19+offset*9))/Math.hypot(dx,dz);
+    out.lerpVectors(a,b,u-i);
+    out.x+=lateral*dz;out.z-=lateral*dx;
+    out.y=(out.x>QINGXI.start?creekSection(out.x).s:KARST.level)+.115;
+  }
+  const head=new THREE.Vector3(),tail=new THREE.Vector3();
+  const driftRafts=qingxiRafts(scene,route,sample);
+  driftRafts(0);
+  return t=>{
+    driftRafts(t);
+    let count=0;
+    for(const {offset,phase,size} of bubbles){
+      const d=(phase+t*(5.2-1.6*offset*offset))%route.length;
+      if(d+size>=route.length) continue;
+      sample(route,d,offset,tail);
+      sample(route,d+size,offset,head);
+      if(head.y<.8 || tail.distanceToSquared(head)>20 ||
+         getHeight(head.x,head.z)>head.y-.2 || getHeight(tail.x,tail.z)>tail.y-.2) continue;
+      vertices.setXYZ(count++,tail.x,tail.y,tail.z);
+      vertices.setXYZ(count++,head.x,head.y,head.z);
+    }
+    foam.setDrawRange(0,count);
+    vertices.needsUpdate=true;
+  };
+}
+
 function buildLakes(scene) {
   const uniforms = { uTime: { value: 0 } };
   const mat = new THREE.MeshLambertMaterial({ color: 0x319baf, transparent: true, opacity: 0.88 });
@@ -695,6 +1034,7 @@ function buildLakes(scene) {
       diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.5, 0.95, detail) * 0.07;`);
     surfaceLight(shader,'0.076');
   };
+  const current=buildQingxi(scene,uniforms.uTime);
   for (const l of LAKES) {
     const N = 384, pos = [l.x, l.level, l.z], idx = [];
     const EDGE = LAKE_HOLD;      // 湖面铺到这里为止，正好与河面水带的起点重合
@@ -702,7 +1042,9 @@ function buildLakes(scene) {
       const a = (i / N) * 6.283, sx = Math.sin(a), sz = Math.cos(a);
       // 从湖心向外找岸线：地面高于水面就停；出了湖面范围也停（河道那一段由河面水带接手）
       let r = 4;
-      while (lakeDist(l, l.x + sx * r, l.z + sz * r) < EDGE && getHeight(l.x + sx * r, l.z + sz * r) < l.level + 0.3) r += 1;
+      // 天池出口绕过石岬，射线会先穿岸再入水，让地形裁掉岬角下的湖面。
+      while (lakeDist(l, l.x + sx * r, l.z + sz * r) < EDGE &&
+        (l===SOURCE_LAKE || getHeight(l.x + sx * r, l.z + sz * r) < l.level + 0.3)) r += 1;
       pos.push(l.x + sx * r, l.level, l.z + sz * r);
       idx.push(0, 1 + i, 1 + ((i + 1) % N));   // 逆时针（从上方看），法线朝上
     }
@@ -724,7 +1066,7 @@ function buildLakes(scene) {
   const moat=canal.mesh(moatWater(scene,uniforms.uTime),false);
   moat.name='天守阁 · 护城河';
   scene.add(moat);
-  return { update(t) { uniforms.uTime.value = t; } };
+  return { update(t) { uniforms.uTime.value = t; current(t); } };
 }
 
 // ---------- 河流水面：沿河道铺一条略宽于河床的水带 ----------
@@ -744,14 +1086,6 @@ function riverStripPoints() {
     if (starts) {
       cur = [];
       runs.push(cur);
-      if(!a) {
-        // 第一段上游河床是圆形泉眼，向山体内补半圆水面。
-        const len=Math.hypot(b.x-p.x,b.z-p.z);
-        for(let j=8;j>0;j--) {
-          const t=j*Math.PI/17,d=(p.hw+6)*Math.sin(t);
-          cur.push({x:p.x-d*(b.x-p.x)/len,z:p.z-d*(b.z-p.z)/len,s:p.s,hw:(p.hw+6)*Math.cos(t)});
-        }
-      }
       if (a) {
         // 从湖面进入河道，延伸覆盖岸线，保持湖面标高
         const dx = p.x - a.x, dz = p.z - a.z, len = Math.hypot(dx, dz) || 1;
@@ -766,13 +1100,20 @@ function riverStripPoints() {
       for (let k = 1; k <= 6; k++) cur.push({ x: p.x + (dx / len) * k * 8, z: p.z + (dz / len) * k * 8, s: lerp(p.s, p.s - 4.2, k / 6.5), hw: p.hw + 6 });
     }
   }
+  // 青溪按东西坐标取横截面，首段与原水湾边界齐平，入海后下沉。
+  const creek=[];
+  for(let x=QINGXI.start;x<=QINGXI.mouth;x+=8) {
+    const p=creekSection(x);
+    creek.push({...p,hw:p.hw+9,s:p.s-3*smoothstep(4600,QINGXI.mouth,x)});
+  }
+  runs.push(creek);
   // 每条水带内部算切线（跨水带的邻居不算，否则断点处的河面会扭一下）
   const pts = [];
   runs.forEach((r, run) => {
     for (let i = 0; i < r.length; i++) {
       const a = r[Math.max(i - 1, 0)], b = r[Math.min(i + 1, r.length - 1)];
       const tx = b.x - a.x, tz = b.z - a.z, len = Math.hypot(tx, tz) || 1;
-      pts.push({ x: r[i].x, z: r[i].z, s: r[i].s, hw: r[i].hw, run, tx: tx / len, tz: tz / len });
+      pts.push({ x: r[i].x, z: r[i].z, s: r[i].s, hw: r[i].hw, run, qingxi:r===creek, tx: r===creek?1:tx/len, tz:r===creek?0:tz/len });
     }
   });
   return pts;
@@ -892,7 +1233,7 @@ function buildRiver(scene) {
       const q=pts[i-1], length=Math.hypot(p.x-q.x,p.z-q.z);
       // 累加每段的通过时间，陡坡流速更快；用全程一致的时间差避免水纹在弯道断开。
       const speed=1.9+9*Math.sqrt(Math.max(0,q.s-p.s)/Math.max(0.01,length));
-      dist+=3.6*length/speed;
+      dist+=p.qingxi?(p.x-q.x):3.6*length/speed;
     }
     const base = pos.length / 3;
     for (let k = 0; k < ACROSS; k++) {
@@ -912,12 +1253,25 @@ function buildRiver(scene) {
   g.setIndex(idx);
   g.computeVertexNormals();
   const uniforms = { uTime: { value: 0 } };
-  const mat = new THREE.MeshLambertMaterial({ color: 0x3da6ad, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const mat=riverMaterial(uniforms.uTime,false);
+  mat.polygonOffset=true; mat.polygonOffsetUnits=2; mat.polygonOffsetFactor=1;
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);} };
+}
+
+function riverMaterial(clock,jade) {
+  const mat = new THREE.MeshLambertMaterial({ color: jade?0x259689:0x3da6ad, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  mat.customProgramCacheKey=()=>jade?'qingxi':'river';
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uTime = clock;
     shader.vertexShader = 'uniform float uTime;\nattribute float aFlow;\nattribute float aSide;\nvarying float vFlow;\nvarying float vSide;\nvarying float vWy;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFlow = aFlow; vSide = aSide; vWy = position.y;
+        vFlow = aFlow; vSide = aSide; vWy = (modelMatrix*vec4(position,1.)).y;
+        ${jade?`float phase=aFlow-3.6*uTime;
+        transformed.y+=(.043*sin(phase*.83+aSide*7.)+.023*sin(phase*1.47-aSide*17.))
+          *smoothstep(0.,16.,-aFlow);`:''}
         // 高度严格沿河床下降，局部起伏只在着色中表现。
       `);
     // 顺流而下的水纹、细碎波光与岸边浪花；靠近海平面时颜色与透明度向海面靠拢，河口才没有硬边
@@ -944,18 +1298,22 @@ function buildRiver(scene) {
         float streak=smoothstep(.71,.97,froth)*smoothstep(.18,.69,eddy);
         float ripple=waterNoise(current*vec2(.51,.65));
         float bank = smoothstep(0.6, 0.95, abs(vSide));
+        ${jade?`float thread=waterNoise(current*vec2(.54,.085));
+        streak+=.52*smoothstep(.56,.88,thread)*smoothstep(.35,.85,eddy);
+        diffuseColor.rgb*=.81+.34*thread;
+        bank*=.45;`:''}
         float seaMix = 1.0 - smoothstep(0.0, 3.2, vWy);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.97, 1.0), (streak * 0.55 + bank * (0.15+0.21*ripple)) * (1.0 - seaMix));
         diffuseColor.rgb *= 0.82 + ripple * 0.28 * (1.0 - seaMix);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.010, 0.202, 0.352), seaMix);   // 海面的线性色
         diffuseColor.a *= smoothstep(0.0, 0.89, vWy);   // 贴近海平面时整条淡出，河口完全交给海面`);
     surfaceLight(shader,'0.158',true);
+    if(jade) shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`
+      outgoingLight *= mix(vec3(.018,.053,.065),vec3(1.),
+        smoothstep(6.,51.,vFlow+${qingxiPath.length.toFixed(3)}));
+      #include <output_fragment>`);
   };
-  mat.polygonOffset=true; mat.polygonOffsetUnits=2; mat.polygonOffsetFactor=1;
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);} };
+  return mat;
 }
 
 // ---------- 天空、昼夜、星空与灯光 ----------
@@ -1573,7 +1931,10 @@ function buildStorm(scene) {
 
 // ---------- 树木 ----------
 function nearSite(x, z, margin) {
-  if (courtDistance(x,z)<margin || bambooRadius(x,z)<1.04 || nearRoad(x,z) || inariDistance(x,z)<16) return true;
+  if(iceRegion(x,z) && polarCover(x,z,1)>.08) return true;
+  if(nearMetroLot(x,z,6)) return true;
+  if(castleTownDistance(x,z)<margin) return true;
+  if (courtDistance(x,z)<margin || bambooRadius(x,z)<1.04 || courtBambooRadius(x,z)<1.04 || nearRoad(x,z) || inariDistance(x,z)<16) return true;
   for (const s of SITES) if (siteDistance(s, x, z) < s.r1 + margin) return true;
   return false;
 }
@@ -1803,6 +2164,7 @@ function meadowBloom() {
 }
 
 function buildMeadow(scene,terrain,material) {
+  const pavement=pavementIndex(scene);
   const near=meadowTuft(false),far=meadowTuft(true),bloom=meadowBloom();
   const size=32, count=2304, chunks=new Map();
   const dummy=new THREE.Object3D(),tint=new THREE.Color();
@@ -1823,6 +2185,16 @@ function buildMeadow(scene,terrain,material) {
 
   // 非碰撞装饰也有硬质铺地。其余地面依实际建筑轮廓留白，不清空整个景区。
   function paved(grid,x,y,z) {
+    if(pavement.covers(x,z)) return true;
+    if(nearMetroLot(x,z,0,METRO_FRINGE.fields)) return true;
+    const cityDistance=siteDistance(SITE.metro,x,z);
+    if(cityDistance>CITY_EDGE && cityDistance<790 && METRO_FRINGE.lots.some(p=>{
+      if(!p.setback || p.kind==='field' || p.kind==='orchard') return false;
+      const u=x-p.x,v=z-p.z;
+      if(Math.abs(u)>p.setback || Math.abs(v)>p.setback) return false;
+      const c=Math.cos(p.a),s=Math.sin(p.a),along=u*s+v*c;
+      return along>=0 && along<p.setback && Math.abs(u*c-v*s)<(p.kind==='shop'?3.7:1.55);
+    })) return true;
     if(courtDistance(x,z)<=0) {
       const u=x-CHINA_COURT.x,v=z-CHINA_COURT.z;
       if(!grid.dry(x,z) || siteDistance(SITE.pagoda,x,z)<36.8 ||
@@ -1830,8 +2202,7 @@ function buildMeadow(scene,terrain,material) {
          (Math.abs(u-178)<5 && v>=97 && v<=213)) return true;
     }
     return siteDistance(SITE.qiniandian,x,z)<55.8 ||
-      (Math.abs(x-SITE.launch.x)<48 && Math.abs(z-SITE.launch.z)<44) ||
-      grid.top(x,z,.48,y-.04,y+1.25,true)>-Infinity;
+      grid.top(x,z,1.35,y-.04,y+1.25,true)>-Infinity;
   }
   function create(ix,iz) {
     const cx=(ix+.5)*size,cz=(iz+.5)*size,cy=getHeight(cx,cz);
@@ -1977,15 +2348,20 @@ function buildTrees(scene,terrain) {
     if (h < waterLevelAt(x, z) + 1.0) continue;                            // 水里不长棕榈
     palms.push({ x, y: h - 0.3, z, s: 0.8 + rng() * 0.5, ry: rng() * 6.283, tint: 0.9 + rng() * 0.15 });
   }
-  // 非洲的低海拔沙岸沿原有椰树形成小片林带，独立随机序列不改变其他植被。
+  // 东南沙岸沿原有椰树形成小片林带，独立随机序列不改变其他植被。
+  function palmCoast(x,z) {
+    const u=x/WORLD_SCALE,v=z/WORLD_SCALE;
+    return (v>100*Math.sin(u/530) && u>100+75*Math.sin(v/375)) ||
+      (v<100 && gizaMargin(x,z,WORLD_SCALE)<90);
+  }
   const coastRng=mulberry32(73108);
   for(const tree of palms.slice()) {
-    if(districtAt(tree.x,tree.z).name!=='非洲' || tree.y>3.5) continue;
+    if(!palmCoast(tree.x,tree.z) || tree.y>3.5) continue;
     for(let i=0;i<3;i++) {
       const a=coastRng()*Math.PI*2, r=8+coastRng()*18;
       const x=tree.x+r*Math.sin(a), z=tree.z+r*Math.cos(a), h=getHeight(x,z);
       if(h<1.35 || h>3.2 || h<waterLevelAt(x,z)+1 || getSlope(x,z)>.26 ||
-        districtAt(x,z).name!=='非洲' || nearSite(x,z,10)) continue;
+        !palmCoast(x,z) || nearSite(x,z,10)) continue;
       if(palms.some(p=>(p.x-x)**2+(p.z-z)**2<64)) continue;
       palms.push({x,y:h-.3,z,s:.8+coastRng()*.57,ry:coastRng()*Math.PI*2,tint:.88+coastRng()*.2});
     }
@@ -2034,6 +2410,42 @@ function buildTrees(scene,terrain) {
     else if (z<-650 && ry<1.92) type='birch';
     stands[type].push(it);
   }
+  // 崖顶树丛和溪岸垂柳避开峭壁，使用独立种子保持其余地区的树种分布。
+  const grove=mulberry32(51937), shrubs=[];
+  for(let i=0;i<3900;i++) {
+    const x=KARST.x-610+grove()*1050,z=KARST.z-190-grove()*960;
+    if(Math.abs(x-QINGXI_CAVE.x)<29 && Math.abs(z-QINGXI_CAVE.z+22)<30) continue;
+    if(karstWeight(x,z)<.8) continue;
+    const h=getHeight(x,z),shore=h-KARST.level;
+    if(shore<1.2 || nearSite(x,z,12)) continue;
+    const slope=getSlope(x,z);
+    if(slope>.68) {
+      // 陡坡上的矮灌丛沿岩隙成团，贴着坡面生长，不放悬空的树干。
+      if(h>26 && fbm(x*.061,z*.058,3)<.57) {
+        for(let j=0;j<5;j++) {
+          const u=x+grove()*14-7,v=z+grove()*14-7;
+          shrubs.push({x:u,z:v,y:getHeight(u,v),s:.5+grove()*.95,ry:grove()*6.28,tint:.75+grove()*.48});
+        }
+      }
+      continue;
+    }
+    if(h<30 && shore>5 && grove()>.23) continue;
+    const bank=shore<5;
+    const tree={x,z,y:h-.45,s:(bank ? .86 : .55)+grove()*.38,ry:grove()*6.283,tint:.73+grove()*.28};
+    (bank?stands.willow:stands.round).push(tree);
+    rounds.push(tree);
+  }
+  // 海蚀崖脚留出裸岩，灌木沿岩缝向上聚集，峰顶覆盖较密。
+  for(const [cx,cz,rx,rz,top] of SEA_KARST.peaks) {
+    for(let i=0;i<220;i++) {
+      const x=SEA_KARST.x+cx+rx*(grove()*2-1),z=SEA_KARST.z+cz+rz*(grove()*2-1);
+      const h=getHeight(x,z);
+      if(h<11 || (h<top*.72 && fbm(x*.045,z*.045,3)>.42)) continue;
+      shrubs.push({x,y:h,z,s:.8+grove()*1.4,ry:grove()*6.28,tint:.78+grove()*.46});
+    }
+  }
+  const scrub=new GeoBuilder().ball(4.6,0,0,0,col(0x336c35),1,.83,1,0).geometry();
+  scatter(scene,scrub,mat,shrubs,lod,scrub);
   const blossom=new GeoBuilder().ball(4,0,5.6,0,col(0xf6b6bd),1,0.72,1,0).geometry();
   const spire=new GeoBuilder().cone(2.1,13,0,1,0,col(0x225c44),6).geometry();
   for(const [species,items] of Object.entries(stands)) {

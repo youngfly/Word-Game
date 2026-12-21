@@ -58,16 +58,16 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 **沙漠风沙**　吉萨和神庙周边的沙面有颗粒和风积纹。干燥时，阵风会卷起贴地浮沙，强风下会形成沙尘暴，远景逐渐隐入尘幕。下雨、飞高或离开沙区时风沙消退。
 
-## 海岛分区
+## 海岛导览
 
-按 `M` 查看全岛地图。按 5 米间距采样，主岛、火山岛与摩艾石像岛的海岸线内面积合计约 87.29 平方公里，扣除河湖后约 81.85 平方公里。海岛以四个地区的建筑与自然景观为灵感，地形按游戏尺度设计。
+按 `M` 查看全岛地图。沿主岛北岸可以看到云霁冰原和峡湾。火山岛位于主岛东北方，北岸有摩艾石像群。
 
 | 方位         | 建筑与地貌                                                                                                 |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
-| 西北 · 欧洲 | 从湖畔小屋进入集镇，向北经过云杉林和山地城堡，向南通往罗马古城                                             |
-| 东北 · 亚洲 | 高地草原上的马丘比丘、山下的寺院、中式园林、圆明园西洋楼、天守阁和千本鸟居。园林北面的白笠山以富士山为原型 |
-| 西南 · 美洲 | 港口、机场、农场、雨林中的库库尔坎金字塔、赤岩峡谷的台地石城与近海的摩艾石像岛                             |
-| 东南 · 非洲 | 吉萨金字塔群、卡纳克、卢克索和阿布辛贝神庙，向南过稀树草原和村寨到海滩                                     |
+| 西北 | 从湖畔小屋进入集镇，向北经过云杉林和山地城堡，向南通往罗马古城 |
+| 东北 | 高地草原上的马丘比丘、山下的寺院、中式园林、圆明园西洋楼、天守阁和千本鸟居。园林北面的白笠山以富士山为原型 |
+| 西南 | 港口、机场、农场、雨林中的库库尔坎金字塔、赤岩峡谷的台地石城 |
+| 东南 | 吉萨金字塔群、卡纳克、卢克索和阿布辛贝神庙，向南过稀树草原和村寨到海滩 |
 
 ### 镜湖与火箭发射场
 
@@ -89,7 +89,7 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 以下三处遗迹和稀树草原村寨都可以从地图直接传送。造型参考实景照片，尺寸和布局按游戏地形与角色步幅调整。
 
-- 西南近海的摩艾石像岛参考[汤加里基群像照片](https://www.lightroom-plugins.com/WebEngineExample/bin/images/LargeImages/5DM36090.jpg)。石台上有 15 尊摩艾，面向岛内，其中一尊戴红色石冠。
+- 火山岛北岸的摩艾石像群参考[汤加里基群像照片](https://www.lightroom-plugins.com/WebEngineExample/bin/images/LargeImages/5DM36090.jpg)。石台上有 15 尊摩艾，面向岛内，其中一尊戴红色石冠。
 - 热带雨林的[库库尔坎金字塔](https://upload.wikimedia.org/wikipedia/commons/1/11/Chichen_Norte.JPG)有九层台基，每面有 91 级台阶。从蛇头之间沿中轴向上就能进入顶层神庙。
 - 高地草原上的[马丘比丘](https://www.touropia.com/gfx/b/2025/08/Machu_Picchu.jpg)坐落在双峰前。沿梯田中央的石阶登上广场，向西上行经过太阳神殿，可抵达三窗神庙和拴日石。
 - 选择“稀树草原 · 风吹草浪”可近看风吹草叶。草原村寨外的草丛根据相机位置分块加载，远处逐渐过渡为地表纹理。
@@ -110,11 +110,11 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 ## 模型资源与部署
 
-游戏和建筑巡览在本地与线上都按需加载 `.glb.js`。发布时保留三个 HTML 入口、`js/` 和下列两个模型资源的相对路径。GitHub Pages 可直接发布这些静态文件。
+祈年殿由游戏和建筑巡览共用的建筑代码生成。发布时保留三个 HTML 入口、`js/` 和下列霸王龙模型资源的相对路径。GitHub Pages 可直接发布这些静态文件。
 
 | 资源 | 使用位置 | 加载方式 |
 | --- | --- | --- |
-| `models/qiniandian.glb.js` | 游戏及建筑巡览中的祈年殿 | 相机进入 950 米内开始加载，670 米内显示精细模型 |
+| `js/buildings/qiniandian_v1.0.js` | 游戏及建筑巡览中的祈年殿 | 相机首次进入 670 米内生成精细构件，之后重复使用 |
 | `models/trex_walk.glb.js` | 游戏中的镜湖霸王龙 | 玩家进入 340 米内开始加载，280 米内显示 |
 
 霸王龙使用 `TRex_Walk_InPlace` 动画和 20 根骨骼。模型按人物站立高度的 4.1 倍等比缩放，站高约 14.4 米，体长约 41.5 米。游戏按沿岸行进距离推进动画，并根据脚掌位置调整落地高度。吉萨的狮身人面像由代码生成，不依赖外部模型。
@@ -122,11 +122,11 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 ### 更新模型
 
 1. 将 Blender 导出的源文件放到本地 `models/`。Git 忽略 `blender/` 和原始 `*.glb`，克隆仓库后可以直接运行游戏。重新打包时才需要相应的源文件。
-2. 在项目根目录用 Node.js 运行下面的命令。也可以只传入一个模型名，例如 `node js/models/pack-hall.cjs trex_walk`。
+2. 在项目根目录用 Node.js 运行下面的命令。省略模型名时默认打包霸王龙。
 3. 提交生成的 `.glb.js`。新增模型还需在 [模型管理器](js/models/models_v1.0.js) 的 `ids` 中登记，并在场景代码中调用 `await GameModels.load('模型名')`。
 
 ```sh
-node js/models/pack-hall.cjs qiniandian trex_walk
+node js/models/pack-hall.cjs trex_walk
 node tests/models.cjs
 ```
 
@@ -138,9 +138,9 @@ node tests/models.cjs
 
 | 命令 | 检查内容 |
 | --- | --- |
-| `node tests/architecture.cjs` | 海岛面积、地形、水系、道路、建筑碰撞和通行 |
+| `node tests/architecture.cjs` | 海岛面积、地形、水系、道路、建筑碰撞和通行、祈年殿构件及远近切换 |
 | `node tests/gameplay.cjs` | 帧率控制、移动与制动、传送、跳伞、滑雪、霸王龙路线、天气与火箭发射 |
-| `node tests/models.cjs` | 模型解压、缓存与重试、霸王龙尺寸和步态、祈年殿部件。有源文件时还会核对打包结果 |
+| `node tests/models.cjs` | 模型解压、缓存与重试、霸王龙尺寸和步态、建筑巡览依赖。有源文件时还会核对打包结果 |
 
 要检查部署后的相对路径，可在项目根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本地游戏](http://127.0.0.1:8000/)。传送到祈年殿和霸王龙附近，确认精细模型与行走动画正常。自动化玩法测试模拟了浏览器输入和绘图接口，画面效果需在浏览器中检查。
 
@@ -151,15 +151,36 @@ node tests/models.cjs
 | 文件 | 职责 |
 | --- | --- |
 | [js/buildings/architecture_v1.0.js](js/buildings/architecture_v1.0.js) | 建筑装配、台地石城与草原村寨、门窗与曲面屋顶 |
-| [js/buildings/buildings_a_v1.0.js](js/buildings/buildings_a_v1.0.js) | 建筑群（上）：城堡、小镇、村庄、湖畔小屋、寺庙 |
-| [js/buildings/buildings_b_v1.0.js](js/buildings/buildings_b_v1.0.js) | 建筑群（下）：农场、风车、港口、沙滩、灯塔、机场、海上帆船 |
-| [js/buildings/buildings_c_v1.0.js](js/buildings/buildings_c_v1.0.js) | 建筑群（补充）：日本园林、吉萨高原、火山岛、湖上游船 |
-| [js/buildings/buildings_d_v1.0.js](js/buildings/buildings_d_v1.0.js) | 建筑群（外）：古罗马神庙群、中式园林、清真寺 |
+| [js/buildings/buildingParts_v1.0.js](js/buildings/buildingParts_v1.0.js) | 住宅、旗帜、行道树、路灯、长椅与通用四棱台 |
+| [js/buildings/castle_v1.0.js](js/buildings/castle_v1.0.js) | 山城城堡、城门和塔楼 |
+| [js/buildings/town_v1.0.js](js/buildings/town_v1.0.js) | 小镇街区与教堂 |
+| [js/buildings/village_v1.0.js](js/buildings/village_v1.0.js) | 村庄与湖畔小屋 |
+| [js/buildings/pagoda_v1.0.js](js/buildings/pagoda_v1.0.js) | 山寺与多层宝塔 |
+| [js/buildings/boats_v1.0.js](js/buildings/boats_v1.0.js) | 海上帆船与镜湖游船 |
+| [js/buildings/farm_v1.0.js](js/buildings/farm_v1.0.js) | 农场、农田与作物 |
+| [js/buildings/windmills_v1.0.js](js/buildings/windmills_v1.0.js) | 风车与旋转叶片 |
+| [js/buildings/harbor_v1.0.js](js/buildings/harbor_v1.0.js) | 港口、仓库与栈桥 |
+| [js/buildings/beach_v1.0.js](js/buildings/beach_v1.0.js) | 沙滩、贝壳与海滨设施 |
+| [js/buildings/lighthouse_v1.0.js](js/buildings/lighthouse_v1.0.js) | 灯塔 |
+| [js/buildings/runway_v1.0.js](js/buildings/runway_v1.0.js) | 机场、跑道与机库 |
+| [js/buildings/japanCastle_v1.0.js](js/buildings/japanCastle_v1.0.js) | 天守阁、石灯笼、拱桥与日本园区装配 |
+| [js/buildings/giza_v1.0.js](js/buildings/giza_v1.0.js) | 吉萨金字塔、狮身人面像、骆驼与绿洲 |
+| [js/buildings/volcano_v1.0.js](js/buildings/volcano_v1.0.js) | 火山岛村落、熔岩湖与喷发动画 |
+| [js/buildings/rome_v1.0.js](js/buildings/rome_v1.0.js) | 古罗马神庙、凯旋门、斗兽场与水道桥 |
+| [js/buildings/chinaGarden_v1.0.js](js/buildings/chinaGarden_v1.0.js) | 中式园林、庭院水景、竹林与建筑群装配 |
+| [js/buildings/courtLandscape_v1.0.js](js/buildings/courtLandscape_v1.0.js) | 中式建筑群铺地、园林水池、假山与配植 |
+| [js/buildings/mosque_v1.0.js](js/buildings/mosque_v1.0.js) | 清真寺、穹顶、宣礼塔与喷泉 |
 | [js/buildings/dashuifa_v1.0.js](js/buildings/dashuifa_v1.0.js) | 远瀛观、大水法、喷水双塔和铜鹿猎犬 |
 | [js/buildings/egypt_v1.0.js](js/buildings/egypt_v1.0.js) | 卡纳克神庙、卢克索神庙和狮身像大道 |
+| [js/buildings/karnakArt_v1.0.js](js/buildings/karnakArt_v1.0.js) | 卡纳克神庙外墙、塔门与浮雕 |
+| [js/buildings/grottoes_v1.0.js](js/buildings/grottoes_v1.0.js) | 赤岩峡谷三座石窟、主佛与崖壁造像 |
+| [js/buildings/metro_v1.0.js](js/buildings/metro_v1.0.js) | 镜湖新城街区、公共建筑、公园与街道设施 |
+| [js/buildings/metroTowers_v1.0.js](js/buildings/metroTowers_v1.0.js) | 新城地标广场、埃菲尔铁塔、东京塔与哈利法塔 |
+| [js/buildings/liberty_v1.0.js](js/buildings/liberty_v1.0.js) | 自由女神像、火炬与星形基座 |
 | [js/buildings/haiyan_v1.0.js](js/buildings/haiyan_v1.0.js) | 海晏堂、贝壳水景和十二生肖水力钟 |
 | [js/buildings/heritage_v1.0.js](js/buildings/heritage_v1.0.js) | 摩艾群像、库库尔坎金字塔、马丘比丘和石材纹理 |
 | [js/buildings/japan_v1.0.js](js/buildings/japan_v1.0.js) | 城郭、庭园、神社、樱花和千本鸟居 |
+| [js/buildings/castleTown_v1.0.js](js/buildings/castleTown_v1.0.js) | 天守阁三岸城下町、木格民宅、茶屋、旅笼、钱汤、工坊、番所与沿街陈列 |
 | [js/buildings/launch_v1.0.js](js/buildings/launch_v1.0.js) | 镜湖发射场、土星五号、脐带塔与廊桥 |
 | [js/buildings/launchFlight_v1.0.js](js/buildings/launchFlight_v1.0.js) | 发射时序、升空运动、烟气、尾焰与观测镜头 |
 | [js/buildings/qiniandian_v1.0.js](js/buildings/qiniandian_v1.0.js) | 祈年殿、御路、坛台通行和远近模型切换 |
@@ -176,7 +197,7 @@ node tests/models.cjs
 | [js/core/marine_v1.0.js](js/core/marine_v1.0.js) | 海上天气周期、风场、水龙卷与闪电 |
 | [js/core/scene_v1.0.js](js/core/scene_v1.0.js) | 场景几何、道路、地形、水面、天空、灯光和植被 |
 | [js/core/time_v1.0.js](js/core/time_v1.0.js) | 调时表盘、加速播放与镜头过渡 |
-| [js/core/world_v1.0.js](js/core/world_v1.0.js) | 地形高度、雪线、水系、分区、道路和站点布局 |
+| [js/core/world_v1.0.js](js/core/world_v1.0.js) | 地形高度、雪线、水系、道路和站点布局 |
 | [js/lib/three.min.js](js/lib/three.min.js) | three.js 运行库 |
 | [js/models/GLTFLoader.js](js/models/GLTFLoader.js) | 解析无贴图 GLB、骨骼动画及形变动画 |
 | [js/models/models_v1.0.js](js/models/models_v1.0.js) | 模型登记、按需加载与缓存 |

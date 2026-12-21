@@ -2,6 +2,124 @@
    局部 +Z 朝入口。箭体和塔架各自合批，远处省略栏杆、波纹板和管线。 */
 'use strict';
 
+// 局部 +Z 指向西面的火箭，中央轴线留给车辆与观测视线。
+function buildSpaceResearch(b,s,scene) {
+  const white=col(0xf4f4ed),pearl=col(0xcbd8de),navy=col(0x193653),glass=col(0x255977);
+  const sky=col(0x4787a2),red=col(0xd33a29),steel=col(0x526678),gold=col(0xffb537);
+  const pavement=col(0xa2afb4),light=col(0xffedc4);
+  b.at(s.x,s.h,s.z,s.ang);
+  const d=b.detail(),upper=b.overhead();
+  const signs=streetLettering(scene,s,[
+    ['航天研究中心','#133551'],['推进实验室','#244a66'],['卫星实验室','#244a66']
+  ],'航天研究中心 · 楼牌');
+  const sign=(id,x,y,z,w,h)=>signs.add(id,-z,y,x,w,h,s.ang);
+  // 分区铺地，入口与场外道路相接，保留两片草坪。
+  const startPaving=d.p.length;
+  d.box(124,.23,46,0,-.18,-19,pavement);
+  d.box(30,.23,50,0,-.17,28,pavement);
+  d.box(118,.23,7,0,-.16,11,pearl);
+  pavementIndex(scene).add(d.p.slice(startPaving));
+  for(const side of [-1,1]) {
+    d.box(.21,.025,48,side*10,.077,28,white);
+    for(let j=0;j<6;j++) d.box(.18,.025,3,side*5,.077,7+8*j,gold);
+    for(let j=0;j<4;j++) {
+      const x=side*13,z=18+j*10;
+      b.cyl(.11,.18,4.7,x,0,z,steel,8);
+      d.box(1.15,.23,.43,x-side*.4,4.6,z,navy);
+      d.glowBox(.81,.09,.35,x-side*.51,4.5,z,light);
+    }
+  }
+  // 主楼两翼使用同一组遮阳板和窗格模数，飞控层向发射区挑出。
+  function lab(x,w,depth,floors,id) {
+    const z=-18,front=z+depth/2,h=4.2*floors;
+    b.box(w,h,depth,x,0,z,glass);
+    b.box(w+.5,.62,depth+.5,x,0,z,navy);
+    for(let j=1;j<=floors;j++) {
+      const y=j*4.2;
+      b.box(w+1.1,.76,depth+1.1,x,y-.74,z,j===floors?navy:white);
+      for(const side of [-1,1]) {
+        for(let u=-w/2+2;u<w/2;u+=4) {
+          if(j===1 && Math.abs(u)<4 && side===1) continue;
+          const face=z+side*(depth/2+.055);
+          d.box(3.67,2.68,.13,x+u,y-3.67,face,(j+u/2)%3===0?sky:glass);
+          d.box(.15,3.46,.45,x+u-1.89,y-4.2,face,pearl);
+          if((j+u+side)%5===0) d.glowBox(3.34,.13,.14,x+u,y-1.1,face+side*.08,light);
+        }
+      }
+    }
+    for(const side of [-1,1]) {
+      for(let v=-depth/2;v<=depth/2;v+=4)
+        d.box(.76,h,.27,x+side*w/2,0,z+v,white);
+      b.box(1.3,h+.55,depth+1.2,x+side*(w/2-.56),0,z,white);
+      d.box(.83,h-1,.28,x+side*(w/2-.56),.85,front+.67,red);
+      for(let j=0;j<3;j++) {
+        const u=x+side*(w/2-3.7),v=z-6+j*5;
+        d.box(3.4,1.6,4,u,h,v,pearl);
+        d.cyl(1.32,1.32,.24,u,h+1.6,v,steel,16);
+        for(let t=-2;t<=2;t++) d.box(2.1,.07,.08,u,h+1.85,v+t*.37,white);
+      }
+    }
+    d.box(8,4,.38,x,0,front,navy);
+    for(const side of [-1,1]) {
+      d.box(2.55,3.42,.18,x+side*1.35,.12,front+.22,sky);
+      d.box(.1,1.45,.21,x+side*.26,.94,front+.4,pearl);
+    }
+    upper.box(12,.48,4.8,x,3.75,front+2,white);
+    d.glowBox(11.8,.12,.14,x,3.69,front+4.34,light);
+    if(id) sign(id,x,5.65,front+.36,9,2.25);
+  }
+  lab(0,48,24,5,0);
+  b.box(50,1.35,30,0,21,-16,navy);
+  b.box(48,5.6,28,0,22.35,-16,sky);
+  for(let i=-8;i<=8;i++) d.box(.22,5.6,.6,2.94*i,22.35,-1.88,white);
+  b.box(51,1.25,31,0,27.95,-16,white);
+  b.box(22,4,15,0,29.2,-19,navy);
+  b.box(23,.48,16,0,33.2,-19,pearl);
+  sign(0,0,31.1,-11.39,15,3.75);
+  b.cyl(.21,.55,12,0,33.68,-19,steel,12);
+  for(let j=0;j<4;j++) d.cyl(.48,.48,1.3,0,35+2.8*j,-19,red,10);
+  d.glowBox(.62,.62,.62,0,45.67,-19,red);
+  for(const side of [-1,1]) {
+    lab(46*side,24,32,3,side<0?1:2);
+    upper.box(11,3.8,5,side*29,8.4,-14,sky);
+    for(const y of [8.2,12.2]) upper.box(11,.44,5.6,side*29,y,-14,white);
+    for(const face of [-1,1]) for(let j=0;j<4;j++) {
+      const u=side*(24.5+j*2.4),v=-14+face*2.54;
+      beam(d,[u,8.55,v],[u+side*2.4,12.2,v],.18,pearl);
+    }
+  }
+  signs.finish();
+
+  // 抛物面测控天线。局部轴从仰角转向发射场，辐条、馈源和支架共用同一坐标系。
+  function antenna(side) {
+    const x=side*45,z=32,R=10,tilt=.61,az=-side*.22;
+    b.cyl(13,13.5,.52,x,-.14,z,pavement,36);
+    b.cyl(5.4,7,3.8,x,.38,z,white,24);
+    b.cyl(4.9,4.9,1,x,4.18,z,navy,24);
+    b.cyl(2.4,3.7,7,x,5.18,z,steel,16);
+    for(const k of [-1,1]) beam(b,[x+k*3,5,z],[x+k*2,12,z+1],1.35,pearl);
+    const point=(r,a,off=0)=>{
+      const u=r*Math.cos(a),v=r*Math.sin(a),h=off+.032*r*r;
+      const f=h*Math.cos(tilt)-v*Math.sin(tilt);
+      return [x+u*Math.cos(az)+f*Math.sin(az),12+h*Math.sin(tilt)+v*Math.cos(tilt),z+f*Math.cos(az)-u*Math.sin(az)];
+    };
+    const focus=point(0,0,7.81);
+    for(let j=0;j<32;j++) {
+      const a=j*Math.PI/16,next=(j+1)*Math.PI/16;
+      upper.tri(point(0,0),point(2,a),point(2,next),white);
+      for(let r=2;r<R;r+=2) {
+        panel(upper,point(r,a),point(r+2,a),point(r+2,next),point(r,next),j%4?white:pearl);
+        beam(d,point(r,a,-.14),point(r+2,a,-.14),.13,steel);
+      }
+      beam(upper,point(R,a),point(R,next),.27,navy);
+      if(j%8===0) beam(upper,point(8,a),focus,.18,steel);
+    }
+    upper.ball(.77,...focus,red,1,1,1,1);
+  }
+  antenna(-1);
+  antenna(1);
+}
+
 function buildLaunchPad(b,s,scene) {
   const white=col(0xf8f7ef), black=col(0x151b23), red=col(0xd33a29), oxide=col(0x952f25);
   const steel=col(0x475565), silver=col(0xabbac4), pearl=col(0xd8e1e3), dark=col(0x27313b);
@@ -238,6 +356,7 @@ function buildLaunchPad(b,s,scene) {
   // 台座中间留出导流槽，混凝土台肩分开建碰撞，桥下可以穿行。
   const pad=local();
   pad.box(94,.18,86,0,-.12,0,concrete);
+  pavementIndex(scene).add(pad.p.slice());
   pad.box(11,.08,21,0,-.004,33,steel);
   for(let i=-4;i<=4;i++) {
     d.box(.055,.013,86,i*10,.06,0,steel);

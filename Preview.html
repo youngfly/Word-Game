@@ -19,7 +19,10 @@ body[data-light="studio"]{background:radial-gradient(ellipse at 48% 42%,#ada7a7,
 body[data-light="sun"]{background:linear-gradient(#95b8d8,#e1e8ec 60%,#cfc2ae)}
 body[data-light="game"]{background:linear-gradient(#7cadd5,#c5deec 60%,#baa88d)}
 @media(max-width:850px){header{flex-wrap:wrap;gap:0;top:6px}strong{max-width:60%}nav{order:3;flex-basis:100%;justify-content:center}#status{top:112px}}
-@media(max-width:550px){button,label{font-size:12px;padding:7px;margin:1px}nav input{width:58px}nav span{margin-left:4px}footer{bottom:6px}footer small{font-size:11px}}
+footer{width:max-content;white-space:normal}
+#skin{font:inherit;font-size:14px;border:1px solid #ffffff30;color:inherit;border-radius:9px;background:#1b2330;padding:8px;cursor:pointer}
+#skin.active{background:#fac880;color:#222}
+@media(max-width:550px){button,label,#skin{font-size:12px;padding:7px;margin:1px}nav input{width:58px}nav span{margin-left:4px}footer{bottom:6px}footer small{font-size:11px}}
 </style>
 <header><strong id="name">3D 素材预览</strong>
 <nav id="lighting" aria-label="光照" hidden>
@@ -30,7 +33,9 @@ body[data-light="game"]{background:linear-gradient(#7cadd5,#c5deec 60%,#baa88d)}
 </nav>
 <label>打开 GLB<input id="file" type="file" accept=".glb" hidden></label></header>
 <main id="intro"><h2>将 GLB 模型拖到这里</h2>或点击右上角「打开 GLB」选择文件<small>离线预览 · 支持 GLB 2.0 内嵌贴图和动画 · 文件保留在本机</small></main>
-<footer hidden id="bar"><button id="home">复位</button><button id="front">正面</button><button id="side">侧面</button><button id="head" hidden>头部环视</button><button id="torch" hidden>火炬特写</button><button id="turn">自动旋转</button><small>拖动旋转 · 滚轮缩放 · 双击复位</small></footer>
+<footer hidden id="bar"><button id="home">复位</button><button id="front">正面</button><button id="side">侧面</button><button id="head" hidden>头部环视</button>
+<select id="skin" hidden aria-label="皮肤特写"><option value="">皮肤特写</option><option value="face">面部</option><option value="eyes">眼周</option><option value="lips">鼻唇</option><option value="shoulder">肩部</option><option value="arm">前臂</option><option value="hand">手背</option><option value="waist">腰腹</option><option value="knee">膝盖</option></select>
+<button id="torch" hidden>火炬特写</button><button id="turn">自动旋转</button><small>拖动旋转 · 滚轮缩放 · 双击复位</small></footer>
 <div hidden id="status" role="status"></div>
 <script id="preview-runtime">
 /* Three.js r149 · GLTFLoader · BufferGeometryUtils · meshoptimizer
@@ -4687,8 +4692,12 @@ const $=id=>document.getElementById(id),scene=new THREE.Scene(),cam=new THREE.Or
 const renderer=createRenderer(),canvas=renderer.domElement
 renderer.outputEncoding=THREE.sRGBEncoding
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.append(canvas)
-// Coordinates are Y-up. Match the four light directions in TennisPlayer/build.py.
+// Coordinates are Y-up. The portrait preset follows the Blender panels in build.py.
 const setups={
+ portrait:{ambient:[0xfff5f3,0xffefe7,.49],lights:[
+  [0xfff2e6,.60,1.47,1.23,1.81],[0xf7fbff,.14,-1.6,.4,1.45],
+  [0xf1f5ff,.31,-1.16,.78,-1.21],[0xedf6ff,.18,1.52,.79,-.98],
+  [0xfff7ef,.31,.27,.29,1.28]]},
  // Split the broad key into a shadow source and a diffuse fill.
  studio:{ambient:[0xfff5f6,0xffecf1,.58],lights:[
   [0xffedef,.34,-1.6,1.82,2.4],[0xf0f7ff,.39,1.6,.72,1.2],
@@ -4712,7 +4721,8 @@ key.shadow.bias=-.00012;key.shadow.normalBias=.0016
 let mode='studio'
 function illuminate(next){
  mode=next
- const {ambient,lights}=setups[mode],level=Number($('brightness').value)/100
+ const playerStudio=mode==='studio'&&!$('head').hidden
+ const {ambient,lights}=playerStudio?setups.portrait:setups[mode],level=Number($('brightness').value)/100
  hemi.color.set(ambient[0]);hemi.groundColor.set(ambient[1]);hemi.intensity=ambient[2]*level
  lamps.forEach((l,i)=>{
   l.visible=!!lights[i]
@@ -4721,7 +4731,7 @@ function illuminate(next){
   l.color.set(color);l.intensity=power*level;l.position.set(x,y,z).setLength(4)
  })
  renderer.toneMapping=mode==='game'?THREE.NoToneMapping:THREE.ACESFilmicToneMapping
- renderer.toneMappingExposure=mode==='studio' ? .77 : 1
+ renderer.toneMappingExposure=playerStudio ? .73 : mode==='studio' ? .77 : 1
  floor.material.opacity=mode==='studio' ? .10 : .23
  renderer.shadowMap.needsUpdate=true
  document.body.dataset.light=mode
@@ -4754,6 +4764,7 @@ function draw(){
 }
 function reset(y=.84,p=.33){
  closeup=false;focus.set(0,0,0);yaw=y;pitch=p;zoom=1;spin=false
+ $('skin').value='';$('skin').classList.remove('active')
  $('head').classList.remove('active');$('turn').classList.remove('active');draw()
 }
 onresize=()=>{renderer.setSize(innerWidth,innerHeight);draw()}
@@ -4812,9 +4823,13 @@ async function openFile(file){
   let player=false
   next.traverse(o=>{
    if(o.isMesh)o.castShadow=o.receiveShadow=true
-   if(/^Face.*complexion/.test(o.name))player=true
+   if(/^Face.*complexion/.test(o.name)){
+    player=true
+    // A lighter occlusion pass approximates skin scattering around the lids.
+    if(o.material?.aoMap)o.material.aoMapIntensity=.65
+   }
   })
-  $('head').hidden=!player
+  $('head').hidden=$('skin').hidden=!player
   floor.position.y=new THREE.Box3().setFromObject(next).min.y-.001
   floor.visible=true
   scene.add(item=next);$('intro').hidden=true;$('bar').hidden=false;$('name').textContent=file.name
@@ -4853,10 +4868,28 @@ $('torch').onclick=()=>{
 }
 $('home').onclick=canvas.ondblclick=()=>$('head').hidden?reset():reset(0,.054)
 $('head').onclick=()=>{
- if(closeup)return reset(0,.054)
+ if(closeup&&!$('skin').value)return reset(0,.054)
+ $('skin').value='';$('skin').classList.remove('active')
  closeup=true;zoom=1;pitch=0
  item.localToWorld(focus.set(0,1.59,-.038))
  $('head').classList.add('active');draw()
+}
+// Targets in the player's unscaled, Y-up model space, with a starting zoom and yaw.
+const bodyViews={
+ face:[0,1.573,.068,1.60,.065],eyes:[0,1.599,.086,3.65,0],lips:[0,1.541,.093,4.05,.09],
+ shoulder:[.166,1.36,.018,1.85,.64],arm:[.23,1.065,.034,1.78,.32],
+ hand:[.28,.866,.04,2.4,.14],waist:[0,1.111,.058,1.04,.18],knee:[.126,.526,.046,1.85,.28]
+}
+$('skin').onchange=()=>{
+ const key=$('skin').value,preset=bodyViews[key]
+ if(!preset)return reset(0,.054)
+ const [x,y,z,magnification,rotation]=preset
+ reset(rotation,.055)
+ $('skin').value=key
+ $('skin').classList.add('active')
+ closeup=true;zoom=magnification
+ item.localToWorld(focus.set(x,y,z))
+ draw()
 }
 function angle(y){if(closeup){yaw=y;pitch=0;draw()}else reset(y,0)}
 $('front').onclick=()=>angle(0);$('side').onclick=()=>angle(Math.PI/2)

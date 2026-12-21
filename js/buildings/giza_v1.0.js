@@ -1,201 +1,5 @@
-/* 云端漫游 v1.0 · 建筑群（补充）：日本园林、沙漠、火山岛、湖上游船 */
+/* 云端漫游 v1.0 · 吉萨金字塔、狮身人面像、骆驼与绿洲 */
 'use strict';
-
-// 四棱台（上下底都是矩形）：日式屋顶、石垣、方尖碑都用它
-function frustumGeo(wb, db, wt, dt, h) {
-  const xb = wb / 2, zb = db / 2, xt = wt / 2, zt = dt / 2;
-  const A = [-xb, 0, -zb], B = [xb, 0, -zb], C = [xb, 0, zb], D = [-xb, 0, zb];
-  const E = [-xt, h, -zt], F = [xt, h, -zt], G = [xt, h, zt], K = [-xt, h, zt];
-  const tris = [A, B, F, A, F, E, B, C, G, B, G, F, C, D, K, C, K, G, D, A, E, D, E, K, E, F, G, E, G, K];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(), 3));
-  return g;
-}
-
-// ---------- 日本园区 ----------
-// 石灯笼
-function stoneLantern(b, x, y, z) {
-  b.at(x, y, z, 0);
-  b.box(1.6, 0.4, 1.6, 0, 0, 0, P.stoneD);
-  b.box(0.55, 2.0, 0.55, 0, 0.4, 0, P.stoneD);
-  b.box(1.6, 0.35, 1.6, 0, 2.4, 0, P.stone);
-  b.glowBox(1.1, 1.0, 1.1, 0, 2.75, 0, P.lamp);
-  b.cone(1.3, 0.8, 0, 3.75, 0, P.stoneD, 4, Math.PI / 4);
-  b.ball(0.26, 0, 4.65, 0, P.stoneD);
-}
-
-// 拱桥（沿局部 X 方向）
-function archBridge(b, x, y, z, ry, len, w, rise, color) {
-  b.at(x, y, z, ry);
-  const n = 10, seg = len / n;
-  for (let i = 0; i < n; i++) {
-    const u0 = -1 + (2 * i) / n, u1 = -1 + (2 * (i + 1)) / n, um = (u0 + u1) / 2;
-    const h0 = rise * (1 - u0 * u0), h1 = rise * (1 - u1 * u1);
-    b.deck(seg+0.22,w-0.65,um*len/2,(h0+h1)/2+0.6,0,0,(h1-h0)/seg);
-    const ang = Math.atan2(h1 - h0, seg), L = Math.hypot(seg, h1 - h0);
-    b.overhead().add(new THREE.BoxGeometry(L + 0.25, 0.6, w), color, b.xf((um * len) / 2, (h0 + h1) / 2 + 0.3, 0, 0, 0, ang));
-    for (const sz of [-1, 1]) b.add(new THREE.BoxGeometry(L + 0.25, 0.95, 0.35), color, b.xf((um * len) / 2, (h0 + h1) / 2 + 1.05, sz * (w / 2 - 0.2), 0, 0, ang));
-  }
-  for (const sx of [-0.55, 0.55]) b.overhead().box(0.9, rise * 0.45 + 1, w, (sx * len) / 2, 0, 0, P.woodD);
-}
-
-// 天守阁：石垣 + 五重碧瓦 + 白墙与黑金望楼 + 顶层金鯱
-function tenshu(b, x, y, z, ry) {
-  b.at(x, y, z, ry);
-  const WALL = col(0xfbf7ee), WALL_D = col(0xe4dccb), ROOF = JPN.tile, ROOF_D = JPN.edge, STONE = col(0x9c988f), STONE_D = col(0x807c75);
-  b.add(frustumGeo(52, 46, 42, 36, 9), STONE, b.xf(0, 0, 0));               // 石垣
-  // 石垣分层错缝。每一层按台基坡度收分，底部保留深色灰缝。
-  const rock = mulberry32(1425);
-  for (let i = 0; i < 4; i++) {
-    const f = b.detail(0,0,0,i*Math.PI/2), width = i%2 ? 46 : 52;
-    const stone = (u,y) => [u*(width-10*y/9),y,(i%2 ? 26 : 23)-5*y/9+0.05];
-    for (let row = 0; row < 9; row++) {
-      const count = 15-row%2;
-      for (let j = 0; j < count; j++) {
-        const u = j/count-0.499, v = (j+1)/count-0.501;
-        panel(f,stone(u,row),stone(v,row),stone(v,row+0.935),stone(u,row+0.935),
-          STONE_D.clone().multiplyScalar(0.78+rock()*0.58));
-      }
-    }
-  }
-  b.box(42.6, 0.7, 36.6, 0, 9, 0, STONE_D);
-  b.box(9, 5.6, 3, 0, 9.7, 17.2, WALL);                                     // 入口
-  b.box(3.6, 4.2, 0.4, 0, 9.7, 18.8, P.dark);
-  b.gable(11, 2.6, 4.4, 0, 15.3, 17.2, ROOF_D);
-  const tiers = [[36, 7.6, 30], [31, 6.4, 26], [25, 5.6, 21], [19, 5, 16]];
-  let yy = 9.7;
-  for (const [w, h, d] of tiers) {
-    b.box(w, h, d, 0, yy, 0, WALL);
-    b.box(w + 0.5, 0.9, d + 0.5, 0, yy + h - 0.9, 0, WALL_D);
-    tiledRoof(b,yy+h,w+12,d+12,w-2,d-2,4.2,ROOF,ROOF_D,1.18);
-    for (let i = 0; i < 4; i++) {
-      const f = b.detail(0,yy,0,i*Math.PI/2);
-      const width = i%2 ? d : w, depth = (i%2 ? w : d)/2;
-      f.box(width+0.56,0.32,0.48,0,0.15,depth,ROOF_D);
-      for (let k = -1; k <= 1; k++) {
-        if (!k && !i && yy < 10) continue;
-        casement(f,k*width*0.31,h*0.32,depth,width*0.155,h*0.32,ROOF_D,4,false);
-      }
-      for (let k = -3; k <= 3; k++) {
-        f.box(0.38,0.42,3.12,k*width/6.4,h-0.44,depth+1.4,ROOF_D);
-      }
-      if (i%2) continue;
-      // 破风山墙与屋顶相接
-      const span = w*0.235, start = h+0.82;
-      f.gable(span*2,4.1,5.4,0,start,depth+1.15,WALL);
-      for (const s of [-1,1]) {
-        beam(f,[0,start+4.35,depth+1.18],[s*(span+0.6),start,depth+1.18],5.98,ROOF_D,0.43);
-      }
-      casement(f,0,start+0.29,depth+3.86,span*0.87,1.5,ROOF_D,4,false);
-    }
-    yy += h + 4.2;
-  }
-  b.box(13, 6, 11, 0, yy, 0, JPN.wood);                                         // 顶层
-  b.box(15.8, 0.48, 13.8, 0, yy + 2.18, 0, JPN.gold);
-  for (const sx of [-1, 1]) b.box(0.5, 2, 3.2, sx * 6.55, yy + 3.6, 0, P.dark);
-  b.box(4.4, 2, 0.5, 0, yy + 3.6, 5.55, P.dark);
-  tiledRoof(b,yy+6,26,23,7,1.5,7.5,ROOF,ROOF_D,1.28);
-  for (let i = 0; i < 4; i++) {
-    const f = b.detail(0,yy,0,i*Math.PI/2);
-    const width = i%2 ? 12 : 14, depth = i%2 ? 7 : 6;
-    f.box(width,0.18,0.14,0,3.58,depth+0.68,JPN.gold);
-    for(let k=-2;k<=2;k++) {
-      f.box(0.15,3.12,0.29,k*width*0.218,2.66,depth-0.49,JPN.gold);
-      f.ball(0.53,k*width*0.211,1.09,depth-0.46,JPN.gold,1,1,0.19,1);
-    }
-    for (let k = -5; k <= 5; k++) f.box(0.1,1.06,0.14,k*width/10,2.5,depth+0.68,P.woodD);
-  }
-  b.gable(7.4, 4, 2.2, 0, yy + 8, 9.4, WALL_D);
-  b.gable(7.4, 4, 2.2, 0, yy + 8, -9.4, WALL_D);
-  for (const s of [-1,1]) {
-    const f = b.detail(0,yy,0,s > 0 ? 0 : Math.PI);
-    for (const dx of [-1,1]) beam(f,[0,12.2,9.27],[dx*4.35,7.93,9.27],3.32,ROOF_D,0.48);
-    casement(f,0,8.33,10.55,2.46,1.52,ROOF_D,4,false);
-  }
-  b.box(7.4, 1.1, 1.3, 0, yy + 13.2, 0, ROOF_D);                             // 正脊
-  for(const side of [-1,1]) {
-    const f=b.detail(3.48*side,yy+13.9,0);
-    f.ball(0.98,0,0.56,0,P.gold,1.26,0.81,0.82,1);
-    for(let i=0;i<7;i++) f.ball(0.74-i*0.064,side*(0.43+0.91*Math.sin(i*0.46)),1.06+i*0.42,0,JPN.gold,1,1.15,0.9,1);
-    for(const v of [-1,1]) f.cone(0.42,1.24,side*(0.48+v*0.39),3.55,0,JPN.gold,6);
-  }
-}
-
-function buildJapan(b, s, scene) {
-  const y = s.h - 0.3;
-  const rng = mulberry32(1615);
-  const VERMILION = col(0xe0452c), THATCH = col(0x9a7b4f);
-  const A = (lx, lz, ry = 0) => b.at(s.x + lx, y, s.z + lz, ry);
-
-  // 天守阁
-  tenshu(b, s.x, y, s.z - 42, 0);
-
-  castleBanks(b,s);
-  castleStairs(b,s);
-  gardenPaths(b,s);
-  zenCourt(b,s);
-  shrine(b,s.x+61,s.h,s.z-21);
-  for(const x of [50,72]) stoneLantern(b,s.x+x,s.h,s.z-7);
-  inariGates(scene,b);
-  castleBlossoms(b,s,scene);
-
-  // 与护城河共用波光与雨滴，石岸沿三段相交的池缘铺设。
-  const pond=new GeoBuilder();
-  const pondMat=new THREE.MeshLambertMaterial({color:0x247e79,side:THREE.DoubleSide});
-  pondMat.onBeforeCompile=shader=>{
-    shader.uniforms.uTime=WIND.time;
-    shader.fragmentShader='uniform float uTime;\n'+shader.fragmentShader;
-    surfaceLight(shader,'0.055');
-  };
-  for (const [px, pz, pr] of [[-56, 40, 22], [-38, 57, 15], [-72, 57, 14]]) {
-    A(px, pz);
-    b.pond(pr);
-    b.cyl(pr + 1.8, pr + 1.8, 0.5, 0, 0.1, 0, P.stoneD, 18);
-    pond.at(s.x+px,s.h+0.45,s.z+pz);
-    pond.add(new THREE.CircleGeometry(pr,48),P.white,pond.xf(0,0,0,0,-Math.PI/2));
-    for(let i=0;i<40;i++) {
-      const a=i*Math.PI/20,x=Math.cos(a)*pr,z=Math.sin(a)*pr;
-      if(Math.abs(pz+z-40)<4 || b.ponds.some(p=>Math.hypot(pond.ox+x-p.x,pond.oz+z-p.z)<p.r-0.2)) continue;
-      b.detail().ball(1.21,x,0.57,z,i%3?P.stoneD:P.stone,1.35,0.41+rng()*0.52,1.12,0);
-    }
-  }
-  scene.add(pond.mesh(pondMat,false));
-  archBridge(b, s.x - 56, y + 0.4, s.z + 40, 0, 46, 4.6, 4.6, VERMILION);
-  A(-56,40);
-  const rail=b.detail();
-  for(const sign of [-1,1]) for(let i=-5;i<=5;i++) {
-    const x=i*4.54, level=1.04+4.6*(1-(x/23)**2);
-    rail.box(0.39,1.86,0.39,x,level,sign*2.1,VERMILION);
-    rail.ball(0.24,x,level+1.94,sign*2.1,JPN.gold,1,1.51,1,1);
-    if(i<5) beam(rail,[x,level+1.48,sign*2.1],[x+4.54,2.52+4.6*(1-((x+4.54)/23)**2),sign*2.1],0.29,JPN.wood);
-  }
-  for (const [lx, lz] of [[-30, 20], [-84, 28], [-52, 76], [-22, 66]]) stoneLantern(b, s.x + lx, y, s.z + lz);
-
-  // 茶屋
-  A(-86, -4, 0.6);
-  b.box(14, 0.6, 11, 0, 0, 0, P.woodD);
-  b.box(11, 5, 8, 0, 0.6, 0, P.wallWood);
-  b.add(frustumGeo(16, 13, 7, 3, 4.4), THATCH, b.xf(0, 5.6, 0));
-  b.box(3.6, 3.6, 0.3, 0, 1.2, 4.05, P.wallCream);
-  for (const sx of [-1, 1]) b.box(2.1, 2.8, 0.3, sx * 3.5, 1.6, 4.05, P.wallCream);
-
-  const shoji = b.detail();
-  for (const x of [-3.5,0,3.5]) {
-    const half = x ? 1.05 : 1.8;
-    for (let i = -2; i <= 2; i++) shoji.box(0.085,3.42,0.13,x+i*half/2,1.25,4.24,P.woodD);
-    for (let i = 0; i < 5; i++) shoji.box(half*2,0.08,0.14,x,1.4+i*0.78,4.24,P.woodD);
-  }
-  for (const x of [-6,6]) b.box(0.26,5.03,0.26,x,0.6,5.16,P.woodD);
-  b.box(14.3,0.29,11.32,0,5.34,0,P.woodD);
-  // 竹林
-  for (let i = 0; i < 28; i++) {
-    const a = rng() * 6.283, d = rng() * 20;
-    const bx = s.x + 70 + Math.sin(a) * d * 0.82, bz = s.z - 67 + Math.cos(a) * d, hh = 8 + rng() * 5;
-    b.plant('bamboo',bx,y,bz,hh/10,rng()*6.283);
-  }
-
-
-}
 
 // ---------- 沙漠 ----------
 function pyramid(b, p, ground, index, scene) {
@@ -635,7 +439,89 @@ function buildGizaOasis(b,scene,ox,y,oz) {
   }
 }
 
+// 平行风蚀垄之间留出谷道。轮廓沿风向收窄，硬岩盖层伸出下方的软岩。
+function buildYardangs(b,scene){
+  const rng=mulberry32(78031),g=new GeoBuilder(),solid=b.collision.at(0,0,0);
+  const layers=[[-.1,1.15,0xd7a169],[.13,.91,0xbf7649],[.26,.74,0x965032],
+    [.32,.81,0xe0a361],[.39,.78,0xb66841],[.63,.69,0xc88250],
+    [.73,.57,0x88462e],[.82,.55,0xa85d38],[.85,.68,0xe6ae70],
+    [.96,.65,0xc18451],[1,.57,0xeac38b]];
+  function ridge(u,v,width,length,height,tower){
+    const [x,z]=yardangPoint(u,v),ground=getHeight(x,z);
+    const yaw=YARDANG.ang+.14*(rng()-.5),c=Math.cos(yaw),s=Math.sin(yaw);
+    const n=tower?13:24,phase=rng()*6.28,tint=.83+rng()*.29;
+    const outline=Array.from({length:n},(_,i)=>{
+      const a=i*2*Math.PI/n,shape=t=>Math.sign(t)*Math.pow(Math.abs(t),.73);
+      const along=shape(Math.cos(a));
+      const edge=.92+.09*Math.cos(5*a+phase)+.06*Math.sin(9*a)+.13*rng();
+      return {across:shape(Math.sin(a))*edge*(tower?1:1-.31*along),
+        along,wear:.035*Math.sin(3*a+phase)+.025*rng()};
+    });
+    let prev;
+    for(const [level,radius,color] of layers){
+      const ring=outline.map(({across,along,wear})=>{
+        const dx=width*across*(radius+wear*level);
+        const dz=length*(along*(.32+.68*radius)-(tower?.04:.28)*level);
+        const px=x+c*dx+s*dz,pz=z-s*dx+c*dz;
+        const top=ground+height*(level*(tower?1:1-.25*(along+1))+wear);
+        const py=level<0?getHeight(px,pz)-2:lerp(getHeight(px,pz)+height*level,top,smoothstep(0,.56,level));
+        return [px,py,pz];
+      });
+      if(prev) for(let i=0;i<n;i++){
+        const j=(i+1)%n;
+        panel(g,prev[i],prev[j],ring[j],ring[i],col(color).multiplyScalar(tint*(.92+.14*rng())));
+      }
+      // 地面碰撞只使用崖脚轮廓，飞行净空按各段真实崖面计算。
+      if(level===.13) for(let i=0;i<n;i++){
+        const a=ring[i],d=ring[(i+1)%n];
+        const bottom=solid.p.length/9;
+        solid.tri([x,ground+height,z],a,d,P.stoneD);
+        solid.bottom[bottom]=ground-24;
+      }
+      prev=ring;
+    }
+    const peak=[x-s*length*(tower?.04:.28),ground+height*(tower?1:.76),z-c*length*(tower?.04:.28)];
+    for(let i=0;i<n;i++) g.tri(peak,prev[i],prev[(i+1)%n],col(0xe6b679).multiplyScalar(tint));
+  }
+  for(const sign of [-1,1]) for(let row=0;row<3;row++){
+    let v=-411+48*rng();
+    while(v<365){
+      const tower=rng()<.35,len=tower?13+13*rng():38+42*rng();
+      const u=sign*(55+row*73+18*(rng()-.5));
+      const h=22+43*rng(),w=tower?11+8*rng():17+8*rng();
+      ridge(u,v+len,w,len,h,tower);
+      if(!tower) ridge(u+sign*w*.84,v+len*.61,w*.52,len*.34,h*1.09,true);
+      for(let j=0;j<9;j++){
+        const [x,z]=yardangPoint(u+(j%2?1:-1)*w*(1+(.52*rng())),v+2*len*rng());
+        const r=.37+rng()*1.27;
+        g.ball(r,x,getHeight(x,z)-r*.19,z,col(j%2?0xab7045:0xcf905a),1.12,.72,1.38,0);
+      }
+      v+=2*len+18+rng()*44;
+    }
+  }
+  const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.strata=SAND.noise;
+    shader.vertexShader='varying vec3 cliff;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\ncliff=position;');
+    shader.fragmentShader='uniform sampler2D strata; varying vec3 cliff;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      float weather=texture2D(strata,cliff.xz*.013).g;
+      float bed=cliff.y+.85*sin(cliff.z*.055)+.48*sin(cliff.x*.14)+weather*.47;
+      float grain=texture2D(strata,vec2(cliff.x+.67*cliff.z,bed)*vec2(.023,.19)).g;
+      float bands=sin(bed*2.56+grain*1.8);
+      diffuseColor.rgb*=.72+.38*weather+.31*(grain-.5)+.11*bands;
+      `);
+  };
+  const mesh=g.mesh(mat);
+  mesh.name=YARDANG.name;
+  scene.add(mesh);
+  const flight=b.flight.at(0,0,0);
+  for(const n of g.p) flight.p.push(n);
+}
+
 function buildDesert(b,s,scene) {
+  buildYardangs(b,scene);
   const rng=mulberry32(3141), y=s.h;
   const stone=col(0xdbb87c), ash=col(0xb68c5f);
   b.pyramids=GIZA;
@@ -661,180 +547,11 @@ function buildDesert(b,s,scene) {
     b.add(frustumGeo(13,18,11,16,3+rng()*2),stone);
     b.box(2.4,2.6,0.55,0,0,8.87,ash);
   }
-  buildGizaOasis(b,scene,s.x+110,y,s.z-190);
-  for (const [cx,cz] of [[55,160],[67,156],[79,152],[91,148]]) camel(b,s.x+cx,y,s.z+cz,1.9);
+  buildGizaOasis(b,scene,s.x+110*DESERT_FACTOR,y,s.z-190*DESERT_FACTOR);
+  for (const [cx,cz] of [[55,160],[67,156],[79,152],[91,148]]) camel(b,s.x+cx*DESERT_FACTOR,y,s.z+cz*DESERT_FACTOR,1.9);
   for (const [tx,tz,c] of [[130,103,0xd94f3d],[145,93,0x3f73bd],[153,110,0xf28c3e]]) {
-    b.at(s.x+tx,y,s.z+tz);
+    b.at(s.x+tx*DESERT_FACTOR,y,s.z+tz*DESERT_FACTOR);
     b.cone(6,5.4,0,0,0,col(c),8);
     b.box(2,2.6,0.4,0,0,5.2,P.dark);
   }
-}
-
-// ---------- 火山岛上的海岛村落：椰子树、小木屋、码头、礁石 ----------
-function buildIsland(b) {
-  const V = VOLCANO, rng = mulberry32(808);
-  for (let i = 0; i < 24; i++) {                                       // 椰子树
-    const a = rng() * 6.283, r = V.r + (12 + rng() * 80)*WORLD_SCALE;
-    const x = V.x + Math.sin(a) * r, z = V.z + Math.cos(a) * r, h = getHeight(x, z);
-    if (h > 2.5 && h < 14) palmTree(b, x, h - 0.3, z, rng() * 6.283, 7 + rng() * 3.5);
-  }
-  for (let i = 0; i < 6; i++) {                                        // 小木屋
-    const a = 2.2 + i * 0.28, r = V.r + (50 + (i % 2) * 14)*WORLD_SCALE;
-    const x = V.x + Math.sin(a) * r, z = V.z + Math.cos(a) * r, h = getHeight(x, z);
-    if (h > 2.5) house(b, x, z, 7 + rng() * 2, 6.5 + rng() * 2, 4.2 + rng() * 1.2, 3 + rng() * 1.2, P.wallWood, [P.roofRed, P.roofTeal, P.roofBrown][i % 3], a + Math.PI);
-  }
-  // 码头：朝主岛方向伸进海里
-  const d0 = Math.atan2(-V.x, -V.z), dx = Math.sin(d0), dz = Math.cos(d0);
-  let t = V.r;
-  while (getHeight(V.x + dx * t, V.z + dz * t) > 0.6 && t < V.isle + 80) t += 2;
-  b.at(V.x + dx * t, 0, V.z + dz * t, d0);
-  b.box(5, 0.5, 40, 0, 1.6, 14, P.wood);
-  for (let k = 0; k < 4; k++) for (const sx of [-2.2, 2.2]) b.cyl(0.35, 0.35, 8, sx, -6, -2 + k * 11, P.woodD, 6);
-  for (let i = 0; i < 14; i++) {                                       // 岸边礁石
-    const a = rng() * 6.283, r = V.isle * 0.78 + rng() * 30;
-    const x = V.x + Math.sin(a) * r, z = V.z + Math.cos(a) * r, h = getHeight(x, z);
-    if (h > -1 && h < 4) { b.at(x, h - 0.5, z, 0); b.ball(2 + rng() * 2.5, 0, 0.8, 0, P.stoneD, 1.3, 0.8, 1.1, 0); }
-  }
-}
-
-// ---------- 火山岛：熔岩湖 + 可喷发的熔岩弹与烟柱 ----------
-function buildVolcano(b, scene) {
-  const V = VOLCANO, cx = V.x, cz = V.z, cy = V.floor + 10;
-  const rng = mulberry32(4242);
-  b.at(0, 0, 0, 0);
-  for (let i = 0; i < 18; i++) {                                       // 火山口沿的岩石
-    const a = (i / 18) * 6.283 + rng() * 0.2, r = V.cr + 6 + rng() * 10, rr = 5 + rng() * 5;
-    const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
-    b.ball(rr, x, getHeight(x, z) + rr * 0.2, z, i % 2 ? col(0x4a4244) : col(0x383236), 1.2, 0.9, 1.2, 0);
-  }
-  // 熔岩湖（自发光，喷发时会变大变亮）
-  const poolMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(38, 20).rotateX(-Math.PI / 2), poolMat);
-  pool.position.set(cx, cy, cz);
-  scene.add(pool);
-
-  const NL = 90, NS = 70;
-  const lava = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xff4a00, emissiveIntensity: 0.55, flatShading: true }), NL);
-  const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, transparent: true, opacity: 0.88, depthWrite: false }), NS);
-  lava.frustumCulled = smoke.frustumCulled = false;
-  const d = new THREE.Object3D(), c = new THREE.Color();
-  const LP = [], SP = [];
-  for (let i = 0; i < NL; i++) {
-    LP.push({ x: 0, y: -500, z: 0, vx: 0, vy: 0, vz: 0, life: 0, size: 1 });
-    lava.setColorAt(i, c.setHSL(0.02 + rng() * 0.08, 1, 0.48 + rng() * 0.2));
-  }
-  for (let i = 0; i < NS; i++) {
-    SP.push({ x: 0, y: -500, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 1 });
-    smoke.setColorAt(i, c.setScalar(0.7));
-  }
-  scene.add(lava, smoke);
-
-  let phase = 'idle', timer = 0, cool = 25, accL = 0, accS = 0, li = 0, si = 0;
-  const DUR = 11;          // 一次喷发持续多久
-  const INTERVAL = 45;     // 每隔多少秒自动喷发一次
-  function spawnLava(k) {
-    const p = LP[li]; li = (li + 1) % NL;
-    const a = rng() * 6.283, r = rng() * 16, sp = (10 + rng() * 40) * k;
-    p.x = cx + Math.sin(a) * r; p.z = cz + Math.cos(a) * r; p.y = cy + 1;
-    p.vx = Math.sin(a) * sp; p.vz = Math.cos(a) * sp; p.vy = (95 + rng() * 95) * (0.4 + 0.6 * k);
-    p.life = 7; p.size = 2.2 + rng() * 3;
-  }
-  function spawnSmoke(k) {
-    const p = SP[si], idx = si; si = (si + 1) % NS;
-    const a = rng() * 6.283, r = rng() * (k ? 26 : 12), sp = k ? 8 + rng() * 16 : 2 + rng() * 3;
-    p.x = cx + Math.sin(a) * r; p.z = cz + Math.cos(a) * r; p.y = cy + 3;
-    p.vx = Math.sin(a) * sp; p.vz = Math.cos(a) * sp; p.vy = k ? 42 + rng() * 34 : 13 + rng() * 8;
-    p.max = p.life = k ? 7 + rng() * 3 : 6 + rng() * 3;
-    p.size = k ? 13 + rng() * 12 : 5 + rng() * 5;
-    smoke.setColorAt(idx, k ? c.setScalar(0.16 + rng() * 0.16) : c.setScalar(0.62 + rng() * 0.2));
-    smoke.instanceColor.needsUpdate = true;
-  }
-
-  return {
-    // 按键触发；返回给界面显示的提示
-    trigger() {
-      if (phase === 'erupt') return '火山正在喷发';
-      phase = 'erupt'; timer = DUR; cool = INTERVAL;
-      return '火山喷发了！';
-    },
-    // 每隔 INTERVAL 秒自动喷发一次；返回提示文字（没有则为空）
-    update(t, dt) {
-      let ev = '';
-      if (phase === 'idle') {
-        cool -= dt;
-        if (cool <= 0) { phase = 'erupt'; timer = DUR; cool = INTERVAL; ev = '火山喷发了！'; }
-      } else {
-        timer -= dt;
-        if (timer <= 0) { phase = 'idle'; ev = '火山渐渐平静下来'; }
-      }
-      const hot = phase === 'erupt';
-      const k = hot ? clamp(Math.min((DUR - timer) / 1.5, timer / 1.5), 0, 1) : 0;
-      accL += dt * 30 * k;
-      while (accL >= 1) { accL -= 1; spawnLava(k); }
-      accS += dt * (hot ? 3 + 8 * k : 1.5);
-      while (accS >= 1) { accS -= 1; spawnSmoke(hot ? 1 : 0); }
-      for (let i = 0; i < NL; i++) {
-        const p = LP[i];
-        if (p.life > 0) {
-          p.life -= dt; p.vy -= 70 * dt;
-          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-          if (p.vy < 0 && p.y < getHeight(p.x, p.z)) p.life = 0;
-        }
-        d.position.set(p.x, p.y, p.z);
-        d.scale.setScalar(p.life > 0 ? p.size : 0);
-        d.updateMatrix();
-        lava.setMatrixAt(i, d.matrix);
-      }
-      lava.instanceMatrix.needsUpdate = true;
-      for (let i = 0; i < NS; i++) {
-        const p = SP[i];
-        let sc = 0;
-        if (p.life > 0) {
-          p.life -= dt;
-          const age = 1 - p.life / p.max;
-          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-          p.vx *= 1 - dt * 0.25; p.vz *= 1 - dt * 0.25;
-          sc = p.size * (0.35 + 0.95 * age) * (age > 0.72 ? (1 - age) / 0.28 : 1);
-        }
-        d.position.set(p.x, p.y, p.z);
-        d.scale.setScalar(sc);
-        d.updateMatrix();
-        smoke.setMatrixAt(i, d.matrix);
-      }
-      smoke.instanceMatrix.needsUpdate = true;
-      pool.scale.setScalar(1 + 0.06 * Math.sin(t * 2.6) + 0.3 * k);
-      poolMat.color.setHSL(0.05 + 0.03 * k, 1, 0.5 + 0.12 * k);
-      return ev;
-    },
-  };
-}
-
-// ---------- 镜湖上的游船：绕湖巡航 ----------
-function buildLakeBoat(scene) {
-  const b = new GeoBuilder().at(0, 0, 0);
-  const HULL = col(0xfdfbf6), TRIM = col(0xe0452c), CABIN = col(0xfff3d6), WIN = col(0x7fc8ee);
-  b.box(7.4, 2.8, 24, 0, -0.9, 0, HULL);                                         // 船身
-  b.add(new THREE.ConeGeometry(5.25, 7, 4).rotateY(Math.PI / 4), HULL, b.xf(0, 0.3, 15.5, 0, Math.PI / 2, 0, 1, 1, 0.5));   // 船头
-  b.box(7.8, 0.5, 24.4, 0, 1.9, 0, TRIM);                                        // 船舷
-  b.box(5.6, 3.6, 15, 0, 2.4, -1.5, CABIN);                                      // 客舱
-  for (let k = -2; k <= 2; k++) for (const sx of [-1, 1]) b.box(0.3, 1.7, 2.1, sx * 2.85, 3.3, -1.5 + k * 2.8, WIN);
-  b.box(4.6, 1.7, 0.3, 0, 3.3, 6.05, WIN);
-  b.box(6.6, 0.5, 16.4, 0, 6.0, -1.5, P.roofTeal);                               // 舱顶
-  b.cyl(1.0, 1.15, 3.8, 0, 6.5, -4, TRIM, 8);                                    // 烟囱
-  b.cyl(1.2, 1.2, 0.6, 0, 9.7, -4, P.dark, 8);
-  b.cyl(0.14, 0.14, 5, 0, 6.5, 3, P.dark, 6);                                    // 桅杆
-  b.tri([0, 11.4, 3], [0, 9.4, 3], [3.2, 10.4, 3], col(0xffc93c));
-  b.box(1.4, 0.9, 1.4, 0, 2.4, 11.5, P.woodL);
-  const mesh = b.mesh(MAT);
-  scene.add(mesh);
-  const l = LAKES[0], R = 96;
-  return {
-    update(t) {
-      const a = t * 0.075 + 1.2;
-      mesh.position.set(l.x + Math.sin(a) * R, l.level + 0.35 + Math.sin(t * 1.3) * 0.22, l.z + Math.cos(a) * R);   // 漂在镜湖自己的湖面上
-      mesh.rotation.set(Math.sin(t * 1.1) * 0.03, a + Math.PI / 2, Math.sin(t * 0.9) * 0.05, 'YXZ');
-    },
-  };
 }

@@ -215,7 +215,7 @@ async function boot() {
   const KEYMAP = {
     ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
     KeyW:'up', KeyS:'down', KeyA:'left', KeyD:'right',
-    ShiftLeft:'boost', ShiftRight:'boost', Space:'brake'
+    ShiftLeft:'boost', ShiftRight:'boost', Space:'brake', KeyC:'descend'
   };
   // 同方向可同时按下两个键，最后一个松开时才停止动作。
   const held = new Set();
@@ -225,6 +225,8 @@ async function boot() {
     return /^[wasd]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
   }
   const HINT = {
+    suit:'空格 上升　松开悬停　C 下降至平地着陆　W/S 前后　A/D 转向　Shift 加速　M 地图',
+    armor:'空格 起飞　WASD 移动　Shift 跑步　F 上载具　B 图鉴　M 地图',
     board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
     walk: 'WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　B 图鉴　M 地图　E 火山喷发　H 火箭发射',
     jump: 'WASD / 方向键 调整方向　高处下落自动开伞',
@@ -516,6 +518,7 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if(!loading.classList.contains('hidden')) return;
     if(timeDial.mode) { timeDial.keydown(e); return; }
+    if(bag.visible && e.target===$('guideSearch') && (e.isComposing || e.code!=='Escape')) return;
     const guideKey=e.code==='KeyB'||e.key?.toLowerCase()==='b';
     const mapKey=e.code==='KeyM'||e.key?.toLowerCase()==='m';
     if ((guideKey || mapKey) && (e.repeat || e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -525,6 +528,7 @@ async function boot() {
     }
     // 用 e.code 判断按键位置：Shift 的 e.key 是 "Shift"、空格的 e.key 是 " "，不能直接当键名用
     const code = controlCode(e), k = KEYMAP[code];
+    if(k==='descend' && state!=='suit') return;
     if (k && code.startsWith('Key') && (e.ctrlKey || e.metaKey || e.altKey)) return;
     if(e.code==='KeyH' || e.key?.toLowerCase()==='h') {
       if(e.repeat || e.ctrlKey || e.altKey || e.metaKey || worldMap.visible || bag.visible) return;
@@ -546,6 +550,17 @@ async function boot() {
         // 同一次空格只负责起跳，长按到开伞时不触发快速下降。
         if(!first || worldMap.visible || bag.visible || state==='jump') return;
         if(state==='walk') {
+          if(wardrobe.current==='kestrel'){
+            const p=walker.pos;
+            if(grid.top(p.x,p.z,.55,p.y+.1)>-Infinity){
+              toast('上方有遮挡，请到空旷处起飞');
+              return;
+            }
+            state='suit';
+            walker.vy=12;
+            keys.brake=true;
+            return;
+          }
           walker.beginJump(undefined,keys);
           state='jump';
           return;
@@ -560,7 +575,7 @@ async function boot() {
       toast(on ? '点击建筑、雪坡名称或圆点传送' : '地图已关闭');
       return;
     }
-    const airborne=state==='jump'||state==='chute';
+    const airborne=state==='jump'||state==='chute'||state==='suit';
     if (airborne && guideKey) { toast('请先安全着陆'); return; }
     if (guideKey) {   // B：图鉴（不触发开始）
       const on = bag.toggle();
@@ -682,14 +697,15 @@ async function boot() {
 
   // ---------- 步行 ----------
   function walk(dt) {
-    state=state==='jump'?walker.stepJump(dt,keys):walker.step(dt,keys);
+    if(state==='suit') state=walker.flySuit(dt,keys);
+    else state=state==='jump'?walker.stepJump(dt,keys):walker.step(dt,keys);
     if(state==='chute') { openCanopy(true); return; }
     // 追尾镜头
     // 入山后收近尾随镜头，随脚下坡度抬降，避开连续的鸟居横梁。
     const trail=1-smoothstep(3.6,9,inariDistance(walker.pos.x,walker.pos.z));
-    const distance=lerp(walker.camDist,5.3,trail);
+    const distance=state==='suit'?12+Math.abs(walker.speed)*.065:lerp(walker.camDist,5.3,trail);
     want.set(walker.pos.x-Math.sin(walker.yaw)*distance,walker.pos.y+walker.camH,walker.pos.z-Math.cos(walker.yaw)*distance);
-    if(trail>0) want.y=lerp(want.y,getHeight(want.x,want.z)+4.2,trail);
+    if(trail>0 && state!=='suit') want.y=lerp(want.y,getHeight(want.x,want.z)+4.2,trail);
     const dock=1-smoothstep(4,14,siteDistance(JET_DOCK,walker.pos.x,walker.pos.z));
     want.y+=dock*4;
     const camFloor = Math.max(getHeight(want.x, want.z), waterLevelAt(want.x, want.z)) + 2;
@@ -699,14 +715,15 @@ async function boot() {
     look.y-=dock*2.5;
     follow.lookAt(look);
     $('edge').classList.toggle('show', Math.hypot(walker.pos.x, walker.pos.z) > LIMIT - 60);
-    if(state==='jump') {
-      if($('hint').textContent!==HINT.jump) $('hint').textContent=HINT.jump;
+    if(state==='jump' || state==='suit') {
+      if($('hint').textContent!==HINT[state]) $('hint').textContent=HINT[state];
       return;
     }
     const near = nearestVehicle();
     if (near && near !== nearVeh) toast('按 F 上' + near.name);
     nearVeh = near;
-    const hint=!near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　空格 跳跃　B 图鉴　M 地图':HINT.walk;
+    const hint=wardrobe.current==='kestrel'?HINT.armor:
+      !near && snowCover(walker.pos.x,walker.pos.z)>.38?'F 穿滑雪板　↑ 行走　← → 转向　空格 跳跃　B 图鉴　M 地图':HINT.walk;
     if($('hint').textContent!==hint) $('hint').textContent=hint;
   }
 
@@ -792,7 +809,7 @@ async function boot() {
 
   // ---------- 图鉴（B 键）：点击载具 → 确认 → 立刻加载到自己身边 ----------
   const BAG = [
-    {id:'board',icon:'🏂',name:'滑雪板',rule:'仅限雪山积雪区，穿上即可滑行'},
+    {id:'board',icon:'🏂',name:'滑雪板',rule:'可在雪山积雪区和云霁冰原滑行'},
     { id: 'plane', icon: '✈️', name: '小飞机', rule: '需要一块比较平整的地面', fail: '附近没有平整的空地，飞机需要一块平地' },
     { id: 'car', icon: '🚗', name: '小汽车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
     { id: 'moto', icon: '🏍️', name: '摩托车', rule: '不能放在水上', fail: '附近没有能放车的陆地' },
@@ -892,6 +909,7 @@ async function boot() {
     climateTime+=climateDt;
     time += dt;
     launch.update(dt,sky.night);
+    metroNight.value=sky.night;
     if(watching && !launch.active) leaveLaunchView();
     clockH = lapse ? lapse.hour : (clockH + dt * 24 / DAY_SECONDS) % 24;
     const focus = focusPos();
@@ -949,6 +967,8 @@ async function boot() {
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
     waterClock.update(clockH,time,focus);
+    places.metroClocks.update(clockH);
+    places.starlight(time);
     waterworks.update(time,focus);
     fountain.update(time,focus);
     boats.update(time);

@@ -104,13 +104,19 @@ function createWatercraft(grid,start,dims,model,blockers) {
     for (const [lf, ls] of samples) {
       const px = x + fx * lf + rx * ls, pz = z + fz * lf + rz * ls;
       if (waterSurfaceAt(px, pz) - getHeight(px, pz) < draft) return false;   // 水太浅，会搁浅
-      if (grid.deckAt(px,pz)>-Infinity) return false;                              // 码头、栈桥、礁石
+      const deck=grid.deckAt(px,pz);
+      if (deck>-Infinity && deck-waterSurfaceAt(px,pz)<14) return false;
     }
     // 中央船体也不能穿过窄桥墩；首尾逐渐收窄。
     for(let i=-3;i<=3;i++) {
       const d=i*(HL-0.75)/3, r=Math.min(HW,HL-Math.abs(d));
       const u=x+fx*d, v=z+fz*d;
-      if(parkedOverlap(blockers,u,v,r) || grid.top(u,v,r,waterSurfaceAt(u,v)-draft)>-Infinity) return false;
+      const level=waterSurfaceAt(u,v);
+      // 高桥下按船身和桅杆的高度带碰撞，仍然拦截桥墩、低桥和码头。
+      const underBridge=Math.abs(u-CREEK_BRIDGE.x)<30 && Math.abs(v-CREEK_BRIDGE.z)<104;
+      const cave=Math.abs(u-QINGXI_CAVE.x)<54 && Math.abs(v-QINGXI_CAVE.z+30)<52;
+      const ceiling=underBridge||cave?level+12:Infinity;
+      if(parkedOverlap(blockers,u,v,r) || grid.top(u,v,r,level-draft,ceiling,false,cave)>-Infinity) return false;
     }
     return true;
   }

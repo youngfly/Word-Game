@@ -2,7 +2,7 @@
 
 // 只在调用时读取模型。同步建场景和生成碰撞不依赖下载结果。
 const GameModels = (() => {
-  const ids = new Set(['trex_walk','qiniandian']);
+  const ids = new Set(['trex_walk']);
   const cache = new Map();
 
   // 本地、静态服务器和 GitHub Pages 都只请求打包好的脚本。

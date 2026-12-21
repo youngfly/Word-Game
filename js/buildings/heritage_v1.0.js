@@ -1,4 +1,4 @@
-/* 西南石像岛、雨林阶梯神庙和高地石城。局部 +Z 为正门。 */
+/* 火山岛北岸摩艾、雨林阶梯神庙和高地石城。局部 +Z 为正门。 */
 'use strict';
 
 // 世界坐标石材，按主法向选取纹理平面，倾斜台基和石屋共用。远景逐渐滤去细缝。
@@ -46,10 +46,24 @@ function buildRapaNui(b,scene,s) {
   b.at(s.x,s.h,s.z);
   b.add(frustumGeo(145,15,140,10,2.25),basalt);
   const detail=b.detail();
-  for(let row=0;row<3;row++) for(let i=0;i<62;i++) {
-    const x=(i-30.5)*2.28+(row%2)*0.81;
-    detail.box(2.22,0.71,1.28,x,row*0.74,7.02-0.81*row,
-      basalt.clone().multiplyScalar(0.63+rng()*0.92),rng()*0.18);
+  const weather=mulberry32(5321);
+  // 顺着台基的收分逐层砌石，两面的缝隙错开，压顶石略挑出。
+  for(const side of [-1,1]) for(let row=0;row<4;row++) {
+    const half=71.7-row*.55,cap=row===3;
+    for(let left=-half;left<half;) {
+      let right=Math.min(half,left+1.35+weather()*2.15);
+      if(half-right<1) right=half;
+      detail.bevel(right-left-.028,cap ? .37 : .64,cap?1.44:1.14,(left+right)/2,
+        row*.64-.015,side*(7.19-row*.71+weather()*.11),
+        basalt.clone().multiplyScalar((cap?1.13:.72)+weather()*.58));
+      left=right;
+    }
+  }
+  // 石台前铺设由大到小的卵石，向草地渐疏。
+  for(let row=0;row<8;row++) for(let x=-71;x<71;x+=.85+weather()*.5) {
+    if(weather()<.012*row*row) continue;
+    detail.ball(.43+weather()*.19,x,-.08,7.78+row*.76+weather()*.24,
+      basalt.clone().multiplyScalar(.68+weather()*.97),1.22,.42,.92,0);
   }
   // 横截面从肩、颈延伸到后脑。面部在同一连续表面压出眼窝，抬高眉弓、鼻嵴、鼻翼和薄唇。
   const sections=[
@@ -67,32 +81,44 @@ function buildRapaNui(b,scene,s) {
     const yaw=0.09*(rng()-0.5), width=0.9+0.21*rng(),hat=i===11;
     const stone=col([0x756044,0x88765d,0x635447,0x81705a,0x685746][i%5]);
     group.at(s.x+x,y,z,yaw);
-    const sculpt=new GeoBuilder(), N=64;
+    const sculpt=new GeoBuilder(), N=72;
+    const jaw=.91+.16*weather(), noseLength=.86+.27*weather();
+    const eyeLevel=8.33+.16*weather(), lipLevel=6.26+.2*weather();
+    const browDepth=.33+.16*weather(), wear=.016+.035*weather();
+    const handSurface=(u,v)=>.07+1.13*Math.sqrt(Math.max(0,1-(u/1.69)**2))-.12*(1.4-v);
     let previous;
     for(let j=0;j<sections.length-1;j++) {
-      const a=sections[j],p=sections[j+1],steps=Math.ceil((p[0]-a[0])/(a[0]>5?0.069:0.25));
+      const a=sections[j],p=sections[j+1],steps=Math.ceil((p[0]-a[0])/(a[0]>5 ? .058 : .18));
       for(let step=0;step<=steps;step++) {
         if(j && !step) continue;
         const [v,rx,rz,offset]=a.map((n,l)=>lerp(n,p[l],step/steps));
         const ring=[];
         for(let m=0;m<N;m++) {
-          const t=m*2*Math.PI/N,u=rx*Math.sin(t),w=Math.abs(u);
-          let depth=offset+rz*Math.cos(t),shade=1;
+          const t=m*2*Math.PI/N,u=rx*Math.sin(t)*(1+(jaw-1)*bell((v-5.9)/.85)),w=Math.abs(u);
+          let depth=offset+rz*Math.cos(t),shade=.73+.27*smoothstep(0,.95,v);
           const f=smoothstep(0.04,0.65,Math.cos(t));
           if(v>5.25) {
-            const eye=bell((w-0.57)/0.39)*bell((v-8.38+0.22*w)/0.33);
-            const brow=bell((v-8.86+0.36*w)/0.29);
-            const nose=bell(u/(0.225+0.08*(8.7-v)))*smoothstep(6.94,7.17,v)*(1-smoothstep(8.57,8.98,v));
-            const lip=v-6.35+0.21*w*w, mouth=bell(lip/0.054)*bell(u/0.56);
-            depth+=f*(0.38*brow-0.39*eye+nose*(0.42+(8.58-v)*0.29)
+            const socket=v-eyeLevel+.22*w;
+            const eye=bell((w-.58)/.41)*bell(socket/.32);
+            const brow=bell((socket-.46+.14*w)/.26);
+            const nose=bell(u/(.215+.078*(8.7-v)))*smoothstep(6.94,7.17,v)*(1-smoothstep(8.57,8.98,v));
+            const lip=v-lipLevel+.26*w*w, mouth=bell(lip/.059)*bell(u/.61);
+            const nostril=bell((v-7.074)/.078)*bell((w-.255)/.105);
+            const chin=bell((v-5.76)/.24)*bell(u/.78);
+            depth+=f*(browDepth*brow-.41*eye+nose*noseLength*(.42+(8.58-v)*.29)
+              +.12*chin-.13*nostril-.061*bell(u/.095)*bell((v-6.78)/.21)
               +0.26*bell((w-0.31)/0.19)*bell((v-7.13)/0.18)
               +bell(u/0.53)*(0.19*bell((lip-0.1)/0.126)+0.12*bell((lip+0.1)/0.115))
               -0.096*mouth+0.13*bell((w-0.78)/0.36)*bell((v-7.6)/0.5));
-            shade-=f*(eye*0.65+mouth*0.66+0.47*bell((v-7.05)/0.093)*bell((w-0.25)/0.126));
+            shade-=f*(eye*.69+mouth*.72+.55*nostril+.16*bell((v-5.5)/.12));
           } else {
-            depth+=f*(0.12*bell((w-0.71)/0.54)*bell((v-3.63)/0.45)-0.07*bell(u/0.09)*bell((v-1.36)/0.12));
+            const collar=bell((v-4.18-.19*w)/.14)*bell((w-.7)/.65);
+            const arm=bell((w-1.36)/.1)*smoothstep(1,1.8,v)*(1-smoothstep(3.5,4.3,v));
+            depth+=f*(.095*collar-.092*arm+.12*bell((w-.71)/.54)*bell((v-3.63)/.45)-.09*bell(u/.11)*bell((v-1.36)/.12));
+            shade-=f*(.29*arm+.17*bell((v-3.23)/.12)*bell((w-.71)/.55));
           }
-          ring.push([u*width,v,depth+0.047*(vnoise(3*u+i,3*v)-0.5),shade]);
+          const grain=vnoise(3*u+i,3*v)-.5;
+          ring.push([u*width,v,depth+wear*grain,shade*(1+.14*grain)]);
         }
         if(previous) for(let m=0;m<N;m++) {
           const next=(m+1)%N, q=ring[m],tint=stone.clone().multiplyScalar((q[3]+previous[m][3])*0.5);
@@ -101,6 +127,7 @@ function buildRapaNui(b,scene,s) {
         previous=ring;
       }
     }
+    for(let m=1;m<N-1;m++) sculpt.tri(previous[0],previous[m],previous[m+1],stone);
     const line=(points,r,color=stone)=>sculpt.add(new THREE.TubeGeometry(
       new THREE.CatmullRomCurve3(points.map(([u,v,w])=>new THREE.Vector3(u*width,v,w))),12,r,7,false),color);
     for(const side of [-1,1]) {
@@ -108,16 +135,31 @@ function buildRapaNui(b,scene,s) {
       sculpt.ball(1,ear,7.73,-0.21,stone,0.17,1.21,0.4,2);
       sculpt.ball(1,ear+side*0.122,7.81,-0.18,stone.clone().multiplyScalar(0.53),0.065,0.91,0.23);
       line([[1.22*side,6.74,-0.04],[1.27*side,8.45,0.04],[1.22*side,8.79,-0.27],[1.23*side,8.32,-0.5],[1.25*side,6.68,-0.31]],0.078);
-      line([[side*1.39,4.07,0.21],[side*1.56,3.34,0.33],[side*1.55,1.51,0.39],[side*1.29,0.89,0.62],[side*0.93,0.69,0.84]],0.205);
+      line([[side*1.39,4.07,.43],[side*1.56,3.34,.4],[side*1.55,1.51,.46],[side*1.29,.89,.68],[side*.99,.72,.84]],.218);
       for(let n=0;n<5;n++) {
-        const h=0.54+0.104*n;
-        line([[side*1.15,h+0.09,0.72],[side*0.78,h-0.071,0.973],[side*(0.27+0.058*Math.abs(2-n)),h-0.25,1.016]],0.057);
+        const h=.53+.113*n,tip=.23+.056*(2-n)**2;
+        line([[1.12,h+.07],[.84,h-.028],[.64,h-.12],[tip,h-.19]].map(
+          ([u,v])=>[side*u,v,handSurface(u,v)+.018]),.066);
       }
     }
     if(hat) {
       const red=col(0x873f2b);
-      sculpt.cyl(1.58,1.44,1.97,0,9.71,-0.03,red,27);
-      sculpt.cyl(0.91,1.01,0.4,0,11.67,-0.04,red,21);
+      // 红色火山渣石冠，磨圆下缘，顶部收成偏心的发髻。
+      let last;
+      for(const [h,r] of [[9.68,1.31],[9.8,1.48],[11.42,1.56],[11.61,1.46],[11.68,1.02],[11.98,.91],[12.07,.79],[12.07,0]]) {
+        const rim=[];
+        for(let n=0;n<36;n++) {
+          const t=n*Math.PI/18,radius=r*(1+.018*Math.sin(5*t)+.012*Math.sin(9*t+h));
+          rim.push([radius*Math.sin(t)+.045*(h-10),h,-.04+radius*Math.cos(t)*.96]);
+        }
+        if(last) for(let n=0;n<36;n++) {
+          const m=(n+1)%36,tint=red.clone().multiplyScalar(.82+.3*weather());
+          if(r) panel(sculpt,last[n],last[m],rim[m],rim[n],tint);
+          else sculpt.tri(last[n],last[m],rim[n],tint);
+        }
+        else for(let n=0;n<36;n++) sculpt.tri(rim[n],[0,h,0],rim[(n+1)%36],red);
+        last=rim;
+      }
     }
     const geom=sculpt.geometry();
     const color=geom.attributes.color.array;
@@ -127,12 +169,6 @@ function buildRapaNui(b,scene,s) {
     b.collision.at(s.x+x,y,z,yaw).cyl(k*1.08,k*1.52,(hat?12.1:9.85)*k,0,0,0,basalt,10);
   }
   relicMesh(scene,group,'汤加里基 · 十五尊摩艾',0);
-  // 岸边的黑色火山岩和石台前的碎石铺地。
-  for(let i=0;i<2100;i++) {
-    const x=RAPA.x+(rng()*734-367)*WORLD_SCALE,z=RAPA.z+(rng()*512-256)*WORLD_SCALE,h=getHeight(x,z);
-    if(h<-3.4 || h>8.7 || (z>RAPA.z && Math.abs(x-RAPA.x)<70)) continue;
-    b.at(x,h-0.55,z).ball(1+rng()*3.1,0,0,0,basalt,1.4,0.69,1,0);
-  }
   // 风化浮石与旱草成簇，石台正前方保留一条平坦通路。
   const tufts=[],grass=new GeoBuilder();
   for(let j=0;j<12;j++) {
@@ -140,9 +176,10 @@ function buildRapaNui(b,scene,s) {
     grass.tri([r*u-0.08*v,0,r*v+0.08*u],[r*u+0.08*v,0,r*v-0.08*u],
       [u*(r+0.35),0.49+0.61*rng(),v*(r+0.35)],col(j%3===0?0xcbac57:0x87933d));
   }
-  for(let i=0;i<540;i++) {
-    const x=RAPA.x+(rng()*690-345)*WORLD_SCALE,z=RAPA.z+(rng()*458-229)*WORLD_SCALE;
-    if(getHeight(x,z)<6 || (Math.abs(x-s.x)<79 && Math.abs(z-s.z)<14)) continue;
+  for(let i=0;i<58;i++) {
+    const x=s.x+rng()*244-122,z=s.z+rng()*146-73;
+    if(getHeight(x,z)<6 || (Math.abs(x-s.x)<79 && z>s.z-14 && z<s.z+20)
+      || (z>s.z && Math.abs(x-s.x)<15)) continue;
     if(Math.abs(x-s.x)>80 && rng()<0.38)
       b.at(x,getHeight(x,z)-0.35,z).ball(0.91+rng()*2.1,0,0,0,basalt,1.6,0.73,1,0);
     for(let j=0;j<16;j++) {
@@ -151,7 +188,6 @@ function buildRapaNui(b,scene,s) {
     }
   }
   scatter(scene,grass.geometry(),windBend(MAT.clone(),true),tufts,[],null,440);
-  for(let i=0;i<680;i++) detail.ball(0.18+rng()*0.54,rng()*147-73,0,7.5+rng()*4,basalt,1.35,0.56,1,0);
 }
 
 // 按比例放大到游戏角色的步幅。每面九层斜壁、凹龛、连续压顶和独立石阶。

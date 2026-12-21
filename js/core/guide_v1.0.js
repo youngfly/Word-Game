@@ -5,22 +5,25 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
   const places = {
     castle:['🏰','从山脚抬头看城墙和塔楼，登高可俯瞰山下的集镇。'],
     town:['🕰️','在集市寻找钟楼，再沿街走到教堂。'],
-    village:['🏘️','乡间住宅散布在林地边缘，向北可见风车。'],
+    village:['🏘️','八种小别墅环绕老井错落分布，沿着木作山墙和陶瓦拱廊向北可见风车。'],
     windmill:['🌬️','风车立在村庄和小镇之间的坡地上。'],
     rome:['🏛️','沿着引水桥寻找古城的神庙、凯旋门和椭圆斗兽场。'],
     lakeVillage:['🏡','镜湖西岸的一排木屋，隔湖可望见火箭发射塔。'],
     launch:['🚀','按 H 观测发射，留意廊桥收回、发动机点火和升空后的尾迹。'],
-    pagoda:['🛕','中式建筑群西院的宝塔，沿南侧坡道可到园林月洞门。'],
+    research:['📡','发射塔东侧的航天研究中心。两翼实验楼通过空中连廊连接飞控大厅，从双天线之间向西可望见火箭。'],
+    metro:['🏙️','沿中央大道穿过四座街心花园，登高看玻璃塔楼与阶梯式尖顶。沿支路出城，低层商铺逐渐过渡到庭院别墅、果园和农田。'],
+    pagoda:['🛕','沿南侧坡道可到园林月洞门，向北望去，青溪峰林的石峰在塔后层层展开。'],
     garden:['🏮','听荷堂两侧是听松池和映枫池。出月洞门，沿青石路往东，可到祈年殿南面的涵月池石桥。'],
     qiniandian:['🔵','沿圜坛仰望三重蓝瓦屋檐，近看和玺彩画与匾额。'],
     haiyan:['⛲','海晏堂前排列着十二生肖，正午可看兽首一起喷水。'],
     dashuifa:['⛲','远瀛观前的喷泉群，找找十狗逐鹿和十三级喷水塔。'],
-    japan:['🏯','跨过护城河，沿樱花御道游览枯山水、池泉、苔庭和神社。'],
+    japan:['🏯','城下町三面环河，南桥旁有茶屋、团子铺和番所，沿岸可见旅笼、钱汤、酒藏与陶房。过桥入城游览枯山水、池泉与神社，再从北桥进入千本鸟居林道。'],
     inari:['⛩️','朱红鸟居沿白笠山南坡折返，尽头是石狐守候的奥社。'],
     machu:['🧱','梯田环绕山脊上的石城，沿台阶寻找太阳神殿。'],
-    moai:['🗿','十五尊摩艾面向岛内，其中一尊戴着红色石冠。'],
+    moai:['🗿','火山岛北岸，十五尊摩艾背海面向火山，其中一尊戴着红色石冠。'],
     maya:['🐍','从蛇头之间登上九层台基，顶端坐落着一座神庙。'],
     mesa:['🪨','石城建在赤岩峡谷的台地上，崖壁下方是河谷。'],
+    starlight:['🎡','从镜湖新城西郊环路向南，穿过电影街和地球喷泉广场，沿花园大道前往星冠城堡。两侧可以看到摩天轮和过山车。'],
     farm:['🌾','沿谷仓和筒仓旁的田埂走，可以找到小麦、玉米和南瓜藤。'],
     runway:['🛫','跑道旁有机库与塔台，靠近停放的载具按 F 使用。'],
     harbor:['⚓','码头连接仓库和栈桥，轮船停靠在港内。'],
@@ -41,23 +44,36 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     board:'↑ 蹬板，左右压刃，空格刹车。离开雪区自动收板。',
     plane:'↑ 拉升，↓ 俯冲，Shift 加速，F 降落。',
     car:'↑ 前进，↓ 制动或倒车，Shift 加速，空格刹车。',
-    moto:'按住 Shift 加速，车尾会喷出尾焰。',
+    moto:'按住前进键和 Shift 加速，车尾会喷出尾焰。',
     jetboat:'用方向键转弯，Shift 加速。遇到浅滩请绕行。',
     ship:'需要较深的水域，进港时提前按空格减速。',
     heli:'↑↓ 控制高度，Shift 前进，空格后退，F 落地。',
     horse:'↑ 前进，↓ 后退，Shift 奔跑，空格停下。'
   };
-  const rides = vehicles.map(v=>({...v,tag:v.id==='board'?'雪地装备':'可召唤',text:v.rule+'。'+tips[v.id]}));
+  const rides = vehicles.map(v=>({...v,tag:v.id==='board'?'雪地装备':'可召唤',text:tips[v.id]}));
   rides.push(
     {icon:'🪂',name:'滑翔伞',tag:'自动装备',text:'从高处跳下时自动开伞。飞机或直升机离地至少 15 米时按 P 跳伞，落地自动收伞。'},
     {icon:'⛵',name:'湖上游船',tag:'观景',text:'在湖边可以观赏水上游船。想自己驾驶，可在岸边召唤摩托快艇。'}
   );
   const buildings=[], terrain=[];
   const natural = {
-    beach:['🏖️','海岸','沙带沿着海岸伸展，从浅水到外海，海色逐渐变深。'],
+    icefield:['🧊','冰原与冰川','沿云霁雪山北坡滑向冰原，三股冰流在海边汇成弧形冰岸。蓝冰断崖外散布着冰块，请在崖前刹车。'],
+    beach:['🏖️','椰林海岸','沿椰林走向海边，在潮线附近找找扇贝、螺壳、海星和圆润的卵石。'],
+  };
+  const buildingTags={
+    castle:'城堡',town:'城镇',village:'村落',windmill:'风车',rome:'古城',lakeVillage:'湖畔民居',
+    launch:'航天设施',research:'航天设施',metro:'城市',japan:'城郭',inari:'参道',
+    machu:'山城遗址',moai:'石像群',maya:'金字塔',mesa:'台地聚落',starlight:'主题乐园',
+    farm:'农庄',runway:'机场',harbor:'港口',jetDock:'码头',lighthouse:'航标',
+    desert:'吉萨高原',sphinx:'吉萨高原',karnak:'神庙',luxor:'神庙',simbel:'神庙',
+    mogao:'赤岩峡谷',longmen:'赤岩峡谷',yungang:'赤岩峡谷',mosque:'清真寺',savanna:'草原村寨'
   };
   for(const site of map.destinations) {
-    const {id,name,x,z}=site;
+    const {id,name}=site;
+    if(CITY_TOWERS.includes(site)) {
+      buildings.push({site,name,icon:site.icon,tag:'镜湖新城',text:site.text});
+      continue;
+    }
     if (id.startsWith('ski')) {
       terrain.push({site,name,icon:'🏔️',tag:'雪山',text:SNOW_PEAKS[SKI_STARTS.indexOf(site)]===FUJI
         ?'白笠山的圆锥形山体覆盖着连片白雪。按 F 穿板，沿雪坡下滑。'
@@ -67,21 +83,34 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
       terrain.push({site,name,icon,tag,text});
     } else {
       const [icon,text]=places[id]||['📍',name];
-      buildings.push({site,name,icon,tag:districtAt(x,z).name,text});
+      const tag=site.court?CHINA_COURT.name:buildingTags[id]||'地标';
+      buildings.push({site,name,icon,tag,text});
     }
   }
   GIZA.forEach((p,i)=>buildings.push({
     name:p.name,icon:'🔺',tag:'吉萨高原',site:{...p,arrivalRadius:p.base/2+26},
     text:'塔高约 '+p.height.toFixed(1)+' 米。'+['三座中最大的一座，位于金字塔群东北端。','位于三座金字塔中间，向东北能望见胡夫金字塔。','位于西南端，规模最小，从这里可以回望另外两座金字塔。'][i]
   }));
+  for(const site of METRO_PLACES) buildings.push({name:site.name,icon:site.icon,site,tag:'镜湖新城',text:site.text});
   const avenue={name:'狮身像大道',x:AVENUE.x,z:AVENUE.z,arrivalRadius:5};
-  buildings.push({name:avenue.name,icon:'🦁',tag:'非洲',site:avenue,text:'沿着两排石像向北通往卡纳克神庙，向南可到卢克索神庙。'});
+  buildings.push({name:avenue.name,icon:'🦁',tag:'神庙大道',site:avenue,text:'沿着两排石像向北通往卡纳克神庙，向南可到卢克索神庙。'});
   function landscape(point, name, icon, tag, text, radius=18) {
     terrain.push({name,icon,tag,text,site:{x:point.x,z:point.z,name,arrivalRadius:radius}});
   }
-  LAKES.forEach((lake,i)=>landscape(lake,lake.name,'💧','湖泊',i
-    ?'白色的湖上清真寺坐落在湖心，湖水从南岸继续奔向大海。'
-    :'湖水从北侧雪山流入，向南进入赤岩峡谷。东西两岸分别是发射塔和湖畔小屋。',lake.r*1.12));
+  for(const lake of LAKES) {
+    if(lake===SOURCE_LAKE) {
+      landscape(lake,lake.name,'🏞️','高原湖泊','云霁雪山的融水汇聚于此，从东南岸流出，经过镜湖、赤岩峡谷和翡翠湖，最后汇入海湾。',lake.r*.94);
+    } else landscape(lake,lake.name,'💧','湖泊',lake===LAKES[1]
+      ?'白色的湖上清真寺坐落在湖心，湖水从南岸继续奔向大海。'
+      :'湖水从北侧雪山流入，向南进入赤岩峡谷。东西两岸分别是发射塔和湖畔小屋。',lake.r*1.12);
+  }
+  landscape({x:KARST.x-102,z:KARST.z-233},KARST.name,'⛰️','喀斯特','青溪从北往南流，在山寺后绕过主峰，再折向东侧峡口。乘船穿过高桥，沿河出海就能看到翠屿湾。',0);
+  terrain.push({name:SEA_KARST.name,icon:'🏝️',tag:'海上喀斯特',
+    text:'青溪入海口外，石灰岩孤峰和双峰从碧海中升起。可在小滩召唤快艇，沿岛间水道向东驶入外海。',
+    site:{...SEA_KARST.landing,name:SEA_KARST.name,arrivalRadius:0,ang:-Math.PI/2}});
+  terrain.push({name:FJORD.name,icon:'🏔️',tag:'冰川峡湾',
+    text:'云霁冰原西端，峡湾沿北岸弯向东北。由外海驶入，穿过雪岭与冰崖间的深水道，便能抵达内湾。',
+    site:{...FJORD.landing,name:FJORD.name,arrivalRadius:0,ang:Math.PI}});
   landscape(STEPPE,STEPPE.name,'🌼','草甸','高地上野花与草叶交错，山脊上可以找到马丘比丘。');
   landscape(SAVANNA,SAVANNA.name,'🌾','草原','树木间隔开阔，风吹过时能看到草浪掠过村寨。');
   landscape(JUNGLE,'热带雨林','🌴','森林','浓密树冠包围玛雅金字塔，林中偶尔响起雷声。');
@@ -92,9 +121,9 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
   ][i]));
   landscape(CANYON,CANYON.name,'🏜️','峡谷','河道切过层叠的红色岩壁，连接镜湖与翡翠湖。');
   landscape(DESERT,'吉萨沙丘','🐪','沙漠','近看沙粒和风积波纹，强风会把地面的沙尘卷起。',280);
+  terrain.push({name:YARDANG.name,icon:'🏜️',tag:'雅丹地貌',site:YARDANG,
+    text:'吉萨东侧的风蚀岩群。沿谷地穿过赭红岩塔和层叠的土垄，可以看到迎风陡壁和渐低的长尾。'});
   landscape(VOLCANO,'火山岛','🌋','离岛','主岛东北方的火山岛。按 E 触发喷发，在山脚观察火山口。',VOLCANO.r+45);
-  const [x,z]=RIVER_SEGS[0][0];
-  landscape({x,z},'雪山河源','🏞️','河流','从云霁雪山顺流而下，经过镜湖、赤岩峡谷和翡翠湖，最后汇入海湾。',RIVER_HW+14);
   terrain.push(
     {name:'近海与深海',icon:'🌊',tag:'海洋',text:'沿岸浅水明亮，外海偏深蓝。轮船适合驶向深水，快艇可以探索较窄的水道。'},
     {name:'平原草地',icon:'🌱',tag:'平原',text:'道路和建筑之间生长着矮草与小花，可步行或骑马穿过。'}
@@ -131,13 +160,13 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     ['willow','🌿','垂柳','水岸乔木','枝叶从树冠边缘低垂下来，沿河岸、湖畔和园林水边都能找到。'],
     ['acacia','🌳','金合欢','草原乔木','树干向外分叉，扁平的树冠像一把撑开的伞。'],
     ['datePalm','🌴','椰枣树','吉萨绿洲','在沙漠泉眼周围成簇生长，弯垂的羽状长叶下挂着金橙色果串。'],
-    ['palm','🌴','椰子树','海岸棕榈','树干带有一圈圈环纹，长叶从顶端向外弯成两层弧线。'],
+    ['palm','🌴','椰子树','海岸棕榈','沙滩上常见成片的椰林。树干带有环纹，细长的羽叶从树冠向四周层层垂下。'],
     ['jungle','🌴','雨林乔木','热带雨林','粗壮的树干托起宽大的树冠，抬头可以看到垂下的藤蔓。',14],
     ['bush','🌺','开花灌木','热带雨林','在高大乔木下寻找低矮的绿丛，枝头点缀着粉红和黄色的花。',5],
     ['cherry','🌸','山野樱树','观花乔木','粉色花簇散布在林缘，天守阁与中式园林外围都能遇见。'],
     ['sakuraWhite','💮','白樱','天守阁','浅白花簇与城墙相映。站在树下，可以看到白色花瓣随风飘落。'],
     ['sakuraPink','🌸','粉樱','天守阁','沿御道和护城河分布，粉色落花会随风飘向路面与水面。'],
-    ['bamboo','🎋','竹子','北门竹林','从中式建筑群北门沿石径入林，可以看到成片竹梢随风摇动。',0],
+    ['bamboo','🎋','竹子','环院竹林','密竹沿中式建筑群四面院墙生长。穿过北门，沿石径走进北门竹林，可以看到竹梢随风摇动。',0],
     ['lotus','🪷','荷花','水生植物','中式园林九曲桥旁，圆形荷叶浮在池面，粉色花朵高出叶片。',6],
     ['grass','🌱','平原青草','草本植物','走近草地可以看清一簇簇细长的草叶，风吹过时叶尖会弯向一侧。',2],
     ['savannaGrass','🌾','稀树草原草丛','草本植物','开阔草原上的草叶偏黄绿，远看时成片起伏，形成草浪。',2],
@@ -167,35 +196,85 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
   ];
   const panel=$('bag'), nav=$('guideNav'), grid=$('bagGrid'), action=$('bagYes');
   const detail=$('bagAsk'), locator=$('guideLocator');
-  let selected, pressed, entries;
+  const search=$('guideSearch'), save=$('guideSave'), count=$('guideCount');
+  const catalog=tabs.flatMap(([,category,list])=>list.map(entry=>{
+    const alias=entry.name===KARST.name?'桂林':entry.name===SEA_KARST.name?'下龙湾':'';
+    const keywords=[entry.name,category,entry.tag,entry.rule,entry.text,alias].join(' ').toLowerCase();
+    return {entry,category,keywords,key:category+'/'+(entry.key||entry.id||entry.name)};
+  }));
+  const storageKey='youngfly.guide.favorites';
+  const favorites=new Set();
+  try {
+    const stored=JSON.parse(window.localStorage.getItem(storageKey)||'[]');
+    if(Array.isArray(stored)) for(const {key} of catalog) if(stored.includes(key)) favorites.add(key);
+  } catch {} // 存储不可用时仍可在本局收藏
+  const savedTab=tabs.length;
+  tabs.push(['⭐','收藏',[],'在任意分类选择条目，点击「☆ 收藏」即可加入这里。']);
+  let selected, pressed, entries, active=0;
   function describe(title,text) {
     detail.innerHTML='<b>'+title+'</b>'+text;
   }
-  function showTab(index) {
-    const [,title,items,hint]=tabs[index];
-    entries=items;
-    selected=pressed=null;
+  function drawNav() {
     nav.innerHTML=tabs.map(([icon,name,list],i)=>
-      '<button data-tab="'+i+'" aria-pressed="'+(i===index)+'"><span>'+icon+'</span>'+name+'<small>'+list.length+'</small></button>'
+      '<button data-tab="'+i+'" aria-pressed="'+(!search.value.trim() && i===active)+'"><span>'+icon+'</span>'+name+'<small>'+(i===savedTab?favorites.size:list.length)+'</small></button>'
     ).join('');
-    const dressing=items===wardrobe.items;
+  }
+  function showTab(index) {
+    active=index;
+    search.value='';
+    render();
+  }
+  function render() {
+    const [,title,items,hint]=tabs[active];
+    const query=search.value.trim().toLowerCase();
+    const mixed=!!query || active===savedTab;
+    entries=query ? catalog.filter(c=>c.keywords.includes(query))
+      .sort((a,b)=>Number(b.entry.name.toLowerCase().includes(query))-Number(a.entry.name.toLowerCase().includes(query)))
+      : catalog.filter(c=>active===savedTab ? favorites.has(c.key) : c.category===title);
+    selected=pressed=null;
+    drawNav();
+    const dressing=!mixed && items===wardrobe.items;
     if(dressing) grid.classList.add('dressing');
     else grid.classList.remove('dressing');
-    grid.innerHTML=items.map((entry,i)=>{
-      const picture=dressing?'<canvas width="320" height="208"></canvas>':'<span>'+entry.icon+'</span>';
-      return '<button data-entry="'+i+'" aria-pressed="'+(dressing && entry.key===wardrobe.current)+'">'+picture+
-        '<b>'+entry.name+'</b><small>'+entry.tag+'</small></button>';
-    }).join('');
-    if(dressing) {
-      pressed=grid.querySelector('[aria-pressed=true]');
-      wardrobe.preview(grid);
-    }
+    grid.innerHTML=entries.map(({entry,category,key},i)=>{
+      const outfit=wardrobe.items.indexOf(entry);
+      const picture=outfit>=0?'<canvas data-outfit="'+outfit+'" width="320" height="208"></canvas>':'<span>'+entry.icon+'</span>';
+      const worn=outfit>=0 && entry.key===wardrobe.current;
+      return '<button data-entry="'+i+'" data-saved="'+favorites.has(key)+'" data-worn="'+worn+'" aria-pressed="false">'+picture+
+        '<b>'+entry.name+'</b><small>'+(mixed?category+' · ':'')+entry.tag+'</small></button>';
+    }).join('') || '<p class="empty">'+(query?'没有找到匹配项，试试更短的关键词。':hint)+'</p>';
+    if(entries.some(c=>wardrobe.items.includes(c.entry))) wardrobe.preview(grid);
     grid.scrollTop=0;
-    describe(title+' · '+items.length+' 项',index===3 && $('daynight').textContent
-      ? '当前：'+$('daynight').textContent+'。'+hint : hint);
+    count.textContent=(query?'搜索结果':title)+' · '+entries.length+' 项';
+    describe(mixed?'全图鉴':title,mixed?'选择条目查看详情，点击套装会立即换装。':
+      active===3 && $('daynight').textContent ? '当前：'+$('daynight').textContent+'。'+hint : hint);
+    save.classList.add('hidden');
     action.classList.add('hidden');
     locator.classList.add('hidden');
   }
+  search.addEventListener('input',render);
+  function updateStar() {
+    const saved=favorites.has(selected.key);
+    pressed.setAttribute('data-saved',saved);
+    save.setAttribute('aria-pressed',saved);
+    save.textContent=saved?'★ 已收藏':'☆ 收藏';
+    save.classList.remove('hidden');
+  }
+  save.addEventListener('click',()=>{
+    if(!selected) return;
+    if(!favorites.delete(selected.key)) favorites.add(selected.key);
+    let persisted=true;
+    try { window.localStorage.setItem(storageKey,JSON.stringify([...favorites])); }
+    catch { persisted=false; }
+    if(active===savedTab && !search.value.trim()) {
+      render();
+      (grid.firstElementChild||search).focus();
+    } else {
+      updateStar();
+      drawNav();
+    }
+    if(!persisted) count.textContent+=' · 收藏更改仅本局有效';
+  });
   const guide={
     get visible() { return !panel.classList.contains('hidden'); },
     toggle() {
@@ -222,9 +301,15 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
     pressed=btn;
     pressed.setAttribute('aria-pressed','true');
     selected=entries[btn.dataset.entry];
-    const {name,rule,text,site,id}=selected;
-    if(entries===wardrobe.items) {
-      wardrobe.equip(selected);
+    updateStar();
+    const {entry}=selected;
+    const {name,rule,text,site,id}=entry;
+    if(wardrobe.items.includes(entry)) {
+      action.classList.add('hidden');
+      locator.classList.add('hidden');
+      wardrobe.equip(entry);
+      grid.querySelectorAll('[data-worn=true]').forEach(b=>b.setAttribute('data-worn','false'));
+      btn.setAttribute('data-worn','true');
       describe('已穿戴 · '+name,text);
       return;
     }
@@ -234,13 +319,13 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
       map.drawLocator(locator,site);
     } else locator.classList.add('hidden');
     if(site || id) {
-      action.textContent=entries===plants || entries===animals?'前往观察':site?'前往':id==='board'?'穿上':'召唤';
+      action.textContent=plants.includes(entry) || animals.includes(entry)?'前往观察':site?'前往':id==='board'?'穿上':'召唤';
       action.classList.remove('hidden');
     } else action.classList.add('hidden');
   });
   action.addEventListener('click',()=>{
     if(!selected) return;
-    const {site,id}=selected;
+    const {site,id}=selected.entry;
     if(site) {
       guide.toggle();
       travel(site);
@@ -249,8 +334,9 @@ function createGuide($, vehicles, map, summon, travel, samples, trexSite, wardro
   $('guideClose').addEventListener('click',()=>guide.toggle());
   panel.addEventListener('keydown',e=>{
     if(e.key!=='Tab') return;
-    const first=$('guideClose');
-    const last=action.classList.contains('hidden') ? grid.lastElementChild : action;
+    const first=search;
+    const last=!action.classList.contains('hidden') ? action : !save.classList.contains('hidden') ? save :
+      grid.lastElementChild || nav.lastElementChild;
     if(e.shiftKey ? e.target===first : e.target===last) {
       e.preventDefault();
       (e.shiftKey ? last : first).focus();

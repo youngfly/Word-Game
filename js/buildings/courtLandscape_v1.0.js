@@ -41,10 +41,16 @@ function courtStoneMaterial() {
 function buildCourtStones(scene) {
   const g=new GeoBuilder(),c=CHINA_COURT;
   const base=col(0xb5b8ae),rim=col(0x596461),cream=col(0xe2d8bc);
+  // 沿青石铺地的外沿封边，内圈与台基相接，保留原有铺装和通行高度。
+  function edge(a,b) {
+    const foot=([x,,z])=>[x,Math.min(-.1,getHeight(g.ox+x,g.oz+z)-g.oy-.18),z];
+    panel(g,a,foot(a),foot(b),b,rim);
+  }
   function plaza(s,w,d,y,dx=0,dz=0) {
     g.at(s.x+dx,s.h+y,s.z+dz);
     const rect=(u,v)=>[[-u,0,-v],[-u,0,v],[u,0,v],[u,0,-v]];
     let outer=rect(w/2,d/2),offset=0;
+    for(let i=0;i<4;i++) edge(outer[i],outer[(i+1)%4]);
     for(const [width,tint] of [[.39,rim],[.22,cream],[.14,rim]]) {
       offset+=width;
       const inner=rect(w/2-offset,d/2-offset);
@@ -57,10 +63,14 @@ function buildCourtStones(scene) {
     panel(g,...outer,base);
   }
   function round(s,r,inner,y) {
+    const outerRadius=r;
     g.at(s.x,s.h+y,s.z);
     for(const [width,tint] of [[.46,rim],[.22,cream],[.14,rim],[r-inner-.82,base]]) {
       const pt=(i,k)=>[k*Math.sin(i*Math.PI/64),0,k*Math.cos(i*Math.PI/64)];
-      for(let i=0;i<128;i++) panel(g,pt(i,r),pt(i+1,r),pt(i+1,r-width),pt(i,r-width),tint);
+      for(let i=0;i<128;i++) {
+        if(r===outerRadius) edge(pt(i,r),pt(i+1,r));
+        panel(g,pt(i,r),pt(i+1,r),pt(i+1,r-width),pt(i,r-width),tint);
+      }
       r-=width;
     }
   }
@@ -76,6 +86,7 @@ function buildCourtStones(scene) {
   const mesh=g.mesh(courtStoneMaterial(),false);
   mesh.geometry.setAttribute('stonePaving',new THREE.Float32BufferAttribute(new Float32Array(g.p.length/3).fill(1),1));
   mesh.name='中式建筑群 · 五院青石铺地';
+  pavementIndex(scene).add(mesh.geometry.attributes.position.array);
   scene.add(mesh);
 }
 

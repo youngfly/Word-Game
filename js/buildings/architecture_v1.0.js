@@ -30,6 +30,18 @@ class BuildingBuilder extends SolidGeometry {
     this.decks.push({x:this.ox+c*x+s*z,z:this.oz+c*z-s*x,y:this.oy+y,
       hw:w/2,hl:l/2,range:(w+l)/2,c:Math.cos(this.ry+angle),s:Math.sin(this.ry+angle),slope});
   }
+  // 桩顶按桥面定位，桩底按旋转后的柱脚外缘取最低地面，伸入河床半米。
+  pile(radius,x,top,z,color,segments=6) {
+    const c=Math.cos(this.ry),s=Math.sin(this.ry);
+    const wx=this.ox+(c*x+s*z)*this.unit,wz=this.oz+(c*z-s*x)*this.unit;
+    let bed=getHeight(wx,wz);
+    for(let i=0;i<segments;i++) {
+      const a=this.ry+i*2*Math.PI/segments;
+      bed=Math.min(bed,getHeight(wx+radius*this.unit*Math.sin(a),wz+radius*this.unit*Math.cos(a)));
+    }
+    const bottom=Math.min(top-.5,(bed-.5-this.oy)/this.unit);
+    this.cyl(radius,radius,top-bottom,x,bottom,z,color,segments);
+  }
   pond(r) { this.ponds.push({x:this.ox,z:this.oz,r}); }
   plant(species,x,y,z,s,ry=0) {
     if(!this.plants.has(species)) this.plants.set(species,[]);
@@ -52,10 +64,11 @@ class BuildingBuilder extends SolidGeometry {
     const mat=windBend(new THREE.MeshLambertMaterial({vertexColors:true}));
     for(const [name,items] of this.plants) {
       const isBamboo=name==="bamboo";
-      if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items);
+      const batches=[];
+      if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items,batches);
       const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
         (name==='datePalm' || name==='palm')?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
-      scatter(scene,geos[name],material,items,[],null,isBamboo?64:800);
+      scatter(scene,geos[name],material,items,batches,isBamboo?distantBamboo():null,isBamboo?64:800);
       this.plantSamples[name]??=items[0];
     }
     this.plants.clear();
@@ -318,13 +331,128 @@ function buildGrassVillage(b,s,scene) {
 }
 
 // 游戏和建筑预览共用同一批模型及摆放坐标。
+function buildCreekBridge(b) {
+  const {x,z,height,angle}=CREEK_BRIDGE;
+  const stone=col(0xaba696),cap=col(0xddd2b7),trim=col(0x874c35);
+  b.at(x,height,z,angle);
+  b.deck(12,196,0,0,0);
+  b.box(12,1.25,196,0,-1.28,0,stone);
+  for(const side of [-1,1]) {
+    // 桥脚在两岸的高处，跨中为船桅留出净空。
+    b.box(12,13,7,0,-14,side*72,stone);
+    b.box(12.6,1.1,9,0,-2.35,side*72,cap);
+    const rail=side*5.74;
+    b.box(.45,.34,196,rail,-.03,0,cap);
+    b.box(.26,.22,196,rail,1.12,0,trim);
+    for(let j=-16;j<=16;j++) {
+      b.box(.46,1.44,.46,rail,0,j*6,stone);
+      b.box(.61,.2,.61,rail,1.44,j*6,cap);
+    }
+    for(let j=-16;j<16;j++) {
+      const depth=1+8*Math.pow((j+.5)/16,4);
+      b.box(.56,depth,4.5,side*5.6,-depth-1.2,(j+.5)*4.5,cap);
+    }
+  }
+}
+
+// 青溪源头的悬挑岩顶不能用单层高度场表示。洞腹、崖面和峰肩共用断面，
+// 外圈向下插入两岸，水道下方继续使用原河床碰撞。
+function buildQingxiCave(b,scene) {
+  const {x,z,depth}=QINGXI_CAVE, y=KARST.level;
+  const rng=mulberry32(81624);
+  b.at(x,y,z);
+  const rock=b.overhead();
+  const shell=new GeoBuilder().at(x,y,z);
+  const limestone=col(0x858977), wet=col(0x414d49), moss=col(0x597344);
+  const steps=44;
+  // 每层依次为横向半径、拱高、进深、岩色亮度。
+  const profile=[
+    [17,23,depth+17,.07],[18,24,depth,.13],[19,23,19,.23],
+    [20,24,10,.34],[21,24,3,.5],[22,25,0,.73],
+    [26,28,-2,.9],[30,30,-1,1],[34,33,2,.97],
+    [39,37,7,1],[43,41,14,1],[47,46,23,1],
+    [49,50,34,1],[51,54,45,1],[52,56,56,1],[52,48,70,1]
+  ];
+  let prev;
+  for(const [j,[rx,ry,back,shade]] of profile.entries()) {
+    const row=[];
+    for(let i=0;i<=steps;i++) {
+      const a=Math.PI*i/steps,c=Math.cos(a),s=Math.sin(a);
+      const fold=1+.055*Math.sin(7*a+.4)+.04*Math.sin(13*a)+.021*Math.cos(23*a);
+      const u=c*rx*fold+2.7*s+.76*(rng()-.5);
+      const h=s*ry*fold-4+1.4*(rng()-.5);
+      const d=back+2.2*Math.sin(5*a)+1.25*Math.cos(17*a)+1.5*(rng()-.5);
+      const p=[u,h,-d];
+      row.push(p);
+      if(!i || !prev) continue;
+      const color=wet.clone().lerp(col(0x879783),smoothstep(3,7,j));
+      if(j>=8) color.lerp(moss,.67*smoothstep(9,14,j)*(.45+.55*Math.sin(a*19)));
+      color.multiplyScalar(shade*(.86+rng()*.24));
+      panel(shell,prev[i-1],prev[i],p,row[i-1],color);
+    }
+    if(!prev) for(let i=1;i<=steps;i++)
+      shell.tri(row[i-1],row[i],[0,-5,-depth-17],col(0x101c1b));
+    prev=row;
+  }
+  const slope=scene.getObjectByName('青溪峰林 · 溶蚀山脊');
+  if(slope) {
+    const mat=slope.material.clone();
+    mat.onBeforeCompile=slope.material.onBeforeCompile;
+    mat.side=THREE.DoubleSide;
+    const cliff=shell.mesh(mat),geo=cliff.geometry,n=geo.attributes.position.count;
+    const cover=new Uint8Array(n*3),empty=new THREE.BufferAttribute(new Uint8Array(n),1,true);
+    for(let i=0;i<n;i++) cover[i*3+1]=255;
+    geo.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
+    geo.setAttribute('sand',empty);
+    geo.setAttribute('sandstone',empty);
+    cliff.name='青溪 · 溶洞';
+    scene.add(cliff);
+    for(const v of shell.p) b.flight.p.push(v);
+  } else {
+    for(const v of shell.p) rock.p.push(v);
+    for(const v of shell.c) rock.c.push(v);
+  }
+  // 洞檐的短钟乳石、蔓生灌丛和岸边冲刷出的碎岩。
+  for(let i=0;i<36;i++) {
+    const a=.44+rng()*2.24,len=.5+rng()**2*3.3;
+    const u=19*Math.cos(a)+2.7*Math.sin(a),h=24*Math.sin(a)-4;
+    rock.cyl(.52+rng()*.61,.06,len+2.5,u,h-len,-6-rng()*5,wet,6);
+  }
+  for(let i=0;i<44;i++) {
+    const a=.5+rng()*2.14;
+    const fold=1+.055*Math.sin(7*a+.4)+.04*Math.sin(13*a)+.021*Math.cos(23*a);
+    const u=34*Math.cos(a)*fold+2.7*Math.sin(a);
+    const h=33*Math.sin(a)*fold-4,d=2+2.2*Math.sin(5*a)+1.25*Math.cos(17*a);
+    if(Math.sin(a*12)<-.2) continue;
+    rock.ball(1+rng()*1.8,u,h,-d,moss,1.34,.75,1,1);
+    for(let k=0;k<3;k++) {
+      const l=1+rng()*4;
+      rock.cyl(.26,.045,l,u+k*.39,h-l,-d+1.3,P.pine,5);
+    }
+  }
+  for(const side of [-1,1]) for(let i=0;i<145;i++) {
+    const u=side*(18+rng()*44),v=rng()*73-12;
+    const h=getHeight(x+u,z+v)-y;
+    if(h< -1.4 || h>23) continue;
+    const r=(.35+3.35*rng()**2)*(1-.58*smoothstep(0,66,v));
+    b.ball(r,u,h-.23*r,v,h<1?wet:limestone,1.24,.72+rng()*.52,1,1);
+    if(h>1 && rng()<.4) rock.ball(r*.78,u,h+.46*r,v,moss,1.25,.84,1,1);
+  }
+}
+
 function buildLandmarks(scene) {
   const places = new BuildingBuilder();
+  buildQingxiCave(places,scene);
+  buildCreekBridge(places);
   buildCastle(places, SITE.castle);
   buildTown(places, SITE.town);
   buildVillage(places, SITE.village);
   buildLakeVillage(places, SITE.lakeVillage);
   places.launch=buildLaunchPad(places,SITE.launch,scene);
+  buildSpaceResearch(places,SITE.research,scene);
+  buildMetro(places,SITE.metro,scene);
+  buildMetroFringe(places,scene);
+  places.starlight=buildStarlight(places,SITE.starlight,scene);
   buildPagoda(places, SITE.pagoda);
   buildFarm(places,SITE.farm,scene);
   buildHarbor(places, SITE.harbor);
@@ -332,6 +460,7 @@ function buildLandmarks(scene) {
   buildLighthouse(places, SITE.lighthouse);
   buildRunway(places, SITE.runway);
   buildJapan(places, SITE.japan, scene);
+  buildCastleTown(places, SITE.japan, scene);
   buildDesert(places, SITE.desert, scene);
   buildKarnak(places, SITE.karnak,scene);
   buildLuxor(places, SITE.luxor, scene);
@@ -339,7 +468,7 @@ function buildLandmarks(scene) {
   for(const site of GROTTOES) buildGrotto(places,site,scene);
   buildRome(places, SITE.rome);
   buildChinaCourt(places,scene);
-  buildNorthBamboo(places);
+  buildCourtBamboo(places);
   buildChinaGarden(places, SITE.garden, scene);
   const qiniandian=buildQiniandian(places,SITE.qiniandian,scene);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
@@ -356,6 +485,7 @@ function buildLandmarks(scene) {
   const volcano = buildVolcano(places, scene);
   const mills = buildWindmills(places, SITE.windmill, scene);
   scene.add(places.mesh(MAT));
+  addVillas(places,scene);
   places.addPlants(scene);
   // 渲染网格完成后才并入碰撞代理，避免简化外壳穿出雕塑。
   places.surfaceEnd=places.p.length;

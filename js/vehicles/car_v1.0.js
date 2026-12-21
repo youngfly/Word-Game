@@ -47,7 +47,7 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   }
   discs.forEach(({x,z,r},i)=>insert(x-r,z-r,x+r,z+r,-1-i));
   // 返回相交障碍物的最高世界坐标。地面检查只考虑角色高度带，飞行检查包含屋顶。
-  function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false) {
+  function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false,checkCeiling=false) {
     let highest=-Infinity;
     // 直接按方形石层求相交高度，避免把几百层实心底面逐层写入每个网格。
     for(const tower of pyramids) {
@@ -75,12 +75,12 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
           if(h>=min) highest=Math.max(highest,h);
         } else {
           const overhead=id>=p.length;
-          if (overhead && max!==Infinity) continue;
+          if (overhead && max!==Infinity && !checkCeiling) continue;
           const a=overhead?upper:p, i=overhead?id-p.length:id;
           const high=Math.max(a[i+1],a[i+4],a[i+7]);
           if(high<min || high<=highest) continue;
           // 同一封闭图元的顶面与底面共享下限。高架横梁可从下面通过，实心墙内禁止落脚。
-          if(max!==Infinity && (bottom[i/9]??Math.min(a[i+1],a[i+4],a[i+7]))>max) continue;
+          if(max!==Infinity && ((!overhead?bottom[i/9]:undefined)??Math.min(a[i+1],a[i+4],a[i+7]))>max) continue;
           if(touchesTriangle(x,z,r,a,i)) highest=high;
         }
         if(max!==Infinity && highest>=min) return highest;

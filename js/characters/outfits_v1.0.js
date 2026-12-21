@@ -15,7 +15,8 @@ function wardrobeCatalog() {
     suit('kimono','夜樱和服','日式','男款深靛蓝直身和服，配短发、浅色交领和低束角带。背后点缀银白樱纹，下摆绣有淡色落樱。',[0x23385b,0x30496b,0x192b46,0x101c31,0xbca16c,0xeee9de]),
     suit('aegean','爱琴月桂','古希腊','月桂金冠、象牙白褶衣和海蓝单肩披巾，配圆形肩扣与绑带凉鞋。',[0xfff4dc,0x2359ad,0xfff4dc,0x754023,0xf5b939,0xffc69a],false),
     suit('orbit','星轨远征','宇航员','白色舱外服搭配透明球形面罩、胸前控制盒和双罐生命维持背包。',[0xf0f4fc,0xdde8f3,0xe8edf4,0x233b5a,0xff7027,0xadbfd4],true,true),
-    {key:'traveler',name:'海岛旅行者',tag:'原装',text:'黄色棒球帽、橙色短袖和背着卷毯的绿色旅行包。'}
+    {key:'traveler',name:'海岛旅行者',tag:'原装',text:'黄色棒球帽、橙色短袖和背着卷毯的绿色旅行包。'},
+    suit('kestrel','苍隼动力甲','自由飞行','双翼推进装甲。步行时按空格起飞，长按上升，松开悬停。W/S 前后，A/D 转向，Shift 加速，按住 C 下降着陆。',[0x2053a1,0xe2ebf2,0x253956,0x101d33,0x39f9ff,0x2866b5],true,true)
   ];
 }
 
@@ -43,6 +44,30 @@ function makeVisor() {
 }
 
 function outfitHat(b,{key,coat,dark,accent,sleeve},hair) {
+  if(key==='boatman'){
+    const straw=col(0xe5b762),rim=col(0x936136);
+    b.cone(.91,.52,0,.244,0,straw,32);
+    b.cyl(.91,.91,.044,0,.211,0,rim,32);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      beam(b,[0,.763,0],[.89*Math.sin(a),.26,.89*Math.cos(a)],.014,rim);
+    }
+    b.cyl(.097,.136,.064,0,.701,0,rim,16);
+    b.seam([[-.51,.223,.12],[-.45,-.22,.153],[0,-.49,.16],[.45,-.22,.153],[.51,.223,.12]],.015,dark);
+    return;
+  }
+  if(key==='kestrel') {
+    b.profile([[-.48,.06],[-.41,.37],[-.18,.55],[.18,.56],[.4,.44],[.56,.08],[.56,0]],coat,1.06);
+    b.oval(0,.013,.24,.56,.295,.39,dark,0,28);
+    b.seam([[-.46,.06,.462],[0,-.033,.63],[.46,.06,.462]],.032,accent);
+    b.bevel(.34,.15,.14,0,-.345,.394,sleeve);
+    for(const s of [-1,1]){
+      b.bevel(.144,.386,.32,s*.536,-.15,-.035,sleeve);
+      b.bevel(.06,.221,.19,s*.603,-.06,-.035,accent);
+      b.seam([[s*.38,.27,.382],[s*.26,.498,0],[s*.27,.31,-.426]],.042,sleeve);
+    }
+    return;
+  }
   const white=col(0xfff7e6);
   if(key==='aegean') {
     b.oval(0,.219,-.062,.527,.336,.523,hair,0,28);
@@ -131,6 +156,21 @@ function outfitBody(b,{key,coat,dark,accent,sleeve}) {
     b.bevel(.161,.11,.061,0,1.143,.319,accent);
   }
   b.oval(0,2.128,0,.354,.077,.256,dark);
+  if(key==='kestrel'){
+    b.cyl(.217,.236,.24,0,2.1,0,dark,12);
+    for(const s of [-1,1]){
+      b.bevel(.38,.32,.22,s*.203,1.72,.239,sleeve);
+      b.seam([[0,1.72,.36],[s*.18,1.83,.36],[s*.38,1.94,.33]],.047,dark);
+      b.seam([[0,1.72,.398],[s*.18,1.83,.398],[s*.38,1.94,.368]],.021,accent);
+      b.bevel(.256,.747,.313,s*.222,1.386,-.34,dark);
+      b.bevel(.183,.51,.095,s*.222,1.56,-.5,sleeve);
+      for(let j=0;j<3;j++) b.box(.143,.044,.024,s*.222,1.646+j*.11,-.55,accent);
+      b.cyl(.128,.087,.15,s*.222,1.324,-.375,accent,10);
+      b.add(new THREE.BoxGeometry(.14,.8,.16),coat,b.xf(s*.47,1.883,-.387,0,0,-s*.51));
+    }
+    for(let i=0;i<3;i++) b.bevel(.55,.09,.093,0,1.32+.117*i,.27,dark);
+    return;
+  }
   if(key==='aegean') {
     // 披巾顺着胸背绕过一侧肩膀，束在腰间，骑乘时不垂进座椅。
     for(const s of [-1,1]) {
@@ -175,7 +215,7 @@ function outfitBody(b,{key,coat,dark,accent,sleeve}) {
     b.bevel(.284,.147,.074,0,1.312,-.367,sleeve);
     b.bevel(.086,.154,.086,0,1.312,-.382,dark);
     sakuraMotif(b,0,1.891,-.324,.109,-1);
-  } else if(key==='jade') {
+  } else if(key==='jade' || key==='boatman') {
     b.profile([[1.28,.44],[1.38,.48],[1.47,.441]],dark,.73);
     b.profile([[1.373,.482],[1.401,.479]],accent,.735);
     for(const side of [-1,1]) {
@@ -235,6 +275,12 @@ function outfitBody(b,{key,coat,dark,accent,sleeve}) {
 }
 
 function outfitSleeve(b,{key,sleeve,dark,accent},side) {
+  if(key==='kestrel'){
+    b.cyl(.154,.119,.46,0,-.41,0,dark,10);
+    b.bevel(.396,.31,.436,side*.026,-.162,0,sleeve);
+    b.box(.032,.065,.29,side*.22,-.101,0,accent);
+    return;
+  }
   if(key==='aegean') {
     b.profile([[-.425,.114],[-.266,.131],[-.061,.158],[.104,.024]],col(0xffc69a));
     b.profile([[-.176,.181],[-.064,.201],[.065,.16],[.119,.009]],side<0?sleeve:col(0xfff4dc),1.08);
@@ -268,6 +314,11 @@ function kimonoCuff(b,{coat,sleeve,accent},side) {
   b.profile([[-.348,.224],[-.326,.224]],accent,1.21);
 }
 function outfitLeg(b,{key,pants,accent,dark},side) {
+  if(key==='kestrel'){
+    b.cyl(.195,.151,.59,0,-.52,0,pants,10);
+    b.bevel(.089,.31,.231,side*.154,-.366,0,dark);
+    return;
+  }
   if(key==='aegean') {
     b.profile([[-.553,.217],[-.501,.227],[-.232,.22],[.087,.208]],pants,1.23);
     for(const s of [-1,1]) for(const x of [-.128,0,.128]) {
@@ -292,6 +343,12 @@ function outfitLeg(b,{key,pants,accent,dark},side) {
   if(key==='alpine'||key==='western') b.bevel(.064,.205,.194,side*.179,-.391,0,dark);
 }
 function outfitBoot(b,{key,pants,shoe,dark,accent}) {
+  if(key==='kestrel'){
+    b.cyl(.204,.161,.49,0,-.45,0,shoe,10);
+    b.cyl(.182,.182,.056,0,-.392,0,accent,10);
+    b.bevel(.253,.241,.132,0,-.11,.154,dark);
+    return;
+  }
   if(key==='aegean') {
     b.profile([[-.448,.106],[-.258,.149],[-.075,.163],[.079,.066]],shoe);
     for(let j=0;j<2;j++) b.cyl(.162-j*.012,.156-j*.012,.045,0,-.251-j*.133,0,dark,22);
@@ -503,7 +560,7 @@ function createWardrobe(renderer,characters) {
       const slots=grid.querySelectorAll('canvas');
       if(!slots.length) return;
       thumbnails??=outfitThumbnails(renderer,items.map(modelFor));
-      slots.forEach((canvas,i)=>canvas.getContext('2d').drawImage(thumbnails[i],0,0));
+      slots.forEach((canvas,i)=>canvas.getContext('2d').drawImage(thumbnails[canvas.dataset.outfit??i],0,0));
     }
   };
 }

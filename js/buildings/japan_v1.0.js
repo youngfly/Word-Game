@@ -62,7 +62,7 @@ function castleBanks(b,s) {
           const z=106+4.4*i;
           b.box(0.59,2.1,0.59,x,0,z,JPN.wood);
           deck.ball(0.34,x,2.23,z,JPN.tile,1,1.4,1,0);
-          if(i%3===0) b.cyl(0.61,0.79,7,x,-7,z,JPN.wood);
+          if(i%3===0) b.cyl(0.61,0.79,10,x,-10,z,JPN.wood);
         }
         for(const y of [0.81,1.24,1.79]) b.box(0.28,0.22,53,x,y,132.5,JPN.wood);
       }
@@ -141,7 +141,7 @@ function shrine(b,x,y,z,angle=0) {
   b.at(x,y,z,angle);
   b.box(17,0.83,13,0,0,0,P.stoneD);
   b.box(16.6,0.32,12.6,0,0.82,0,JPN.wood);
-  for(let i=0;i<4;i++) b.box(6.8,0.27,0.77,0,i*0.27,8.8-i*0.71,P.stoneD);
+  for(let i=0;i<4;i++) b.box(6.8,(i+1)*0.27,0.77,0,0,8.8-i*0.71,P.stoneD);
   b.box(12.6,6,7.5,0,1.1,-1.3,JPN.lacquer);
   b.box(11.9,4.97,0.35,0,1.16,2.56,JPN.wood);
   for(const sx of [-7,-3.6,3.6,7]) for(const sz of [-5.2,5.2]) {
@@ -307,6 +307,16 @@ function inariGates(scene,b) {
     b.plant(type<0.23?'bamboo':type<0.56?'round':type<0.76?'cypress':'pine',
       x,h-0.43,z,scale,yaw);
   }
+  // 北岸林带衔接山脚与参道，避开折返点、北桥和已有的近道杉林。
+  const castle=SITE.japan;
+  for(let row=0;row<8;row++) for(let i=-22;i<=22;i++) {
+    const x=castle.x+i*9+rng()*6-3,z=castle.z-176-row*10-rng()*6;
+    const h=getHeight(x,z);
+    if(inariDistance(x,z)<24 || snowCover(x,z,h)>0 || rng()<.21) continue;
+    const t=rng();
+    b.plant(t<.36?'sugi':t<.63?'pine':t<.84?'round':'cypress',
+      x,h-.42,z,.93+row*.065+rng()*.82,rng()*6.28);
+  }
 }
 
 // 参道柳杉的下枝较高，浓荫留在鸟居上方。
@@ -433,5 +443,15 @@ function castleBlossoms(b,s,scene) {
   for(const [x,z] of [[-80,18],[-31,14],[-19,49],[-26,75],[-61,81],[-44,66],[-72,73],
     [-38,-24],[-35,-49],[-66,-33],[-72,-72],[-42,-71],[37,-68],[55,-56],[80,-34],
     [39,-22],[82,8],[29,19],[34,35],[31,58],[58,77],[81,72]]) plant(x,z,1.13+0.57*rng());
+  // 城外町屋沿街的樱花沿用城内的风场和落樱。
+  for(const side of [-1,1]) for(const row of [-1,1]) {
+    for(const u of [20,39,57,75,87,105,125])
+      plant(-6+side*u,200+row*(8.4+rng()),.68+.28*rng());
+    plant(-6+side*85,200+row*21,1.08);
+  }
+  for(const side of [-1,1]) {
+    for(let j=0;j<16;j++) plant(side*(170+rng()*1.8),-134+j*21,.82+rng()*.42);
+    plant(side*149,190,.92);
+  }
   fallingBlossoms(scene,trees,s);
 }

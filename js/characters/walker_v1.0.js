@@ -92,6 +92,7 @@ function buildPerson(scene, outfit=null) {
   head.name='人物头部';
   if(outfit?.key==='orbit') head.add(makeVisor());
   part(head,b=>{
+    if(key==='kestrel') return outfitHat(b,outfit,hair);
     b.profile([[-.464,.01],[-.436,.16],[-.35,.314],[-.217,.436],[-.074,.477],
       [.112,.486],[.273,.43],[.428,.25],[.48,.001]],skin,.969);
     b.oval(0,.014,-.14,.515,.462,.416,hair,0,32);
@@ -147,6 +148,7 @@ function buildPerson(scene, outfit=null) {
       const sole=outfit?.dark || navy,shoe=outfit?.shoe || brown;
       b.oval(0,-.055,.062,.196,.106,.301,sole);
       b.oval(0,-.012,.058,.186,.116,.289,shoe);
+      if(key==='kestrel') return b.cyl(.127,.111,.078,0,-.18,0,outfit.accent,10);
       if(outfit?.key==='aegean') {
         for(const z of [.064,.202]) b.oval(0,.042,z,.183,.059,.038,sole);
         return;
@@ -192,6 +194,73 @@ function buildPerson(scene, outfit=null) {
   return person;
 }
 
+// 筏工沿用玩家的头部、身体及四肢。腰部前倾时，脚掌仍固定在竹筏上。
+function buildBoatman(raft){
+  const person=buildPerson(raft,{
+    key:'boatman',coat:col(0x255879),sleeve:col(0x478299),pants:col(0x253449),
+    dark:col(0x14283b),accent:col(0xe8c77d),shoe:col(0x6d4830),long:true
+  });
+  const {group,head,legL,legR,armL,armR}=person;
+  group.name='筏工';
+  group.position.set(.81,.17,2.56);
+  group.rotation.y=Math.PI/2;
+  const pole=raft.getObjectByName('竹篙');
+  group.add(pole);
+  const waist=new THREE.Group();
+  waist.name='筏工腰部';
+  const hipY=legL.hip.position.y;
+  group.add(waist);
+  for(const node of [figureParts.get(group)[0],head,armL.shoulder,armR.shoulder]){
+    node.position.y-=hipY;
+    waist.add(node);
+  }
+  const down=new THREE.Vector3(0,-1,0),up=new THREE.Vector3(0,1,0);
+  const target=new THREE.Vector3(),direction=new THREE.Vector3(),bend=new THREE.Vector3();
+  const upper=new THREE.Vector3(),lower=new THREE.Vector3(),axis=new THREE.Vector3();
+  const inverse=new THREE.Quaternion();
+  // 在腰部坐标系中用两段骨骼反求肘的位置，末段长度包含腕关节到掌心。
+  function grip({shoulder,elbow,wrist},side){
+    target.copy(pole.position).addScaledVector(axis,-side*.225).sub(waist.position)
+      .applyQuaternion(inverse).sub(shoulder.position);
+    const a=-elbow.position.y,b=-wrist.position.y+.076;
+    const d=clamp(target.length(),Math.abs(a-b)+.001,a+b-.001);
+    direction.copy(target).normalize();
+    bend.set(side*.65,-1,-.34);
+    bend.addScaledVector(direction,-bend.dot(direction)).normalize();
+    const reach=(d*d+a*a-b*b)/(2*d);
+    upper.copy(direction).multiplyScalar(reach).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-reach*reach)));
+    lower.copy(target).sub(upper).normalize();
+    shoulder.quaternion.setFromUnitVectors(down,upper.normalize());
+    elbow.quaternion.copy(shoulder.quaternion).invert();
+    lower.applyQuaternion(elbow.quaternion);
+    elbow.quaternion.setFromUnitVectors(down,lower);
+  }
+  return phase=>{
+    const push=Math.sin(phase),lift=Math.cos(phase);
+    const crouch=.07+.045*push;
+    const height=hipY-crouch;
+    waist.position.set(0,height,0);
+    waist.rotation.x=.16+.11*push;
+    head.rotation.set(-waist.rotation.x*.55,-.57+.08*lift,0);
+    for(const leg of [legL,legR]){
+      const a=-leg.knee.position.y,b=-leg.ankle.position.y;
+      const drop=a+b-crouch;
+      const knee=Math.acos((drop*drop-a*a-b*b)/(2*a*b));
+      leg.hip.position.y=height;
+      leg.hip.rotation.x=-Math.atan2(b*Math.sin(knee),a+b*Math.cos(knee));
+      leg.knee.rotation.x=knee;
+      leg.ankle.rotation.x=-leg.hip.rotation.x-knee;
+    }
+    // 篙脚在筏外从前向后划过，双掌始终跟随上、下握点。
+    axis.set(-.23-.48*push,.86,-.52).normalize();
+    pole.quaternion.setFromUnitVectors(up,axis);
+    pole.position.set(.048*push,height+.68+.09*lift,.53+.09*push);
+    inverse.copy(waist.quaternion).invert();
+    grip(armL,-1);
+    grip(armR,1);
+  };
+}
+
 // 同一个角色骨架，通过髋、膝和肩部的姿态适配不同坐骑。
 function buildRider(parent, mount) {
   const p = buildPerson(parent), horse = mount === 'horse', jet=mount==='jetboat';
@@ -230,6 +299,39 @@ function createWalker(scene, grid, start, blockers) {
     return !grid.solid(x,z,HW,3.45) && !parkedOverlap(blockers,x,z,HW);
   }
   w.canStand = canStand;
+
+  // 飞行时用角色脚下的高度检测屋顶和树冠，地面可站立时才允许着陆。
+  w.flySuit=function(dt,keys){
+    const p=w.pos;
+    w.yaw+=(Number(keys.left)-Number(keys.right))*dt*1.9;
+    const target=keys.up?(keys.boost?84:37):keys.down?-16:0;
+    w.speed=approachSpeed(w.speed,target,target?48:78,dt);
+    w.vy=approachSpeed(w.vy,keys.descend?-23:keys.brake?28:0,64,dt);
+    const distance=w.speed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.5));
+    for(let i=0;i<steps;i++){
+      const x=p.x+Math.sin(w.yaw)*distance/steps,z=p.z+Math.cos(w.yaw)*distance/steps;
+      const terrain=Math.max(grid.ground(x,z),waterLevelAt(x,z));
+      if(Math.hypot(x,z)>LIMIT-40 || terrain>p.y ||
+          grid.top(x,z,.55,p.y+.04)>-Infinity || (p.y-terrain<4 && parkedOverlap(blockers,x,z,HW))){
+        w.speed=0;
+        break;
+      }
+      p.x=x; p.z=z;
+    }
+    const ground=grid.ground(p.x,p.z);
+    const floor=Math.max(ground,waterLevelAt(p.x,p.z),grid.top(p.x,p.z,.55,ground+.1));
+    p.y=Math.min(1200,p.y+w.vy*dt);
+    if(keys.descend && p.y<=ground+.65 && canStand(p.x,p.z)){
+      p.y=ground;
+      w.vy=w.speed=0;
+      return 'walk';
+    }
+    if(p.y<floor+.55){
+      p.y=floor+.55;
+      w.vy=Math.max(0,w.vy);
+    }
+    return 'suit';
+  };
 
   // 起跳后保留水平惯性，空中可以小幅调整速度和方向。
   const takeoff=w.pos.clone();
@@ -310,7 +412,20 @@ function createWalker(scene, grid, start, blockers) {
   };
 
   const limbs=[[model.legL,model.armL,-1],[model.legR,model.armR,1]];
+  const plume=new THREE.Mesh(new THREE.ConeGeometry(.115,1,10).rotateX(Math.PI).translate(0,-.5,0),
+    new THREE.MeshBasicMaterial({color:0x42eaff,transparent:true,opacity:.65,depthWrite:false}));
+  plume.add(new THREE.Mesh(new THREE.ConeGeometry(.081,.65,10).rotateX(Math.PI).translate(0,-.325,0),
+    new THREE.MeshBasicMaterial({color:0xf0ffff})));
+  const jets=limbs.map(([leg])=>{
+    const jet=plume.clone();
+    jet.name='苍隼尾焰';
+    jet.position.y=-.16;
+    leg.ankle.add(jet);
+    return jet;
+  });
   w.sync = function (dt, state = 'walk') {
+    const flying=state==='suit', lean=flying?clamp(w.speed/66,-.23,1.16):0;
+    for(const jet of jets) jet.visible=flying;
     const speed=Math.abs(w.speed)/moveScale,run=smoothstep(3.3,5.6,speed);
     const k=clamp(speed/3.3,0,1);
     // 和服采用小步快走，只改骨骼动画，不影响实际速度。
@@ -350,7 +465,18 @@ function createWalker(scene, grid, start, blockers) {
         arm.wrist.rotation.x=0;
       }
     }
-    if (state==='jump') {
+    if(flying){
+      w.phase+=dt*31;
+      for(const jet of jets) jet.scale.y=.62+.11*Math.sin(w.phase)+Math.abs(lean)+Math.max(0,w.vy)*.024;
+      for(const [leg,arm,side] of limbs){
+        leg.hip.rotation.x=-.14;
+        leg.knee.rotation.x=.26;
+        leg.ankle.rotation.x=-.12;
+        arm.shoulder.rotation.x=.26;
+        arm.shoulder.rotation.z=side*.45;
+        arm.elbow.rotation.x=-.24;
+      }
+    } else if (state==='jump') {
       const lift=smoothstep(-3.9,3.9,w.vy);
       for(const [leg,arm,side] of limbs) {
         leg.hip.rotation.x=-.24-lift*(side<0 ? .78 : .24);
@@ -373,7 +499,8 @@ function createWalker(scene, grid, start, blockers) {
     }
     if(kimono) model.skirt.fit();
     group.position.set(w.pos.x, w.pos.y + bob, w.pos.z);
-    group.rotation.set(0, w.yaw, 0);
+    group.rotation.set(lean,w.yaw,0);
+    model.head.rotation.x=-lean*.85;
   };
   w.sync(0);
   return w;

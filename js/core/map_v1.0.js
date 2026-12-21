@@ -26,17 +26,6 @@ function mapWaterDepth(x,z,depth) {
   return depth-excess*(1-smoothstep(1-LAKE_SHORE,outer,d));
 }
 
-// 雪下融水从河心先显露，沿河向下游逐渐拓宽，隐去泉眼的半圆边界。
-function mapSourceSnow(x,z,h) {
-  const start=RIVER[0];
-  if(Math.abs(x-start.x)>190*WORLD_SCALE || Math.abs(z-start.z)>190*WORLD_SCALE)return 0;
-  const river=riverAt(x,z);
-  if(!river || river.p.seg!==0)return 0;
-  const along=Math.hypot(river.p.x-start.x,river.p.z-start.z);
-  const exposed=smoothstep(-8,105,(along-1.7*river.d)/WORLD_SCALE);
-  return (1-exposed)*snowCover(x,z,h);
-}
-
 function createWorldMap(grid, host, miniHost, travel) {
   const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
   const cv = mk(MAP_PX); cv.height=MAP_HEIGHT; cv.className = 'mapcv'; host.appendChild(cv);
@@ -47,9 +36,13 @@ function createWorldMap(grid, host, miniHost, travel) {
   // 全岛视图默认覆盖三座岛，驶入远海后平移以保留玩家标记。
   let left, north;
   const px = x => (x-left)*ATLAS_SCALE, py = z => (z-north)*ATLAS_SCALE;
-  const destinations=[...SITES,JET_DOCK,...SKI_STARTS,INARI,SPHINX];
+  const destinations=[...SITES,...CITY_TOWERS,JET_DOCK,...SKI_STARTS,NORTH_ICE,INARI,SPHINX,YARDANG];
   const landmarks = [
     ...FORESTS, STEPPE, SAVANNA, ...LAKES,
+    {name:FJORD.name,...fjordPoint(555,-665)},
+    {name:KARST.name,x:KARST.water.x,z:KARST.water.z},
+    {name:'青溪',x:3520,z:creekSection(3520).z},
+    SEA_KARST,
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
     {name:CANYON.name,x:-812*WORLD_SCALE,z:431*WORLD_SCALE}
   ];
@@ -75,22 +68,33 @@ function createWorldMap(grid, host, miniHost, travel) {
         }
         if (depth>0) {
           const water=mapWaterColor(mapWaterDepth(x,z,depth));
-          const snow=mapSourceSnow(x,z,h);
-          if(snow>0){
-            const surface=terrainColor(x,z,h,getSlope(x,z));
-            for(let i=0;i<3;i++)water[i]=lerp(water[i],surface[i]*255,snow);
-          }
           d[k]=water[0]; d[k+1]=water[1]; d[k+2]=water[2]; d[k+3]=255;
           continue;
         }
         [r,gg,b]=terrainColor(x,z,h,getSlope(x,z));
         if (solid(x, z)) { r = lerp(r, 0.78, 0.8); gg = lerp(gg, 0.42, 0.8); b = lerp(b, 0.30, 0.8); }   // 建筑
-        const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012*WORLD_SCALE,0.68,1.24);
+        const contrast=iceRegion(x,z)?1-.58*polarCover(x,z,h):1;
+        const relief=clamp(1+(getHeight(x+10,z+10)-getHeight(x-10,z-10))*0.012*WORLD_SCALE*contrast,0.68,1.24);
         r*=relief; gg*=relief; b*=relief;
         d[k] = r * 255; d[k + 1] = gg * 255; d[k + 2] = b * 255; d[k + 3] = 255;
       }
     }
     bg.putImageData(img, 0, 0);
+    // 新城底图的街道、楼群与四片公园采用与场景相同的街距。
+    const cityRect=(x,z,w,color)=>{
+      bg.fillStyle=color;
+      const size=w*BASE_PX/MAP_SPAN;
+      bg.fillRect(toBase(SITE.metro.x+x)-size/2,toBase(SITE.metro.z+z)-size/2,size,size);
+    };
+    cityRect(0,0,CITY_EDGE*2,'#e6dcca');
+    const villageColors={shop:'#af8372',house:'#c58559',orchard:'#64904b',field:'#bbad60'};
+    for(const {x,z,w,kind} of METRO_FRINGE.lots)
+      cityRect(x-SITE.metro.x,z-SITE.metro.z,w,villageColors[kind]);
+    for(let i=-CITY_HALF;i<CITY_HALF;i++) for(let j=-CITY_HALF;j<CITY_HALF;j++) {
+      const x=(i+.5)*CITY_BLOCK,z=(j+.5)*CITY_BLOCK;
+      if(cityPlaza(SITE.metro.x+x,SITE.metro.z+z)) continue;
+      cityRect(x,z,54,Math.abs(x)<CITY_BLOCK && Math.abs(z)<CITY_BLOCK?'#669e53':'#758795');
+    }
     bg.beginPath(); bg.strokeStyle='#c53215'; bg.lineWidth=1.5;
     for(const p of INARI_PATH) bg.lineTo(toBase(p.x),toBase(p.z));
     bg.stroke();
@@ -149,33 +153,28 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.fillRect(px(m),0,1.5,9); g.fillRect(px(m),MAP_HEIGHT-9,1.5,9);
       g.fillRect(0,py(m),9,1.5); g.fillRect(MAP_PX-9,py(m),9,1.5);
     }
-    for (const region of REGIONS) {
-      const u=px(region.x), v=py(region.z);
-      g.beginPath(); g.roundRect(u-51,v-21,102,42,10);
-      g.fillStyle=region.color; g.fill();
-      g.strokeStyle='#fff4d7'; g.lineWidth=2; g.stroke();
-      g.font='bold 28px '+FONT; g.fillStyle='#fffcf3'; g.fillText(region.name,u,v+1);
-    }
     function textLabel(label,u,v,color,size) {
       g.font='bold '+size+'px '+FONT;
       g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,u,v);
       g.fillStyle=color; g.fillText(label,u,v);
     }
-    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[1]?34:0),'#214e48',18);
+    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
     // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
     const offsets = {
-      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], dashuifa:[-49,23],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[-21,32],
+      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], icefield:[59,-16], dashuifa:[-49,23],
+      eiffel:[-75,4],tokyoTower:[32,9],burj:[39,19],liberty:[-66,28],
+      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[-48,14], research:[55,-17], metro:[-39,25],
+      starlight:[34,31],
       castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
       lakeVillage:[26,27], garden:[-60,-1], qiniandian:[49,-8], haiyan:[50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-44,-29],
       farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
       savanna:[47,-25], desert:[-43,-28], sphinx:[76,-22], lighthouse:[-42,21], beach:[47,16],
       mogao:[-55,-9], longmen:[-64,6], yungang:[-64,12],
-      karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[63,-17]
+      karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[63,-17],yardang:[84,-6]
     };
     for (const s of destinations) {
       const u=px(s.x), v=py(s.z), [dx,dy]=offsets[s.id] || [0,24];
-      const ink=districtAt(s.x,s.z).color;
+      const ink='#963e34';
       g.strokeStyle='#fff8e9'; g.lineWidth=3;
       g.beginPath(); g.moveTo(u,v); g.lineTo(u+dx,v+dy); g.stroke();
       g.beginPath(); g.arc(u,v,s.court?4.1:5.9,0,2*Math.PI); g.fillStyle=ink; g.fill(); g.stroke();

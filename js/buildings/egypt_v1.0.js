@@ -377,11 +377,12 @@ function buildLuxor(b,s,scene) {
   for (let dz=1;dz<length;dz+=3) pavers.box(13.6,0.032,0.075,0,0.26,dz,sand);
   for (const side of [-1,1]) b.box(0.46,0.06,length,6.82*side,0.26,length/2,shade);
   for (const side of [-1,1]) {
-    for (let dz=12;dz<length-5;dz+=10.6) {
-      const z=start+dz*k;
-      if (Math.abs(z-AVENUE.z)<12*k) continue; // 留出横穿大道的通路
+    // 在路口两侧分别等距排布，保留每列 37 尊石狮与横向通路。
+    for (let i=0;i<37;i++) {
+      const z=i<18?lerp(start+12*k,AVENUE.z-16*k,i/17):
+        lerp(AVENUE.z+16*k,start+(length-8)*k,(i-18)/18);
       b.at(s.x+side*11.3*k,s.h,z,-side*Math.PI/2,k);
-      b.box(5.1,1.24,8.8,0,0,0,shade);
+      b.box(5.1,1.44,8.8,0,-.2,0,shade);
       b.box(4.82,0.28,8.52,0,1.24,0,sun);
       lions.push(b.base().clone());
       b.flight.at(b.ox,b.oy,b.oz,b.ry,k).box(3.7,2.1,6.8,0,1.52,-.46,sand);
