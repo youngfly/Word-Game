@@ -328,9 +328,10 @@ function volcanicRelief(x,z,r) {
 // 按面积收拢沙漠。规划坐标、世界坐标分别换算，建筑本身仍用原尺寸。
 const DESERT_FACTOR=Math.sqrt(.75);
 const DESERT_ORIGIN={x:1440,z:430};
-const DESERT = { ...DESERT_ORIGIN, r1:337*DESERT_FACTOR, r2:412*DESERT_FACTOR };
+const DESERT_EAST=170; // 规划坐标，地标、道路与沙丘统一东移
+const DESERT = { x:DESERT_ORIGIN.x+DESERT_EAST,z:DESERT_ORIGIN.z, r1:337*DESERT_FACTOR, r2:412*DESERT_FACTOR };
 function desertSite(x,z){
-  return {x:lerp(DESERT_ORIGIN.x,x,DESERT_FACTOR),z:lerp(DESERT_ORIGIN.z,z,DESERT_FACTOR)};
+  return {x:DESERT_EAST+lerp(DESERT_ORIGIN.x,x,DESERT_FACTOR),z:lerp(DESERT_ORIGIN.z,z,DESERT_FACTOR)};
 }
 function desertPoint(x,z){
   const p=desertSite(x,z);
@@ -366,7 +367,7 @@ function gizaMargin(x,z,scale=1) {
 const SPHINX = scaleRegion({id:'sphinx',name:'狮身人面像',...desertSite(1680,300),scale:2,r1:98,ang:1.04});
 // 两座神庙以横穿狮身像大道的路口为中心向两端扩展。
 const AVENUE={...desertSite(1720,866),scale:2};
-const YARDANG={id:'yardang',name:'雅丹魔鬼城',x:3880,z:805,ang:-.19,arrivalRadius:0};
+const YARDANG={id:'yardang',name:'雅丹魔鬼城',x:3880+DESERT_EAST*WORLD_SCALE,z:805,ang:-.19,arrivalRadius:0};
 function yardangPoint(u,v){
   const {x,z,ang}=YARDANG,c=Math.cos(ang),s=Math.sin(ang);
   return [x+c*u+s*v,z-s*u+c*v];
@@ -389,16 +390,19 @@ function zoneWeight(zone,x,z) {
   return 1-smoothstep(0.32+edge,1.18+edge,d);
 }
 function desertMask(x,z) {
-  return Math.max(duneMask(x,z),1-smoothstep(58,248,gizaMargin(x,z,WORLD_SCALE*DESERT_FACTOR)));
+  // 东侧低沙地只改变地表覆盖，沿海不额外堆高沙丘。
+  return Math.max(duneMask(x,z),zoneWeight(COAST_SANDS,x,z),
+    1-smoothstep(58,248,gizaMargin(x,z,WORLD_SCALE*DESERT_FACTOR)));
 }
 function duneMask(x,z) {
   // 反向采样原沙丘和边界噪声，保留两片沙地的轮廓与重叠比例。
-  const u=DUNE_FIELD.x+(x-DUNE_FIELD.x)/DESERT_FACTOR;
+  const u=DUNE_FIELD.x+(x-DUNE_FIELD.x-DESERT_EAST*WORLD_SCALE)/DESERT_FACTOR;
   const v=DUNE_FIELD.z+(z-DUNE_FIELD.z)/DESERT_FACTOR;
   return Math.max(zoneWeight(DUNE_FIELD,u,v),zoneWeight(TEMPLE_SANDS,u,v));
 }
-const DUNE_FIELD = scaleRegion({x:DESERT.x,z:DESERT.z,rx:850,rz:680});
+const DUNE_FIELD = scaleRegion({...DESERT_ORIGIN,rx:850,rz:680});
 const TEMPLE_SANDS = scaleRegion({x:1520,z:853,rx:610,rz:420});
+const COAST_SANDS = scaleRegion({x:DESERT.x+650,z:488,rx:506,rz:518});
 function jungleMask(x,z) {
   if (Math.abs(x-JUNGLE.x)>JUNGLE.r*1.4 || Math.abs(z-JUNGLE.z)>JUNGLE.r*1.4) return 0;
   const d = Math.hypot(x-JUNGLE.x,z-JUNGLE.z)+(fbm(x/WORLD_SCALE*0.006+31,z/WORLD_SCALE*0.006+17,2)-0.5)*185*WORLD_SCALE;
@@ -424,7 +428,7 @@ function baseHeight(x, z) {
   const dry = duneMask(x,z); // 平台外沿的覆沙只改变地表，避免沙丘把近海垫成陆地。
   if (dry) {
     const ripple = Math.sin(v*0.051+u*0.026+3.5*vnoise(u*0.004,v*0.003));
-    h += dry*(7+14*Math.pow((ripple+1)*0.5,2.25));
+    h += dry*smoothstep(0,10,h)*(7+14*Math.pow((ripple+1)*0.5,2.25));
   }
   const savanna = zoneWeight(SAVANNA,x,z);
   if (savanna) h += savanna*(8+16*vnoise(u*0.003,v*0.003));
@@ -564,6 +568,12 @@ for (const s of SITES) {
   SITE[s.id] = s;
 }
 
+const WIND_FARM=[];
+for(let row=0;row<2;row++) for(let i=0;i<5-row;i++){
+  const dx=(i-2+row*.5)*184;
+  WIND_FARM.push({x:SITE.nuclear.x+dx,z:SITE.nuclear.z+258+row*266-dx*.12});
+}
+
 // 东侧栈桥的落脚点，快艇初始停在栈桥外侧。
 const JET_DOCK={id:'jetDock',name:'快艇码头',x:SITE.harbor.x+50,z:SITE.harbor.z+132,
   h:2.8,r1:6,arrivalRadius:0,ang:-Math.PI/2};
@@ -694,8 +704,17 @@ function cityPlaza(x,z) {
 }
 ROADS.push([planPoint(518,-488),gatePoint(SITE.metro,0,-CITY_EDGE)],
   [gatePoint(SITE.metro,0,CITY_EDGE),planPoint(518,330),planPoint(660,600),planPoint(873,777)]);
-function nearRoad(x,z,margin=10) {
+// 航站楼落客道南端直通新城北侧第三条纵街。
+const AIRPORT_ROAD=[[SITE.northAirport.x+124,SITE.northAirport.z+208],
+  [SITE.metro.x+3*CITY_BLOCK,SITE.metro.z-CITY_EDGE]];
+ROADS.push(AIRPORT_ROAD);
+function airportRoadX(z) {
+  const [[x0,z0],[x1,z1]]=AIRPORT_ROAD;
+  return lerp(x0,x1,(z-z0)/(z1-z0));
+}
+function nearRoad(x,z,clearance=10) {
   for (const road of ROADS) for (let i=1;i<road.length;i++) {
+    const margin=clearance+(road===AIRPORT_ROAD?4.6:0);
     const a=road[i-1], p=road[i];
     if (x<Math.min(a[0],p[0])-margin || x>Math.max(a[0],p[0])+margin ||
         z<Math.min(a[1],p[1])-margin || z>Math.max(a[1],p[1])+margin) continue;
@@ -1561,7 +1580,9 @@ function planMetroFringe() {
   const plant=SITE.nuclear;
   const airport=SITE.northAirport;
   const northRoad=lanes.find(path=>path[0][0]===s.x+3*CITY_BLOCK && path[0][1]===s.z-CITY_EDGE);
-  ROADS.push([northRoad[3],[airport.x+124,airport.z+364],[airport.x+124,airport.z+201]]);
+  // 原村道只保留向东的支路，接回新公路，移除与公路并行的弯道。
+  const junctionZ=northRoad[3][1];
+  northRoad.splice(0,4,[airportRoadX(junctionZ),junctionZ]);
   ROADS.push([[s.x+554,s.z+425],[plant.x-51,plant.z-192],
     [plant.x,plant.z-151],[plant.x,plant.z-101]]);
   // 沿道路按里程排院落。相邻支路共用地块清单，避免转角重叠。

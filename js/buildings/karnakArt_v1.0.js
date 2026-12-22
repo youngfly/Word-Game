@@ -1,12 +1,13 @@
-/* 卡纳克外墙。三幅原创彩绘共用砂岩底、凿刻线和边饰。符号组合为装饰，不是铭文转录。 */
+/* 卡纳克外墙与卢克索内壁。原创彩绘共用砂岩底、凿刻线和边饰。符号组合为装饰，不是铭文转录。 */
 'use strict';
 
-function karnakPainting(theme) {
+function templePainting(theme,luxor) {
   const canvas=document.createElement('canvas');
   canvas.width=1536; canvas.height=1024;
-  const g=canvas.getContext('2d'), rng=mulberry32(1092+theme);
+  const g=canvas.getContext('2d'), rng=mulberry32((luxor?4280:1092)+theme);
   const ink='#573c2a', sand='#d8ad76', cream='#f3d9a3', gold='#d79a39';
-  const blue='#274d61', green='#35776b', red='#a94b30', skin='#af603d';
+  const blue=luxor?'#163e81':'#274d61', green=luxor?'#087e80':'#35776b';
+  const red=luxor?'#bb3924':'#a94b30', skin='#af603d';
   const colors=[green,red,gold,blue,cream];
   g.scale(canvas.width/900,canvas.height/600);
   g.lineJoin='round'; g.lineCap='round';
@@ -171,6 +172,50 @@ function karnakPainting(theme) {
       }
     }
   }
+  function luxorScene(){
+    // 星带下的仪仗队、尼罗河圣舟和莲花献礼。
+    box(115,49,670,56,blue);
+    for(let i=0;i<21;i++){
+      const x=130+i*32;
+      for(let j=0;j<5;j++){
+        const a=j*2*Math.PI/5;
+        stroke(gold,3,[x,76],[x+11*Math.sin(a),76-11*Math.cos(a)]);
+      }
+    }
+    if(theme===0){
+      for(let j=0;j<3;j++){
+        const x=212+j*191;
+        inscriptions(x,141,1,j+2,false);
+        figure(x,195,.94,1,j===2);
+        lotus(x+103,233,.72);
+      }
+      box(131,495,635,5,red);
+    }else if(theme===1){
+      sunWings(450,140,.82);
+      barque();
+      for(const sign of [-1,1]){
+        const x=450+sign*287;
+        for(let i=0;i<4;i++){
+          const u=x+(i-1.5)*20,y=349+(i%2)*37;
+          stroke(green,5,[x,480],[x,y+50,u,y]);
+          lotus(u,y,.76);
+        }
+      }
+    }else{
+      figure(251,190,.96,1,false);
+      figure(649,190,.96,-1,true);
+      sunWings(450,158,.64);
+      disk(450,242,43);
+      for(let i=-3;i<=3;i++){
+        stroke(gold,3,[450+i*9,291],[450+i*16,327]);
+        stroke(green,4,[450,428],[450,385,450+i*22,373]);
+        lotus(450+i*22,373,.75);
+      }
+      shape(blue,[[409,405],[491,405],[470,444],[486,490],[414,490],[430,444]]);
+      for(const y of [410,437,480]) box(423,y,54,5,gold);
+      for(const x of [145,755]) inscriptions(x,160,8,4,false);
+    }
+  }
   box(0,0,900,600,sand);
   // 不规则色块和颗粒为石灰砂岩打底。
   for(let i=0;i<750;i++) {
@@ -182,13 +227,14 @@ function karnakPainting(theme) {
     for(const x of [16,27,99,112]) box(x,48,3,487,ink);
     inscriptions(64,85,5,theme+(sign>0?0:1),true);
     inscriptions(64,297,6,theme+2+(sign>0?0:1),false);
-    if(theme!==1) {
+    if(!luxor && theme!==1) {
       inscriptions(151,133,9,theme+1,false);
       for(const x of [128,175]) box(x,110,2,366,ink);
     }
   });
-  sunWings(450,90,1.27);
-  if(theme===1) barque();
+  if(!luxor) sunWings(450,90,1.27);
+  if(luxor) luxorScene();
+  else if(theme===1) barque();
   else {
     figure(282,178,1,1,theme===2);
     figure(618,178,1,-1,theme===0);
@@ -243,29 +289,43 @@ function karnakPainting(theme) {
 }
 
 // 一种画面只提交一批网格，斜墙沿高度分段，避免宽窄不同的上下沿把图案拉歪。
-function karnakMurals(scene,s) {
+function templeMurals(scene,s,luxor=false) {
   const batches=Array.from({length:3},()=>({pos:[],uv:[],idx:[]}));
-  function face(theme,x,z,angle,width,h,top=width,setback=0,mirror=false) {
+  function face(theme,x,z,angle,width,h,top=width,setback=0,mirror=false,base=0) {
     const {pos,uv,idx}=batches[theme], steps=setback?16:1;
     const sn=Math.sin(angle),cs=Math.cos(angle);
     for(let j=0;j<=steps;j++) {
       const v=j/steps,half=lerp(width,top,v)/2;
       for(const sign of [-1,1]) {
         const depth=.022-setback*v;
-        pos.push(x+cs*sign*half+sn*depth,v*h,z-sn*sign*half+cs*depth);
+        pos.push(x+cs*sign*half+sn*depth,base+v*h,z-sn*sign*half+cs*depth);
         uv.push((mirror?-sign:sign)*.5+.5,v);
       }
       const i=pos.length/3-4;
       if(j) idx.push(i,i+1,i+2,i+1,i+3,i+2);
     }
   }
-  for(const side of [-1,1]) {
-    for(let i=0;i<12;i++) {
-      const z=-84+(i+.5)*154/12;
-      face((i+1)%3,52.5*side,z,side*Math.PI/2,154/12,8.5,undefined,0,side<0);
+  if(luxor){
+    // 柱廊两侧朝向中庭，内墙从后殿延伸到塔门内缘。避开地面和墙顶。
+    const span=134.5/14;
+    for(const side of [-1,1]){
+      for(let i=0;i<14;i++){
+        face((i+(side>0?1:0))%3,side*34.73,-77.5+(i+.5)*span,-side*Math.PI/2,
+          span,6.46,span,0,side>0,.36);
+      }
+      // 塔门从下到上后退两米，只画向内的一面，避开门框和过梁。
+      face(side<0?0:1,side*22,57+.4/11,Math.PI,27.3,21.2,23.45,21.2/11,side>0,.4);
     }
+    for(let i=-2;i<=2;i++) face([0,1,2,1,0][i+2],i*13.88,-77.5,0,13.88,9.4,13.88,0,i>0,.36);
+  }else{
+    for(const side of [-1,1]) {
+      for(let i=0;i<12;i++) {
+        const z=-84+(i+.5)*154/12;
+        face((i+1)%3,52.5*side,z,side*Math.PI/2,154/12,8.5,undefined,0,side<0);
+      }
+    }
+    for(let i=0;i<8;i++) face((i+2)%3,-47+(i+.5)*94/8,-89.4,Math.PI,94/8,9.7);
   }
-  for(let i=0;i<8;i++) face((i+2)%3,-47+(i+.5)*94/8,-89.4,Math.PI,94/8,9.7);
   return {
     pylon(z,w,h,theme) {
       const wing=(w-14)/2;
@@ -281,9 +341,10 @@ function karnakMurals(scene,s) {
         geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
         geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         geometry.setIndex(idx);geometry.computeVertexNormals();
-        const mat=typeof document==='undefined'?new THREE.MeshLambertMaterial({color:EGYPT.sand}):karnakPainting(theme);
+        const mat=typeof document==='undefined'?new THREE.MeshLambertMaterial({color:EGYPT.sand}):templePainting(theme,luxor);
         const mesh=new THREE.Mesh(geometry,mat);
-        mesh.name='卡纳克外墙 · '+['献礼','圣舟','日轮'][theme];
+        mesh.name=luxor?'卢克索内壁 · '+['仪仗','尼罗河圣舟','莲花献礼'][theme]:
+          '卡纳克外墙 · '+['献礼','圣舟','日轮'][theme];
         mesh.position.set(s.x,s.h,s.z);mesh.rotation.y=s.ang;mesh.scale.setScalar(s.scale);
         mesh.receiveShadow=true;
         scene.add(mesh);

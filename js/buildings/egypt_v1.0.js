@@ -308,7 +308,7 @@ for (const side of [-1,1]) {
 }
 
 function buildKarnak(b,s,scene) {
-  const murals=karnakMurals(scene,s);
+  const murals=templeMurals(scene,s);
   const {sand,sun,shade}=EGYPT;
   templeOrigin(b,s);
   b.box(108,0.28,173,0,-0.08,-7,sun);
@@ -370,6 +370,7 @@ function buildLuxor(b,s,scene) {
     for (let i=0;i<4;i++) papyrusColumn(b,side*(8+i*6.5),-70,12,false);
   }
   b.box(72,10,3,0,0,-79,sand);
+  templeMurals(scene,s,true).finish();
   const k=AVENUE.scale,start=SITE.karnak.z+75*k,length=(s.z-78*k-start)/k;
   b.at(s.x,s.h-0.1*k,start,0,k);
   b.box(31,0.36,length,0,0,length/2,sun);

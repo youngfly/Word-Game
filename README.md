@@ -2,7 +2,9 @@
 
 [在线试玩](https://youngfly.github.io/Word-Game/) · [海岛巡览](https://youngfly.github.io/Word-Game/architecture.html) · [模型预览](https://youngfly.github.io/Word-Game/Preview.html)
 
-一款用 Three.js 和 Blender 制作的海岛探索游戏。你可以从机场起飞，沿雪山和河谷滑翔，在镜湖驾驶快艇，或到中式园林看十二生肖喷水。游戏是纯前端静态项目，无需后端或构建步骤。
+一款用 Three.js 制作的海岛探索游戏。你可以从机场起飞，沿雪山和河谷滑翔，到星梦影城乐园坐过山车，或在镜湖综合体育中心和电脑打一场网球。游戏是纯前端静态项目，无需后端或构建步骤。
+
+[操作指南](#操作指南) · [乐园与球场](#乐园与球场) · [海岛导览](#海岛导览) · [模型资源与部署](#模型资源与部署) · [本地验证](#本地验证) · [源码索引](#源码索引)
 
 ## 快速开始
 
@@ -12,9 +14,9 @@
 | 近看建筑和地貌 | [architecture.html](architecture.html) | 选择视角，拖动旋转，滚轮缩放 |
 | 查看自己的模型 | [Preview.html](Preview.html) | 拖入本地 `.glb` 或点击「打开 GLB」。页面不会自动加载示例 |
 
-本地游玩时，下载并解压整个项目，保留 HTML 文件旁的 `js/` 和 `models/` 目录，用支持 WebGL 的现代浏览器打开页面。游戏默认以 **60 FPS** 为渲染目标，实际帧率取决于设备性能和场景复杂度。
+本地游玩时，下载并解压项目，保留 `index.html` 旁的完整 `js/` 目录，用支持 WebGL 的现代浏览器打开 `index.html`。等进度到达 100% 后点击开始。加载期间可以切换标签页，浏览器冻结或休眠页面时仍可能暂停。游戏以 **60 FPS** 为渲染目标，实际帧率取决于设备性能和场景复杂度。
 
-**第一次游玩可以先去镜湖。** 按 `B`，在地貌图鉴里选择镜湖，沿岸观察游船和湖心漩涡。按 `H` 还能切换到火箭发射镜头，按 `Esc` 返回。
+**第一次游玩可以先去镜湖。** 按 `B` 搜索「镜湖」，选中地貌条目后点击「前往」。沿岸可以看到游船和湖心漩涡。按 `H` 切换到火箭发射镜头，按 `Esc` 返回。
 
 ## 操作指南
 
@@ -25,16 +27,31 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 | 步行 | W/S 前进和后退，A/D 转向 | Shift 跑步，空格跳跃。平地步行约 12 km/h，跑步约 40 km/h |
 | 汽车、摩托车、马 | W 前进，S 减速后倒退，A/D 转向 | Shift 加速，空格刹停。摩托车向前加速时排气管会喷出尾焰 |
 | 轮船、摩托快艇 | W 前进，S 减速后倒艇，A/D 转向 | Shift 加速，空格制动，靠岸停稳后按 F 下船 |
-| 小飞机 | 登机后自动起飞，W/S 抬头和低头，A/D 转向 | Shift 加速，空格减速，F 降落 |
+| 小飞机 | 登机后自动起飞，W/S 抬头和低头，A/D 转向 | Shift 加速，空格减速。飞到距地面 30 米以内，按 F 尝试降落 |
 | 直升机 | W/S 垂直升降，A/D 转向 | Shift 前进，空格后退，F 垂直降落 |
 | 滑翔伞 | W/S 加速和减速，A/D 转向 | 空格快速下降，落地自动收伞 |
 | 滑雪板 | W 蹬板，A/D 压刃转向 | S 或空格刹车，F 穿板或收板 |
+| 苍隼动力甲 | W/S 前后移动，A/D 转向 | 空格起飞或上升，松开悬停，Shift 加速，按住 C 下降着陆 |
 
 - **视角**　按住鼠标左键拖动环视，松开后平滑回到跟随视角。
-- **地图和图鉴**　按 `M` 或 `B` 打开，再按一次关闭。打开期间游戏暂停。图鉴左侧依次为载具、建筑、地貌、天气、植物、动物和衣服。选择植物后点击「前往观察」，可以到对应植株、农田或草地附近。点击卡片查看详情，可召唤载具或传送到标有「前往」的地点。按 Esc 也能关闭图鉴。
+- **地图和图鉴**　按 `M` 打开地图，按 `B` 打开图鉴，再按相同按键关闭。打开期间游戏暂停。图鉴可跨分类搜索载具、建筑、地貌、天气、植物、动物、衣服和娱乐项目。点击「☆ 收藏」保存常用条目，在「收藏」页集中查看。植物条目可通过「前往观察」到达附近。
 - **跳伞**　小飞机或直升机离地面或水面至少 15 米时，按 `P` 跳伞。
-- **换装**　按 `B` 打开「衣服」，点击正反面预览卡片即可换装。八套新衣为竹影侠客、白浪水手、赤焰车手、极光雪客、暮野牛仔、夜樱和服、爱琴月桂和星轨远征，选择海岛旅行者可恢复原装。骑马、摩托车、摩托快艇和滑雪板同步外观，换装不改变操作和速度。浏览器允许本地存储时会记住最后穿戴的套装。
+- **换装**　按 `B` 打开「衣服」，点击正反面预览卡片即可换装。选择「海岛旅行者」恢复原装。浏览器允许本地存储时会记住最后穿戴的套装和图鉴收藏。
+- **动力甲飞行**　穿上「苍隼动力甲」，步行到头顶无遮挡的地方，按空格起飞。穿这套衣服时空格用于飞行，换回普通服装后恢复跳跃。
 - **时间与事件**　点击左上角时钟调整时间，按 `E` 触发火山喷发，按 `H` 观测火箭发射。
+
+### 乐园与球场
+
+**[星梦影城乐园](architecture.html#starlight)**　从北门进入电影街，绕过喷泉，到站牌旁按 `F` 进入第一视角。乐园有极速彗星过山车、云端摩天轮、旋转木马、午夜钟楼鬼屋、云霄跳楼机和彩虹旋转茶杯。体验结束后自动回到上客区，也可按 `F` 或 `Esc` 提前返回。去鬼屋可沿中央横街向东，再向南转入正门，摩天轮在更东侧。
+
+**[镜湖综合体育中心](architecture.html#sports)**　步行进入网球场或羽毛球场，按 `F` 挑战电脑。用 WASD 或方向键移动和瞄准。比赛结束按 `R` 再来一局，按 `F` 或 `Esc` 退出。
+
+| 项目 | 空格 | J | K | 规则 |
+| --- | --- | --- | --- | --- |
+| 网球 | 发球、抽球或截击 | 切削 | 强击 | 抢七，须领先两分。接发球要等球先落地 |
+| 羽毛球 | 发球或高远球 | 网前吊球 | 扣杀 | 先得 7 分且领先两分获胜，11 分封顶 |
+
+足球和射击目前只在娱乐图鉴中展示，尚未开放比赛。
 
 ### 通行与探索
 
@@ -50,7 +67,7 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 **飞行器跳伞**　开伞后飞行器立即回到机场原停机位。用 `←` `→` 转向，`↑` 加速滑翔，`↓` 减速，空格快速下降。接近建筑或水面时会寻找安全陆地，落地后恢复步行。想驾驶飞行器正常降落时仍用 `F`。
 
-**地图传送**　点击右上角小地图或按 `M` 展开全岛地图。将鼠标移到圆点上查看地名，点击圆点传送。传送后以步行状态到达。地面载具和船留在出发地，飞行器返回机场。
+**地图传送**　两种地图默认隐藏传送点名称，鼠标悬停圆点时显示地名。点击右上角小地图只会展开全岛地图，也可按 `M` 展开。点击全岛地图上的圆点即可传送，红箭头表示当前位置。传送后以步行状态到达，地面载具和船留在出发地，飞行器返回机场。
 
 **天气与风**　全岛每隔 38 至 88 秒重新抽取一次天气，每次有 36% 概率进入雨天。雨林仍有局地雷暴。左上角时间下方会显示雨天状态，雨丝、草叶、树冠和降落伞会受风影响。
 
@@ -69,7 +86,20 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 | 西南 | 港口、机场、农场、雨林中的库库尔坎金字塔、赤岩峡谷的台地石城 |
 | 东南 | 吉萨金字塔群、卡纳克、卢克索和阿布辛贝神庙，向南过稀树草原和村寨到海滩 |
 
+### 镜湖新城与两座机场
+
+| 地点 | 可以做什么 |
+| --- | --- |
+| [镜湖新城](architecture.html#metro) | 沿街区寻找医院、学校和公园，登高俯瞰埃菲尔铁塔、东京塔、哈利法塔、自由女神像和东方明珠塔 |
+| [镜湖北机场](architecture.html#northAirport) | 从北郊公路抵达航站楼，观察 A01、A03 机位的旅客、廊桥和地勤车辆。两架客机轮流滑行、起飞和返场，开放维修位可步行或驾车进入 |
+| [星环核电站](architecture.html#nuclear) | 从新城东南郊进入，沿北门大道看反应堆穹顶和冷却塔上方随风飘散的水汽 |
+| [星梦影城乐园](architecture.html#starlight) 与 [镜湖综合体育中心](architecture.html#sports) | 到城南体验游乐设施，或进入网球场、羽毛球场参加单打 |
+
+想自己开飞机，请在地图上选主岛西南的「机场」，这里是出生点和飞行器返航点。也可以在平坦开阔处按 `B` 召唤小飞机。镜湖北机场的大型客机由程序控制，穿越停机坪时请留意滑行路线。
+
 ### 镜湖与火箭发射场
+
+发射塔东侧是[航天研究中心](architecture.html#research)。两翼实验楼通过空中连廊连接飞控大厅，从双天线之间向西可望见火箭。
 
 镜湖东岸的[火箭发射塔](architecture.html#launch)可从地图直接传送，也可以沿山寺西南的道路抵达。火箭和塔架参考 [NASA 阿波罗 11 号发射场照片](https://www.nasa.gov/history/50-years-ago-apollo-11-rolls-out-to-the-launch-pad/)，保留土星五号的外形，箭身改为 CHINA 和五星红旗涂装。巡览中可切换全景、登舱廊桥和发动机近景。
 
@@ -81,7 +111,9 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 [吉萨三大金字塔](architecture.html#desert)的塔高依次约为 350.8 米、343.6 米和 155.6 米。胡夫金字塔高为人物站立高度的 100 倍，三座塔的底边与塔高等比放大，塔心间距在此基础上缩短 28%。
 
-打开 [海岛巡览](architecture.html)，可以切换 104 个建筑、雕塑、载具与地貌视角。拖动旋转，滚轮缩放，按 A、D 或左右方向键切换，点击“复位”回到当前地点的默认视角。巡览使用固定日光，与游戏共用模型和地形。“峡谷河流 · 近水视角”会持续播放水流动画。选择“近看风积沙纹”可查看沙粒和波纹，切到“吉萨 · 沙尘暴”可直接预览强风扬沙。选择“云霁雪山 · 雪崩”能直接观看雪崩。
+打开[海岛巡览](architecture.html)，在下拉菜单选择地点和视角。拖动旋转，滚轮缩放，按 `A`、`D` 或左右方向键切换，点击「复位」回到当前视角。巡览与游戏共用模型和地形，可以直接查看客机起降、东方明珠塔夜景、雪崩和沙尘暴。
+
+沿北岸可看[云霁冰原与峡湾](architecture.html#icefield)。镜湖北机场以北有[五彩池](architecture.html#terraces)，切换到[层池叠水](architecture.html#spill)可近看水流。山寺后方是[青溪峰林](architecture.html#karst)，再往北是[武陵峰林](architecture.html#wuling)。想看风蚀长垄和石窗，可直接打开[雅丹魔鬼城](architecture.html#yardang)。
 
 [高地草甸 · 雪山与野花](architecture.html#meadow)可近看随风摇曳的草叶和野花。全岛适宜的绿地按地形和气候成片生长，草丛随距离逐步抽稀，远景以草皮纹理衔接。草和花不参与碰撞。
 
@@ -91,7 +123,7 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 - 火山岛北岸的摩艾石像群参考[汤加里基群像照片](https://www.lightroom-plugins.com/WebEngineExample/bin/images/LargeImages/5DM36090.jpg)。石台上有 15 尊摩艾，面向岛内，其中一尊戴红色石冠。
 - 热带雨林的[库库尔坎金字塔](https://upload.wikimedia.org/wikipedia/commons/1/11/Chichen_Norte.JPG)有九层台基，每面有 91 级台阶。从蛇头之间沿中轴向上就能进入顶层神庙。
-- 高地草原上的[马丘比丘](https://www.touropia.com/gfx/b/2025/08/Machu_Picchu.jpg)坐落在双峰前。沿梯田中央的石阶登上广场，向西上行经过太阳神殿，可抵达三窗神庙和拴日石。
+- 高地草原上的[马丘比丘](https://www.touropia.com/gfx/b/2025/08/Machu_Picchu.jpg)坐落在双峰前。沿梯田中央的石阶登上广场，向西上行经过太阳神殿，可抵达三窗神庙和拴日石。 在[石城巡览](architecture.html#machu)中切换至守望屋和东侧石巷，可近看梯形门窗、凿石山墙和茅顶屋架。
 - 选择“稀树草原 · 风吹草浪”可近看风吹草叶。草原村寨外的草丛根据相机位置分块加载，远处逐渐过渡为地表纹理。
 
 在地图选“天守阁”可抵达御道。过南桥进城，沿白樱、粉樱之间的石路走到天守阁台阶。西侧有池泉、太鼓桥、茶屋和苔庭，东侧有枯山水和神社。城郭造型参考[大阪城天守阁](https://osakacastle.net/exhibition/)，按岛上空间重新布局。
@@ -100,17 +132,19 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 巡览从阿布辛贝大神庙开始。前四个视角分别展示正立面、巨像、残像和日神龛。造型参考 Francisco Anzola 的[大神庙正面照片](https://commons.wikimedia.org/wiki/File:Abu_Simbel_Main_Temple_%282346939149%29.jpg)。砂岩肌理由程序生成，铭文为装饰性仿刻。
 
-吉萨三塔按[测量表 I、II](https://gizamedia.rc.fas.harvard.edu/documents/legon_de_10_1988.pdf#page=12)的底边与中心间距缩至一半。为方便游览，三座神庙集中在塔群南面。[卡纳克](https://egymonuments.gov.eg/en/archaeological-sites/karnak/)多柱厅的中轴线通向狮身像大道，沿大道向南可到[卢克索](https://egymonuments.gov.eg/monuments/luxor-temple)的塔门，途中向西转可到[阿布辛贝](https://egymonuments.gov.eg/en/archaeological-sites/abu-simbel/)。
+吉萨三塔的布局参考[测量表 I、II](https://gizamedia.rc.fas.harvard.edu/documents/legon_de_10_1988.pdf#page=12)。为方便游览，三座神庙集中在塔群南面。[卡纳克](https://egymonuments.gov.eg/en/archaeological-sites/karnak/)多柱厅的中轴线通向狮身像大道，沿大道向南可到[卢克索](https://egymonuments.gov.eg/monuments/luxor-temple)的塔门，途中向西转可到[阿布辛贝](https://egymonuments.gov.eg/en/archaeological-sites/abu-simbel/)。
 
 [祈年殿](architecture.html#qiniandian)位于中式园林东北侧。按 `M` 点击「祈年殿」可传送到南侧御路，沿正面石阶可登上三层坛台。建筑巡览另有和玺彩画与匾额近景。
 
-[中式建筑群](architecture.html#garden)由四座门楼和粉墙围合。中式园林居中，西院是山寺，东院是祈年殿。小地图统一显示「中式建筑群」，全岛地图保留五个独立传送点。
+[中式建筑群](architecture.html#garden)由四座门楼和粉墙围合。中式园林居中，西院是山寺，东院是祈年殿。右上角小地图将院落合并为一个圆点，全岛地图保留各建筑的独立传送点。
 
 从中式园林的月洞门出发，沿路向南走约 58 米到西洋楼海晏堂前庭，沿南侧环路向西可到大水法。模型参考[故宫博物院《海晏堂西面》](https://www.dpm.org.cn/collection/paint/370850.html)，按游戏尺度设计。十二生肖每两个游戏小时轮换喷水，正午 12:00 到 12:15 齐喷。巡览默认展示齐喷时刻，可在下拉框中逐尊查看。
 
 ## 模型资源与部署
 
-祈年殿由游戏和建筑巡览共用的建筑代码生成。发布时保留三个 HTML 入口和 `js/` 的相对路径。GitHub Pages 可直接发布这些静态文件。
+发布到 GitHub Pages 时，将 `index.html`、`architecture.html`、`Preview.html` 与完整的 `js/` 目录放在同一级，保留文件名大小写和脚本顺序。只分享 GLB 预览器时，发送 `Preview.html` 即可。
+
+游戏和巡览当前都通过代码生成建筑与角色，运行时无需 `models/`、`blender/` 或 `tests/`。发布前请核对新增脚本是否已纳入版本控制，特别是镜湖北机场、体育中心和球类玩法的文件。
 
 | 资源 | 使用位置 | 加载方式 |
 | --- | --- | --- |
@@ -120,27 +154,30 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 ### 离线模型工具
 
-游戏入口已移除霸王龙和对应的模型加载器。以下工具和模型仅用于离线维护及测试。
+当前游戏入口未加载 GLB 管理器。以下步骤仅供需要接入外部模型时使用。
 
 1. 将 Blender 导出的源文件放到本地 `models/`。Git 忽略 `blender/` 和原始 `*.glb`，克隆仓库后可以直接运行游戏。重新打包时才需要相应的源文件。
 2. 在项目根目录用 Node.js 运行下面的命令。必须指定模型名，省略时不会生成文件。
 3. 如需在游戏中启用外部模型，请先接入加载脚本，在[模型管理器](js/models/models_v1.0.js) 的 `GameModels` 注册表中登记模型名，再由场景代码调用 `await GameModels.load('模型名')`。
 
 ```sh
-node js/models/pack-hall.cjs qiniandian
-node tests/models.cjs
+# 示例输入文件为 models/myModel.glb，输出为 models/myModel.glb.js
+node js/models/pack-hall.cjs myModel
 ```
 
 **预览器与游戏的格式支持不同。** 独立的 [Preview.html](Preview.html) 可以单独分享，支持内嵌贴图、动画和 Meshopt 压缩的 GLB 2.0，不支持 Draco、KTX2 或外部资源。游戏的轻量加载器支持无贴图、未压缩、顶点属性连续存储的三角网格，以及部分骨骼和形变动画。打包只做 Gzip 压缩和 Base64 编码，不会转换模型的材质或动画格式。
 
 ## 本地验证
 
-在项目根目录运行以下命令。测试使用仓库自带的 Three.js，无需安装 npm 依赖。
+本地有 `tests/` 目录时，可在项目根目录用 Node.js 运行下列检查。该目录已加入 `.gitignore`，克隆仓库后可能没有这些脚本。只检查游玩效果时，可直接打开页面或使用下方的本地服务器。
 
 | 命令 | 检查内容 |
 | --- | --- |
 | `node tests/architecture.cjs` | 海岛面积、地形、水系、道路、建筑碰撞和通行、祈年殿构件及远近切换 |
 | `node tests/gameplay.cjs` | 帧率控制、移动与制动、传送、跳伞、滑雪、天气与火箭发射 |
+| `node tests/airport.cjs` | 镜湖北机场的航班与跑道 |
+| `node tests/starlight.cjs` | 星梦影城乐园设施 |
+| `node tests/tennis.cjs`、`node tests/badminton.cjs` | 网球与羽毛球对战 |
 | `node tests/models.cjs` | 入口依赖与请求失败检查。有原始 GLB 时在内存中测试解压、缓存、重试及骨骼步态 |
 
 要检查部署后的相对路径，可在项目根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本地游戏](http://127.0.0.1:8000/)。传送到祈年殿和镜湖附近，确认精细模型与水面动画正常。自动化玩法测试模拟了浏览器输入和绘图接口，画面效果需在浏览器中检查。
@@ -166,7 +203,7 @@ node tests/models.cjs
 | [js/buildings/runway_v1.0.js](js/buildings/runway_v1.0.js) | 机场、跑道与机库 |
 | [js/buildings/japanCastle_v1.0.js](js/buildings/japanCastle_v1.0.js) | 天守阁、石灯笼、拱桥与日本园区装配 |
 | [js/buildings/giza_v1.0.js](js/buildings/giza_v1.0.js) | 吉萨金字塔、狮身人面像、骆驼与绿洲 |
-| [js/buildings/northAirport_v1.0.js](js/buildings/northAirport_v1.0.js) | 镜湖新城北郊的镜湖北机场，含南北跑道、航站楼、塔台与机库 |
+| [js/buildings/northAirport_v1.0.js](js/buildings/northAirport_v1.0.js) | 镜湖新城北郊的镜湖北机场，含南北跑道、航站楼、塔台、机库、地勤车辆与客机起降动画 |
 | [js/buildings/yardang_v1.0.js](js/buildings/yardang_v1.0.js) | 雅丹魔鬼城的风蚀长垄、孤岩、石窗与崖脚碎石 |
 | [js/buildings/nuclear_v1.0.js](js/buildings/nuclear_v1.0.js) | 镜湖新城东南郊的星环核电站、穹顶厂房、双曲面冷却塔和动态水汽 |
 | [js/buildings/volcano_v1.0.js](js/buildings/volcano_v1.0.js) | 火山岛村落、熔岩湖与喷发动画 |
@@ -179,7 +216,11 @@ node tests/models.cjs
 | [js/buildings/karnakArt_v1.0.js](js/buildings/karnakArt_v1.0.js) | 卡纳克神庙外墙、塔门与浮雕 |
 | [js/buildings/grottoes_v1.0.js](js/buildings/grottoes_v1.0.js) | 赤岩峡谷三座石窟、主佛与崖壁造像 |
 | [js/buildings/metro_v1.0.js](js/buildings/metro_v1.0.js) | 镜湖新城街区、公共建筑、公园与街道设施 |
-| [js/buildings/metroTowers_v1.0.js](js/buildings/metroTowers_v1.0.js) | 新城地标广场、埃菲尔铁塔、东京塔与哈利法塔 |
+| [js/buildings/metroFringe_v1.0.js](js/buildings/metroFringe_v1.0.js) | 新城郊区道路沿线的商铺、住宅与农田 |
+| [js/buildings/villas_v1.0.js](js/buildings/villas_v1.0.js) | 乡间别墅与庭院 |
+| [js/buildings/starlight_v1.0.js](js/buildings/starlight_v1.0.js) | 星梦影城乐园、游乐设施、站台和乘坐镜头 |
+| [js/buildings/sports_v1.0.js](js/buildings/sports_v1.0.js) | 镜湖综合体育中心、各球场与看台 |
+| [js/buildings/metroTowers_v1.0.js](js/buildings/metroTowers_v1.0.js) | 新城地标广场、埃菲尔铁塔、东京塔、哈利法塔与东方明珠塔 |
 | [js/buildings/liberty_v1.0.js](js/buildings/liberty_v1.0.js) | 自由女神像、火炬与星形基座 |
 | [js/buildings/haiyan_v1.0.js](js/buildings/haiyan_v1.0.js) | 海晏堂、贝壳水景和十二生肖水力钟 |
 | [js/buildings/heritage_v1.0.js](js/buildings/heritage_v1.0.js) | 摩艾群像、库库尔坎金字塔、马丘比丘和石材纹理 |
@@ -193,6 +234,9 @@ node tests/models.cjs
 | [js/characters/outfits_v1.0.js](js/characters/outfits_v1.0.js) | 服装建模、正反面预览、同步换装和本地存储 |
 | [js/characters/walker_v1.0.js](js/characters/walker_v1.0.js) | 行人步行、跳跃、落地和滑翔姿势 |
 | [js/core/guide_v1.0.js](js/core/guide_v1.0.js) | 海岛图鉴、载具召唤和地点导航 |
+| [js/core/tennis_v1.0.js](js/core/tennis_v1.0.js) | 网球发球、击球、对手与抢七计分 |
+| [js/core/badminton_v1.0.js](js/core/badminton_v1.0.js) | 羽毛球对战及两种球类共用的球员、球拍和比分板 |
+| [js/core/boost_v1.0.js](js/core/boost_v1.0.js) | 载具加速尾焰与水柱效果 |
 | [js/core/game_v1.0.js](js/core/game_v1.0.js) | 主程序：渲染器、键盘操控、自动起飞、飞行、镜头、界面 |
 | [js/core/map_v1.0.js](js/core/map_v1.0.js) | 全岛地图（`M` 键）与右上角圆形小地图 |
 | [js/core/motion_v1.0.js](js/core/motion_v1.0.js) | 速度、阻力、坡度、制动和转向 |

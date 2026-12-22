@@ -127,6 +127,9 @@
     #bagGrid.dressing { grid-template-columns:repeat(3,minmax(0,1fr)); }
     #bagGrid.dressing button { padding:5px 5px 9px; position:relative; gap:3px; }
     #bagGrid canvas { width:100%; max-width:204px; height:auto; border-radius:8px; }
+    #bagGrid .guideArt { width:100%; max-width:240px; aspect-ratio:5/3; position:relative; display:grid; place-items:center; background:linear-gradient(#c9e5ef,#edf4da); border-radius:9px; overflow:hidden; }
+    #bagGrid .guideArt canvas { position:absolute; inset:0; max-width:none; }
+    #bagGrid [data-saved=true]::before { z-index:1; background:#fff8e4; padding:0 4px; border-radius:6px; }
     #bagGrid [data-worn=true]::after {
       content:'已穿戴'; position:absolute; top:4px; right:4px; background:#21635a; color:white;
       font-size:11px; line-height:20px; padding:0 7px; border-radius:9px 9px 0 9px;
@@ -396,6 +399,7 @@
   <script src="js/core/map_v1.0.js"></script>
   <script src="js/characters/travel_v1.0.js"></script>
   <script src="js/core/time_v1.0.js"></script>
+  <script src="js/core/guideArt_v1.0.js"></script>
   <script src="js/core/guide_v1.0.js"></script>
   <script src="js/core/boost_v1.0.js"></script>
   <script src="js/core/tennis_v1.0.js"></script>

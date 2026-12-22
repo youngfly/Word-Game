@@ -131,6 +131,7 @@ async function boot() {
   const lakes = buildLakes(scene);
   const river = buildRiver(scene);
   await progress(32,'生成天空与天气');
+  const skyStart=scene.children.length;
   const sky = buildSky(scene);
   const snow = buildSnow(scene);
   const storm = buildStorm(scene);
@@ -138,6 +139,7 @@ async function boot() {
   const marine = buildMarineWeather(scene,storm.thunder);
   const sandstorm = buildSandstorm(scene);
   await progress(40,'种植森林与草地');
+  const atmosphere=scene.children.slice(skyStart);
   const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
   await progress(56,'搭建城镇与地标');
@@ -241,7 +243,7 @@ async function boot() {
     return /^[wasd]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
   }
   const HINT = {
-    suit:'空格 上升　松开悬停　C 下降至平地着陆　W/S 前后　A/D 转向　Shift 加速　M 地图',
+    suit:'空格 上升　松开悬停　C 降落至地面或城市楼顶　W/S 前后　A/D 转向　Shift 加速　M 地图',
     armor:'空格 起飞　WASD 移动　Shift 跑步　F 上载具　B 图鉴　M 地图',
     board:'↑ 蹬板　← → 压刃转向　↓ / 空格 刹车　F 收板　M 地图',
     walk: 'WASD / 方向键 移动　Shift 跑步　空格 跳跃　F 上载具　B 图鉴　M 地图　E 火山喷发　H 火箭发射',
@@ -629,7 +631,7 @@ async function boot() {
         if(state==='walk') {
           if(wardrobe.current==='kestrel'){
             const p=walker.pos;
-            if(grid.top(p.x,p.z,.55,p.y+.1)>-Infinity){
+            if(grid.top(p.x,p.z,1.05,p.y+.04)>-Infinity){
               toast('上方有遮挡，请到空旷处起飞');
               return;
             }
@@ -721,11 +723,14 @@ async function boot() {
 
     const cp = Math.cos(plane.pitch);
     fwd.set(Math.sin(plane.yaw) * cp, Math.sin(plane.pitch), Math.cos(plane.yaw) * cp);
-    plane.pos.addScaledVector(fwd, plane.speed * dt);
+    const distance=plane.speed*dt;
+    const clearance=3+4*Math.abs(Math.sin(plane.roll));
+    if(!grid.advanceAir(plane.pos,fwd.x*distance,fwd.z*distance,9,clearance)) plane.speed=0;
+    plane.pos.y+=fwd.y*distance;
 
     // 不让飞机钻进地面、海面、河面或建筑
     const floor = Math.max(getHeight(plane.pos.x, plane.pos.z), waterLevelAt(plane.pos.x, plane.pos.z)) + (flying ? 4 : 2.6);
-    const minAlt = Math.max(floor,grid.top(plane.pos.x,plane.pos.z,9,floor-1.3)+3);
+    const minAlt = Math.max(floor,grid.top(plane.pos.x,plane.pos.z,9,floor-1.3)+clearance);
     if (plane.pos.y < minAlt) plane.pos.y = minAlt;
     if (flying && plane.pos.y < minAlt + 14 && plane.pitch < 0.12) plane.pitch = lerp(plane.pitch, 0.12, 1 - Math.exp(-dt * 5));
     if (plane.pos.y > 620 && plane.pitch > 0) plane.pitch = lerp(plane.pitch, 0, 1 - Math.exp(-dt * 4));
@@ -837,8 +842,7 @@ async function boot() {
     heli.speed=approachSpeed(heli.speed,0,HELI_DIMS.brake,dt);
     heli.vy=approachSpeed(heli.vy,-VEHICLE_SPEED*clamp((heli.pos.y-heli.minHeight(heli.pos.x,heli.pos.z).minY)*.8,.6,5),5*VEHICLE_SPEED,dt);
     heli.steer = lerp(heli.steer, 0, 1 - Math.exp(-dt * 4));
-    heli.pos.x += Math.sin(heli.yaw) * heli.speed * dt;
-    heli.pos.z += Math.cos(heli.yaw) * heli.speed * dt;
+    heli.advance(dt);
     const m = heli.minHeight(heli.pos.x, heli.pos.z);
     heli.pos.y = Math.max(m.minY, heli.pos.y + heli.vy * dt);
     heli.pitch = lerp(heli.pitch, 0, 1 - Math.exp(-dt * 3));
@@ -857,14 +861,14 @@ async function boot() {
   // ---------- 降落：飞机自动减速降到地面，落地后下机 ----------
   function landing(dt) {
     if (vehicle === 'heli') { landHeli(dt); return; }
-    const airSpeed=plane.speed;
+    let airSpeed=plane.speed;
     plane.turn = 0;
     plane.roll = lerp(plane.roll, 0, 1 - Math.exp(-dt * 4));
-    plane.pos.x += Math.sin(plane.yaw) * airSpeed * dt;
-    plane.pos.z += Math.cos(plane.yaw) * airSpeed * dt;
+    const clearance=3+4*Math.abs(Math.sin(plane.roll));
+    if(!grid.advanceAir(plane.pos,Math.sin(plane.yaw)*airSpeed*dt,Math.cos(plane.yaw)*airSpeed*dt,9,clearance)) airSpeed=0;
     const {x,z}=plane.pos;
     const floor=Math.max(getHeight(x,z),waterLevelAt(x,z))+2.6;
-    const minAlt=Math.max(floor,grid.top(x,z,9,floor-1.3)+3);
+    const minAlt=Math.max(floor,grid.top(x,z,9,floor-1.3)+clearance);
     plane.speed=approachSpeed(airSpeed,plane.pos.y>minAlt+1?Math.min(25*VEHICLE_SPEED,airSpeed):0,5.5*VEHICLE_SPEED,dt);
     plane.pitch=lerp(plane.pitch,plane.pos.y>minAlt+1?-0.1:0,1-Math.exp(-dt*3));
     plane.pos.y = Math.max(minAlt, plane.pos.y - VEHICLE_SPEED*clamp((plane.pos.y-minAlt)*.75,.7,6)*dt);
@@ -910,7 +914,11 @@ async function boot() {
     { id: 'horse', icon: '🐎', name: '马', rule: '不能放在水上', fail: '附近没有能放马的陆地' },
   ];
   const wardrobe=createWardrobe(renderer,[walker.group,moto.rider,horse.rider,jetboat.rider,board.rider]);
-  const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, wardrobe);
+  const guideArt=createGuideArt(renderer,scene,buildingDetails,trees,[...atmosphere,glow,walker.group],{
+    plane:group,car:car.group,moto:moto.group,heli:heli.group,ship:ship.group,jetboat:jetboat.group,
+    horse:horse.group,board:board.group,canopy,lakeBoat:lakeBoat.mesh
+  });
+  const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, wardrobe,guideArt);
 
   // 飞机要放得下：周围一小圈都得是平地、没有水、没有建筑和树，也没有别的载具
   function planeSpotOk(x, z) {
@@ -1062,8 +1070,10 @@ async function boot() {
     prop.rotation.z += dt * (vehicle === 'plane' ? 38 : 6);
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
+    places.updateWindFarm(dt);
     waterClock.update(clockH,time,focus);
     places.metroClocks.update(clockH);
+    places.trackTelescope(clockH);
     if(places.starlight(time,camera)) leaveRide();
     waterworks.update(time,focus);
     fountain.update(time,focus);

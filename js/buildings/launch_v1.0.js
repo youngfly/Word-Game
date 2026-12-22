@@ -120,6 +120,70 @@ function buildSpaceResearch(b,s,scene) {
   antenna(1);
 }
 
+function buildRadioTelescope(b,s,scene) {
+  const x=58,z=8,axis=24,turn=2*Math.PI;
+  const white=col(0xf7faf9),pearl=col(0xd9e5eb),steel=col(0x617889);
+  const navy=col(0x233d58),gold=col(0xffb232),red=col(0xd84232);
+  b.cyl(11,11.5,1,x,-.4,z,steel,48);
+  b.cyl(6,9,10,x,.6,z,pearl,48);
+  b.cyl(6.6,6.6,1.4,x,10.6,z,navy,48);
+  b.cyl(6.7,6.7,.28,x,11.22,z,gold,48);
+  b.box(2.8,3.8,1.8,x,.6,z+8.3,navy);
+  b.box(3.4,.24,2.4,x,4.4,z+8.3,steel);
+  // 飞行净空覆盖天线转动一周的范围，不能在静止悬停时被转动的边缘扫过。
+  const air=b.flight.at(s.x,s.h,s.z);
+  air.cyl(21.5,21.5,29,x,axis-10,z,steel,40);
+  air.cyl(13,18,2,x,axis+19,z,steel,40);
+
+  // 方位架与反射面分轴旋转，俯仰轴穿过两侧轴承。
+  const fork=new GeoBuilder(),dish=new GeoBuilder();
+  fork.cyl(6.5,6.5,1.4,0,12-axis,0,white,40);
+  for(const side of [-1,1]) {
+    const u=side*5;
+    for(const v of [-3,3]) beam(fork,[u,-11,v],[u,0,0],1.65,pearl);
+    fork.box(1.9,1.2,4,u,-6,0,steel);
+    fork.add(new THREE.CylinderGeometry(1.75,1.75,2.3,24),navy,fork.xf(u,0,0,0,0,Math.PI/2));
+    fork.ball(.94,u+side*1.16,0,0,gold,.32,1,1);
+  }
+  beam(dish,[-5,0,0],[5,0,0],1.7,steel);
+  dish.cyl(3.4,2.2,4,0,0,0,navy,24);
+  // y = r²/(4f)，四根支杆把接收器固定在焦点。
+  const f=13,R=18,n=48;
+  const point=(r,a,dy=0)=>[r*Math.cos(a),4+r*r/(4*f)+dy,r*Math.sin(a)];
+  for(let i=0;i<n;i++) {
+    const a=turn*i/n,c=turn*(i+1)/n;
+    dish.tri(point(0,0),point(2,c),point(2,a),pearl);
+    for(let r=2;r<R;r+=2) {
+      panel(dish,point(r,a),point(r,c),point(r+2,c),point(r+2,a),i%6===0?pearl:white);
+    }
+    beam(dish,point(R,a),point(R,c),.36,navy);
+    for(const r of [6,12,17]) beam(dish,point(r,a,-.22),point(r,c,-.22),.28,steel);
+    if(i%2===0) {
+      const root=point(2,a,-2.8),tip=point(R,a,-.2);
+      beam(dish,root,tip,.31,steel);
+      for(const r of [6,12]) {
+        const joint=root.map((v,j)=>lerp(v,tip[j],(r-2)/16));
+        beam(dish,joint,point(r,a,-.2),.19,navy);
+        beam(dish,joint,point(r+5,a,-.2),.19,navy);
+      }
+    }
+    if(i%12===0) beam(dish,point(15,a),[0,4+f,0],.3,navy);
+  }
+  dish.cyl(.62,1.14,1.55,0,4+f,0,gold,24);
+  dish.cyl(.7,.7,1.1,0,4+f+1.55,0,red,24);
+  const mount=fork.mesh(MAT),reflector=dish.mesh(MAT);
+  mount.name='镜湖射电望远镜';
+  reflector.name='36 米抛物面天线';
+  mount.position.set(s.x+x,s.h+axis,s.z+z);
+  mount.add(reflector);
+  scene.add(mount);
+  return function track(hour) {
+    const phase=turn*hour/24;
+    mount.rotation.y=3*phase;
+    reflector.rotation.x=(37+19*Math.sin(4*phase))*Math.PI/180;
+  };
+}
+
 function buildLaunchPad(b,s,scene) {
   const white=col(0xf8f7ef), black=col(0x151b23), red=col(0xd33a29), oxide=col(0x952f25);
   const steel=col(0x475565), silver=col(0xabbac4), pearl=col(0xd8e1e3), dark=col(0x27313b);
@@ -451,5 +515,6 @@ function buildLaunchPad(b,s,scene) {
     for(let k=-1;k<=1;k++) pad.glowBox(.92,.94,.29,x+k*1.08,16.05,z-.36*Math.sign(z),pearl);
   }
   add(pad,'镜湖 · 39A 发射平台');
+  b.trackTelescope=buildRadioTelescope(b,s,scene);
   return createLaunchSequence(scene,s,{vehicle,bells,arms,clamps,jib});
 }

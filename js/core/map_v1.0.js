@@ -49,7 +49,10 @@ function createWorldMap(grid, host, miniHost, travel) {
   // 赤岩峡谷只保留高处的台地石城，三处石窟仍可从图鉴前往。
   // 镜湖西岸共用路网中心的小镇入口。
   const westShore=new Set([SITE.castle,SITE.windmill,SITE.village,SITE.lakeVillage,SITE.rome]);
-  const destinations=guideSites.filter(s=>!citySites.has(s) && !westShore.has(s) && !s.court && s!==INARI && !s.grotto);
+  // 沙漠及南缘村寨共用吉萨金字塔群入口。
+  const gizaSurroundings=new Set([SPHINX,YARDANG,SITE.simbel,SITE.karnak,SITE.luxor,SITE.savanna]);
+  const destinations=guideSites.filter(s=>!citySites.has(s) && !westShore.has(s) && !gizaSurroundings.has(s) &&
+    !s.court && s!==INARI && !s.grotto && s!==JET_DOCK);
   destinations.push(courtEntrance);
   const pinLabel=s=>s===SITE.metro?'镜湖新城 · 市中心':s===SITE.japan?'日式园区 · 天守阁':s.name;
   const landmarks = [
@@ -174,6 +177,10 @@ function createWorldMap(grid, host, miniHost, travel) {
       for (const [x,z] of road) bg.lineTo(toBase(x),toBase(z));
       bg.stroke();
     }
+    bg.strokeStyle='#555f69'; bg.lineWidth=19*BASE_PX/MAP_SPAN;
+    bg.beginPath();
+    for(const [x,z] of AIRPORT_ROAD) bg.lineTo(toBase(x),toBase(z));
+    bg.stroke();
   }
 
   // 由同一帧的投影生成点击区域，兼容旋转、地图平移及 CSS 缩放。
@@ -248,18 +255,32 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.fillRect(px(m),0,1.5,9); g.fillRect(px(m),MAP_HEIGHT-9,1.5,9);
       g.fillRect(0,py(m),9,1.5); g.fillRect(MAP_PX-9,py(m),9,1.5);
     }
-    function textLabel(label,u,v,color,size) {
-      g.font='bold '+size+'px '+FONT;
-      g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,u,v);
-      g.fillStyle=color; g.fillText(label,u,v);
+    for(const s of destinations) pins.push({s,x:px(s.x),y:py(s.z),label:pinLabel(s)});
+    // 以画布像素预留圆点、白边和文字描边。仅移动地名，点击位置始终与圆点一致。
+    const occupied=pins.map(({x,y})=>({x,y,w:11,h:11}));
+    occupied.push({x:px(pos.x),y:py(pos.z),w:17,h:17});
+    g.font='bold 18px '+FONT;
+    function textLabel(label,u,v) {
+      const w=g.measureText(label).width/2+4,h=13;
+      let x=u,y=v;
+      // 从原锚点向外搜索，优先上下让位，尽量贴近对应地貌。
+      search: for(let r=0;r<=96;r+=4){
+        for(const [dx,dy] of [[0,-1],[0,1],[1,0],[-1,0],[.7,-.7],[-.7,-.7],[.7,.7],[-.7,.7]]){
+          const a=u+r*dx,b=v+r*dy;
+          if(occupied.some(o=>Math.abs(a-o.x)<w+o.w && Math.abs(b-o.y)<h+o.h)) continue;
+          x=a; y=b;
+          break search;
+        }
+      }
+      occupied.push({x,y,w,h});
+      g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,x,y);
+      g.fillStyle='#214e48'; g.fillText(label,x,y);
     }
-    for (const l of landmarks) textLabel(l.name,px(l.x)-(l===TRAVERTINE?62:0),py(l.z)+(l===LAKES[0]?-30:l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
-    for(const s of destinations){
-      const x=px(s.x),y=py(s.z);
+    for (const l of landmarks) textLabel(l.name,px(l.x)-(l===TRAVERTINE?62:0),py(l.z)+(l===LAKES[0]?-30:l===LAKES[1]?34:l===SOURCE_LAKE?32:0));
+    for(const {x,y} of pins){
       g.strokeStyle='#fff8e9'; g.lineWidth=3;
       g.beginPath(); g.arc(x,y,5.9,0,2*Math.PI);
       g.fillStyle='#963e34'; g.fill(); g.stroke();
-      pins.push({s,x,y,label:pinLabel(s)});
     }
     g.fillStyle='#fff9ed'; g.beginPath(); g.arc(MAP_PX-54,54,33,0,Math.PI*2); g.fill();
     g.fillStyle='#c44b31'; g.beginPath(); g.moveTo(MAP_PX-54,26); g.lineTo(MAP_PX-44,55); g.lineTo(MAP_PX-64,55); g.fill();

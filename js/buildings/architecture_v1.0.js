@@ -493,6 +493,12 @@ function buildLandmarks(scene) {
   scene.add(places.mesh(MAT));
   addVillas(places,scene);
   places.addPlants(scene);
+  // 球场单独渲染，保留与其他建筑相同的地面碰撞和铺装索引。
+  const sportsFloor=places.sportsFloor;
+  const floorStart=places.p.length/9;
+  sportsFloor.bottom.forEach((y,i)=>places.bottom[floorStart+i]=y);
+  for(const v of sportsFloor.p) places.p.push(v);
+  places.sportsFloor=null;
   // 渲染网格完成后才并入碰撞代理，避免简化外壳穿出雕塑。
   places.surfaceEnd=places.p.length;
   const first=places.p.length/9;

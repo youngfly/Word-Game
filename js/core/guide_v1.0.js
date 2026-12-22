@@ -1,18 +1,18 @@
 /* 海岛图鉴。共用背包的放置规则和地图的落点，图鉴只补充解说。 */
 'use strict';
 
-function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
+function createGuide($, vehicles, map, summon, travel, samples, wardrobe,art) {
   const places = {
     sports:['🏟️','从北门入场，右侧是足球场和六道跑道，左侧是网球场、篮球场、羽毛球场和射击馆。步行进入网球场或羽毛球场，按 F 挑战电脑。'],
     northAirport:['🛫','从镜湖新城北郊沿公路到达航站楼。A01、A03 机位轮流接送旅客，客机沿西侧跑道向北起飞，从北侧返场。请留意滑行中的客机。'],
-    nuclear:['⚛️','从镜湖新城东南郊进入星环核电站。沿北门大道看银白色反应堆穹顶，绕到后方可以看到冷却塔的水汽随风散开。'],
+    nuclear:['⚛️','沿镜湖新城东南郊的北门大道进入星环核电站，绕过银白色穹顶和冷却塔，就能看到南坡上两排共九台风力发电机。风速增大时，叶轮会逐渐加速。'],
     castle:['🏰','从山脚抬头看城墙和塔楼，登高可俯瞰山下的集镇。'],
     town:['🕰️','在集市寻找钟楼，再沿街走到教堂。'],
     village:['🏘️','八种小别墅环绕老井错落分布，沿着木作山墙和陶瓦拱廊向北可见风车。'],
     windmill:['🌬️','风车立在村庄和小镇之间的坡地上。'],
     rome:['🏛️','沿着引水桥寻找古城的神庙、凯旋门和椭圆斗兽场。'],
     lakeVillage:['🏡','镜湖西岸的一排木屋，隔湖可望见火箭发射塔。'],
-    launch:['🚀','按 H 观测发射，留意廊桥收回、发动机点火和升空后的尾迹。'],
+    launch:['🚀','按 H 观测火箭发射。发射台东侧的 36 米射电望远镜会随时间转向，扫描天空。'],
     research:['📡','发射塔东侧的航天研究中心。两翼实验楼通过空中连廊连接飞控大厅，从双天线之间向西可望见火箭。'],
     metro:['🏙️','沿中央大道穿过四座街心花园，登高看玻璃塔楼与阶梯式尖顶。沿支路出城，低层商铺逐渐过渡到庭院别墅、果园和农田。'],
     pagoda:['🛕','沿南侧坡道可到园林月洞门，向北望去，青溪峰林的石峰在塔后层层展开。'],
@@ -35,7 +35,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     desert:['🔺','胡夫、哈夫拉和孟卡拉三座金字塔沿吉萨高原依次展开。'],
     sphinx:['🦁','狮身人面像卧在金字塔群附近，侧面可见前爪和长长的狮身。'],
     karnak:['🏛️','穿过塔门进入大多柱厅，在柱列间观察明暗变化。'],
-    luxor:['🏺','沿狮身像大道走向神庙，寻找入口的巨像。'],
+    luxor:['🏺','沿狮身像大道走过巨像，穿过塔门。两侧柱廊的彩绘描绘仪仗行列与尼罗河圣舟，后殿正中是莲花献礼图。'],
     simbel:['🗿','四尊巨像守在岩壁前，近看倒落的头冠和门楣上的日神龛。'],
     mogao:['🪷','赤岩峡谷上游，赭红袈裟的弥勒倚坐于彩绘穹窿下，双足踏莲。'],
     longmen:['🪷','峡谷中段，卢舍那大佛垂目含笑，弟子、菩萨与护法分立两侧。'],
@@ -55,8 +55,8 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   };
   const rides = vehicles.map(v=>({...v,tag:v.id==='board'?'雪地装备':'可召唤',text:tips[v.id]}));
   rides.push(
-    {icon:'🪂',name:'滑翔伞',tag:'自动装备',text:'从高处跳下时自动开伞。飞机或直升机离地至少 15 米时按 P 跳伞，落地自动收伞。'},
-    {icon:'⛵',name:'湖上游船',tag:'观景',text:'在湖边可以观赏水上游船。想自己驾驶，可在岸边召唤摩托快艇。'}
+    {model:'canopy',icon:'🪂',name:'滑翔伞',tag:'自动装备',text:'从高处跳下时自动开伞。飞机或直升机离地至少 15 米时按 P 跳伞，落地自动收伞。'},
+    {model:'lakeBoat',icon:'⛵',name:'湖上游船',tag:'观景',text:'在湖边可以观赏水上游船。想自己驾驶，可在岸边召唤摩托快艇。'}
   );
   const buildings=[], terrain=[];
   const natural = {
@@ -77,6 +77,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     mogao:'赤岩峡谷',longmen:'赤岩峡谷',yungang:'赤岩峡谷',mosque:'清真寺',savanna:'草原村寨'
   };
   for(const site of map.guideSites) {
+    if(site===YARDANG) continue; // 雅丹在地貌分类中有单独的介绍和定位。
     const {id,name}=site;
     if(CITY_TOWERS.includes(site)) {
       buildings.push({site,name,icon:site.icon,tag:'镜湖新城',text:site.text});
@@ -187,7 +188,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     return {kind,icon,name,tag,text,site};
   });
   const animals=[
-    {icon:'🐎',name:'马',tag:'可骑乘',
+    {model:'horse',icon:'🐎',name:'马',tag:'可骑乘',
       text:'初始位置在机场跑道东侧。靠近按 F 上马，按住 Shift 奔跑。也可以在载具图鉴里召唤。'}
   ];
   const entertainment=[
@@ -251,13 +252,15 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     else grid.classList.remove('dressing');
     grid.innerHTML=entries.map(({entry,category,key},i)=>{
       const outfit=wardrobe.items.indexOf(entry);
-      const picture=outfit>=0?'<canvas data-outfit="'+outfit+'" width="320" height="208"></canvas>':'<span>'+entry.icon+'</span>';
+      const picture=outfit>=0?'<canvas data-outfit="'+outfit+'" width="320" height="208"></canvas>':
+        '<div class="guideArt" aria-hidden="true"><span>'+entry.icon+'</span><canvas data-art="'+i+'" width="240" height="144"></canvas></div>';
       const worn=outfit>=0 && entry.key===wardrobe.current;
       return '<button data-entry="'+i+'" data-saved="'+favorites.has(key)+'" data-worn="'+worn+'" aria-pressed="false">'+picture+
         '<b>'+entry.name+'</b><small>'+(mixed?category+' · ':'')+entry.tag+'</small></button>';
     }).join('') || '<p class="empty">'+(query?'没有找到匹配项，试试更短的关键词。':hint)+'</p>';
     if(entries.some(c=>wardrobe.items.includes(c.entry))) wardrobe.preview(grid);
     grid.scrollTop=0;
+    art?.show(grid,entries);
     count.textContent=(query?'搜索结果':title)+' · '+entries.length+' 项';
     describe(mixed?'全图鉴':title,mixed?'选择条目查看详情，点击套装会立即换装。':
       active===3 && $('daynight').textContent ? '当前：'+$('daynight').textContent+'。'+hint : hint);
@@ -295,7 +298,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
       if(this.visible) {
         showTab(0);
         $('guideClose').focus();
-      } else selected=null;
+      } else {selected=null;art?.stop();}
       return this.visible;
     }
   };

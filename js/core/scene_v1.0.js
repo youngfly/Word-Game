@@ -658,6 +658,7 @@ function buildRoads(scene) {
   // 路口先铺车道，再铺路边。把已覆盖部分从后续四边形中剪掉，避免共面争深度。
   const strips=[];
   for (const road of ROADS) {
+    if(road===AIRPORT_ROAD) continue;
     const normal = (a,p)=>Math.atan2(p[1]-a[1],p[0]-a[0])+Math.PI/2;
     const rows=road.map(([x,z],i)=>{
       const prev=normal(road[Math.max(0,i-1)],road[Math.max(1,i)]);
@@ -690,9 +691,29 @@ function buildRoads(scene) {
     return outside;
   }
   strips.sort((a,b)=>Number(b.center)-Number(a.center));
+  // 公路按横断面拼接标线和沥青，整幅路面优先裁掉相交的土路。
+  const [[ax,az],[bx,bz]]=AIRPORT_ROAD;
+  const highway=[[ax-10,az],[ax+10,az],[bx+9,bz],[bx-9,bz]];
+  const asphalt=col(0x424b57),white=col(0xf6f1dc);
+  const crossSection=z=>{
+    const x=airportRoadX(z),w=10-(z-az)/(bz-az);
+    return [-w,1.5-w,1.8-w,-.15,.15,w-1.8,w-1.5,w].map(d=>[x+d,z]);
+  };
+  for(let z=az;z<bz;z+=5) {
+    const end=Math.min(bz,z+5),a=crossSection(z),p=crossSection(end);
+    const junction=nearSideRoad(z,end);
+    for(let i=0;i<7;i++) {
+      const mark=!junction && (i===1 || i===5 || (i===3 && (z-az)%10===0));
+      pave([a[i],a[i+1],p[i+1],p[i]],mark?white:asphalt);
+    }
+  }
+  function nearSideRoad(z,end) {
+    return ROADS.some(road=>road!==AIRPORT_ROAD && road.some(([x,v])=>
+      v>=z-7 && v<=end+7 && Math.abs(x-airportRoadX(v))<11));
+  }
   const paving=col(0xcac5b5),border=col(0x656e6c),stoneRanges=[];
   for(const [i,s] of strips.entries()) {
-    let pieces=[s.poly];
+    let pieces=s.z1>az && s.z0<bz && s.x1>ax-10 && s.x0<bx+9 ? subtract(s.poly,highway) : [s.poly];
     for(let j=0;j<i && pieces.length;j++) {
       const other=strips[j];
       if(s.road===other.road || s.x1<=other.x0 || s.x0>=other.x1 || s.z1<=other.z0 || s.z0>=other.z1) continue;
@@ -2440,6 +2461,8 @@ function buildStorm(scene) {
 
 // ---------- 树木 ----------
 function nearSite(x, z, margin) {
+  if(Math.abs(x-SITE.nuclear.x)<420 && Math.abs(z-SITE.nuclear.z-390)<230 &&
+    WIND_FARM.some(p=>(p.x-x)**2+(p.z-z)**2<(6+margin)**2)) return true;
   if(wulingWeight(x,z)>.4 && Math.abs(x-wulingStream(z).x)<52) return true;
   if(terraceDistance(x,z)<1.08) return true;
   // 过山车西侧延伸区只清理树木，保留原有地形。
@@ -2904,6 +2927,27 @@ function buildTrees(scene,terrain) {
       palms.push({x,y:h-.3,z,s:.8+coastRng()*.57,ry:coastRng()*Math.PI*2,tint:.88+coastRng()*.2});
     }
   }
+  // 沿沙漠东岸寻找干沙等高线，在潮线内侧错落种植，保留滨水通道。
+  const strandRng=mulberry32(72456);
+  const strand=palms.filter(p=>p.x>COAST_SANDS.x-COAST_SANDS.rx*.55);
+  for(let cz=COAST_SANDS.z-COAST_SANDS.rz*.88;cz<COAST_SANDS.z+COAST_SANDS.rz*.9;cz+=29+strandRng()*34){
+    let lo=COAST_SANDS.x-COAST_SANDS.rx*.45, hi=COAST_SANDS.x+COAST_SANDS.rx*.65;
+    for(let k=0;k<10;k++){
+      const mid=(lo+hi)/2;
+      if(getHeight(mid,cz)>1.6) lo=mid;
+      else hi=mid;
+    }
+    const cx=lo-5-strandRng()*23;
+    for(let j=0;j<10;j++){
+      const x=cx+(strandRng()-.5)*52,z=cz+(strandRng()-.5)*46,h=getHeight(x,z);
+      if(h<1.5 || h>4.8 || h<waterLevelAt(x,z)+1.35 || getSlope(x,z)>.25 ||
+        nearSite(x,z,10) || desertMask(x,z)<.5) continue;
+      if(strand.some(p=>(p.x-x)**2+(p.z-z)**2<100)) continue;
+      const tree={x,y:h-.3,z,s:.8+strandRng()*.57,ry:strandRng()*Math.PI*2,tint:.88+strandRng()*.2};
+      palms.push(tree);
+      strand.push(tree);
+    }
+  }
   // 热带雨林：高大乔木 + 灌木，密度远高于普通森林
   tries = 0;
   while (jungles.length < 1900*WORLD_SCALE**2 && tries++ < 88000*WORLD_SCALE**2) {
@@ -3046,6 +3090,19 @@ function buildTrees(scene,terrain) {
   }
   return {
     plantSamples,
+    geos,
+    // 图鉴远程取景只切换树冠细节，不生成玩家脚下的草地。
+    previewTrees(position) {
+      const changed=[];
+      for (const {mesh,near,far,sph} of lod) {
+        const d=position.distanceTo(sph.center)-sph.radius;
+        if(d>=(far?3550:195)) continue;
+        changed.push([mesh,mesh.visible,mesh.geometry]);
+        mesh.visible=true;
+        mesh.geometry=far && d>430?far:near;
+      }
+      return ()=>{for(const [mesh,visible,geometry] of changed) Object.assign(mesh,{visible,geometry});};
+    },
     update(position,grid) {
       updateGrass(position,grid);
       for (const {mesh,near,far,sph} of lod) {

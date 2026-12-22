@@ -2,6 +2,7 @@
 'use strict';
 
 function buildNuclearStation(b,s,scene) {
+  b.updateWindFarm=buildStationWindFarm(b,scene);
   const enamel=col(0xe4ebe9),pearl=col(0xf7f8f3),concrete=col(0xb4bdbe),steel=col(0x596e7c);
   const blue=col(0x226585),aqua=col(0x29acb2),glass=col(0x35718c),amber=col(0xf8a438);
   const asphalt=col(0x52616a),lawn=col(0x7da963);
@@ -306,4 +307,60 @@ function stationVapor(scene,s) {
   mist.position.set(s.x,s.h+93,s.z+45);
   mist.name='星环核电站 · 冷却塔水汽';
   scene.add(mist);
+}
+
+// 南坡两列错开半个机距，轮毂离地 82 米，叶轮直径 76 米。
+function buildStationWindFarm(b,scene) {
+  const white=col(0xf4f6f3),shade=col(0xc3d4da),teal=col(0x208993);
+  const red=col(0xe54e36),steel=col(0x475968),cement=col(0xa9aeb0);
+  const rotor=new GeoBuilder();
+  rotor.ball(2.1,0,0,.6,white,1,1,1.52,2);
+  // 半径、弦长、向后掠偏移、厚度。沿翼展逐渐收薄并减小扭角。
+  const sections=[[1,1.6,0,1.5],[4,1.9,0,1.4],[9,3.6,.45,1.1],
+    [16,3,.55,.74],[26,2.1,.2,.46],[33,1.35,-.45,.28],[37,.8,-1.3,.19],[38,.2,-1.8,.1]];
+  for(let k=0;k<3;k++){
+    const a=k*2*Math.PI/3,c=Math.cos(a),sn=Math.sin(a);
+    let prev;
+    for(const [r,w,offset,h] of sections){
+      const ring=[[.5,0],[.18,.5],[-.5,0],[.18,-.5]].map(([u,v])=>{
+        const x=offset+u*w;
+        return [x*c-r*sn,x*sn+r*c,v*h+u*w*.35*(1-r/38)+r*r*.0009];
+      });
+      if(prev) for(let j=0;j<4;j++){
+        const n=(j+1)%4,color=r===37?red:white;
+        rotor.tri(prev[j],ring[j],ring[n],color).tri(prev[j],ring[n],prev[n],color);
+      }
+      prev=ring;
+    }
+  }
+  const geometry=rotor.geometry(),rotors=[],yaw=-2.17;
+  for(const {x,z} of WIND_FARM){
+    const y=getHeight(x,z);
+    b.at(x,y,z,yaw);
+    b.cyl(5,6,2.4,0,-1.8,0,cement,24);
+    b.cyl(2.88,3.1,7,0,.6,0,teal,24);
+    b.cyl(1.55,2.88,73,0,7.6,0,white,24);
+    b.cyl(2.9,2.92,.45,0,7,0,shade,24);
+    b.box(1.42,2.65,.28,0,.6,3.04,steel);
+    b.box(1.16,2.42,.3,0,.61,3.06,shade);
+    b.bevel(4.8,4.3,11,0,79.8,-1.2,white);
+    b.box(4.85,.55,8,0,81.7,-1.3,teal);
+    b.box(3.2,1,.18,0,81.5,-6.7,steel);
+    b.cyl(.16,.16,1.25,0,84,-4,steel);
+    b.glowBox(.48,.52,.48,0,85.2,-4,red);
+    b.add(new THREE.CylinderGeometry(1.25,1.25,2.4,16),steel,b.xf(0,82,5,0,Math.PI/2));
+    const m=new THREE.Mesh(geometry,MAT);
+    m.name='星环风场 · '+(rotors.length+1);
+    m.position.set(x+6*Math.sin(yaw),y+82,z+6*Math.cos(yaw));
+    m.rotation.set(0,yaw,rotors.length*1.31,'YXZ');
+    m.castShadow=m.receiveShadow=true;
+    scene.add(m);
+    rotors.push(m);
+  }
+  let speed=.55;
+  return dt=>{
+    const target=Math.min(1.55,WIND.vector.value.length()*.21);
+    speed+=(target-speed)*(1-Math.exp(-dt*.42));
+    rotors.forEach((m,i)=>m.rotation.z-=speed*dt*(1+.035*Math.sin(i*4)));
+  };
 }

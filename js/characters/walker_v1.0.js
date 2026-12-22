@@ -301,7 +301,7 @@ function createWalker(scene, grid, start, blockers) {
   w.canStand = canStand;
 
   // 让桥边的检测范围覆盖整套盔甲，避免肩膀先碰到桥面投影。
-  const suitRadius=.55,suitHeight=3.6;
+  const suitRadius=1.05,suitHeight=3.6;
   const belowDeck=(x,z,y)=>grid.deckAt(x,z,suitRadius)>y;
   w.flySuit=function(dt,keys){
     const p=w.pos;
@@ -310,12 +310,14 @@ function createWalker(scene, grid, start, blockers) {
     w.speed=approachSpeed(w.speed,target,target?48:78,dt);
     w.vy=approachSpeed(w.vy,keys.descend?-23:keys.brake?28:0,64,dt);
     const distance=w.speed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.5));
+    // 加速时角色绕脚部前倾，头盔会超出直立时的碰撞范围。
+    const reach=suitRadius+2.7*Math.abs(Math.sin(clamp(w.speed/66,-.23,1.16)));
     for(let i=0;i<steps;i++){
       const x=p.x+Math.sin(w.yaw)*distance/steps,z=p.z+Math.cos(w.yaw)*distance/steps;
       const under=belowDeck(x,z,p.y);
       const terrain=Math.max(under?getHeight(x,z):grid.ground(x,z),waterLevelAt(x,z));
       if(Math.hypot(x,z)>LIMIT-40 || terrain>p.y ||
-          grid.top(x,z,suitRadius,p.y+.04,under?p.y+suitHeight:Infinity,false,true)>-Infinity ||
+          grid.top(x,z,reach,p.y+.04,under?p.y+suitHeight:Infinity,false,true)>-Infinity ||
           (p.y-terrain<4 && parkedOverlap(blockers,x,z,HW))){
         w.speed=0;
         break;
@@ -325,13 +327,18 @@ function createWalker(scene, grid, start, blockers) {
     const under=belowDeck(p.x,p.z,p.y);
     const ground=under?getHeight(p.x,p.z):grid.ground(p.x,p.z);
     const floor=Math.max(ground,waterLevelAt(p.x,p.z),
-      grid.top(p.x,p.z,suitRadius,ground+.1,under?p.y:Infinity,false,true));
+      grid.top(p.x,p.z,w.speed?reach:suitRadius,ground+.1,under?p.y:Infinity,false,true));
     const nextY=Math.min(1200,p.y+w.vy*dt);
     // 整段上升路径都必须有头部净空，下降时也不能隔着桥板切回步行。
     if(under && nextY>p.y &&
         grid.top(p.x,p.z,suitRadius,p.y+.04,nextY+suitHeight,false,true)>-Infinity) {
       w.vy=0;
     } else p.y=nextY;
+    if(!under && keys.descend && p.y<=floor+.65 && floor>ground+1 && grid.onRoof(p.x,p.z,floor)){
+      p.y=floor;
+      w.vy=w.speed=0;
+      return 'walk';
+    }
     if(!under && keys.descend && p.y<=ground+.65 && canStand(p.x,p.z)){
       p.y=ground;
       w.vy=w.speed=0;
@@ -346,11 +353,13 @@ function createWalker(scene, grid, start, blockers) {
 
   // 起跳后保留水平惯性，空中可以小幅调整速度和方向。
   const takeoff=w.pos.clone();
+  let jumpedFromRoof=false;
   // 仅缩放徒步水平运动，同步加减速，保持原来的起步与刹停时间。
   const moveScale=2;
   const pace=keys=>moveScale*(keys.up?(keys.boost?5.6:3.3):keys.down?-1.15:0);
   w.beginJump = function (impulse=3.9,keys={}) {
     takeoff.copy(w.pos);
+    jumpedFromRoof=grid.onRoof(takeoff.x,takeoff.z,takeoff.y);
     w.vy=impulse;
     // 向前蹬地起跳，助跑时保留已有速度。
     if(impulse>0 && keys.up) w.speed=Math.max(w.speed,moveScale*(keys.boost?4.6:3.6));
@@ -364,6 +373,16 @@ function createWalker(scene, grid, start, blockers) {
     const y=p.y+w.vy*dt-gravity*dt*dt/2;
     w.vy-=gravity*dt;
     const x=p.x+Math.sin(w.yaw)*w.speed*dt,z=p.z+Math.cos(w.yaw)*w.speed*dt;
+    // 在屋顶换装后普通跳跃也要落回原楼层，不能回落到街道高度。
+    if(jumpedFromRoof) {
+      w.blocked=!grid.onRoof(x,z,takeoff.y);
+      if(w.blocked) w.speed=0;
+      else { p.x=x; p.z=z; }
+      p.y=Math.max(y,takeoff.y);
+      if(y>takeoff.y) return 'jump';
+      w.vy=0;
+      return 'walk';
+    }
     const ground=grid.ground(x,z);
     // 跃过崖边时不沿地面吸附。高墙、树干和停放的载具仍会挡住角色。
     const feet=Math.max(y,ground);
@@ -401,18 +420,21 @@ function createWalker(scene, grid, start, blockers) {
 
     // 前进拆成小步，撞上东西就沿着它滑
     const fx = Math.sin(w.yaw), fz = Math.cos(w.yaw);
-    const grade=clamp(grid.ground(w.pos.x+fx,w.pos.z+fz)-w.pos.y,-.8,.8);
+    const rooftop=grid.onRoof(w.pos.x,w.pos.z,w.pos.y);
+    const walkable=rooftop?(x,z)=>grid.onRoof(x,z,w.pos.y):canStand;
+    const grade=rooftop?0:clamp(grid.ground(w.pos.x+fx,w.pos.z+fz)-w.pos.y,-.8,.8);
     const dist = w.speed * dt / Math.hypot(1,grade), steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.6));
     let hit = false;
     for (let i = 0; i < steps; i++) {
       const sx = (fx * dist) / steps, sz = (fz * dist) / steps;
-      if (canStand(w.pos.x + sx, w.pos.z + sz)) { w.pos.x += sx; w.pos.z += sz; }
-      else if (canStand(w.pos.x + sx, w.pos.z)) { w.pos.x += sx; hit = true; }
-      else if (canStand(w.pos.x, w.pos.z + sz)) { w.pos.z += sz; hit = true; }
+      if (walkable(w.pos.x + sx, w.pos.z + sz)) { w.pos.x += sx; w.pos.z += sz; }
+      else if (walkable(w.pos.x + sx, w.pos.z)) { w.pos.x += sx; hit = true; }
+      else if (walkable(w.pos.x, w.pos.z + sz)) { w.pos.z += sz; hit = true; }
       else { hit = true; break; }
     }
     if (hit) w.speed *= 0.6;
     w.blocked = hit;
+    if(rooftop) return 'walk';
     const floor=grid.ground(w.pos.x,w.pos.z);
     if(w.pos.y-floor>1.5) {
       w.beginJump(0);

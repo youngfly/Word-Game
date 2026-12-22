@@ -557,7 +557,7 @@ function createWardrobe(renderer,characters) {
       try { window.localStorage?.setItem(storageKey,current); } catch { /* 仍可在本局换装 */ }
     },
     preview(grid) {
-      const slots=grid.querySelectorAll('canvas');
+      const slots=grid.querySelectorAll('canvas[data-outfit]');
       if(!slots.length) return;
       thumbnails??=outfitThumbnails(renderer,items.map(modelFor));
       slots.forEach((canvas,i)=>canvas.getContext('2d').drawImage(thumbnails[canvas.dataset.outfit??i],0,0));

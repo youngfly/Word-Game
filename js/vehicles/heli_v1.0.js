@@ -83,16 +83,21 @@ function createHeli(scene, grid, start) {
   const h = { group, pos: new THREE.Vector3(start.x, 0, start.z), yaw: start.yaw || 0, speed: 0, vy: 0, steer: 0, pitch: 0, roll: 0, landed: true, camDist: HELI_DIMS.camDist, camH: HELI_DIMS.camH };
   h.pos.y = Math.max(getHeight(h.pos.x, h.pos.z), waterLevelAt(h.pos.x, h.pos.z));
 
+  const radius=7.8;
   // 脚下这块地能不能停：不能有水、不能太陡、不能压到建筑或树
   function canLand(x, z) {
-    return grid.clearPad(x,z,6,0.25);
+    return grid.clearPad(x,z,radius,0.25);
   }
   h.canLand = canLand;
 
-  // 只按旋翼覆盖范围内的楼顶、树冠与地表留出净空。
+  // 尾桨比主旋翼伸得更远，转弯和减速降落时也要留出空间。
+  h.advance=function(dt) {
+    const dist=h.speed*dt;
+    if(dist && !grid.advanceAir(h.pos,Math.sin(h.yaw)*dist,Math.cos(h.yaw)*dist,radius,1)) h.speed=0;
+  };
   function minHeight(x, z) {
     const ground = Math.max(getHeight(x, z), waterLevelAt(x, z));
-    const top=grid.top(x,z,6,ground+1.28);
+    const top=grid.top(x,z,radius,ground+1.28);
     const minY=Math.max(ground,top+1,grid.dry(x,z)?ground:ground+2);
     return {ground,minY};
   }
@@ -111,9 +116,7 @@ function createHeli(scene, grid, start) {
     h.steer = lerp(h.steer, steerIn, 1 - Math.exp(-dt * 10));
     h.yaw += h.steer * HELI_DIMS.turn*(1-.5*smoothstep(0,HELI_DIMS.maxF,Math.abs(h.speed))) * dt;
 
-    const dist = h.speed * dt, steps = Math.max(1, Math.ceil(Math.abs(dist) / 1.2));
-    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
-    for (let i = 0; i < steps; i++) { h.pos.x += (fx * dist) / steps; h.pos.z += (fz * dist) / steps; }
+    h.advance(dt);
 
     const { ground, minY } = minHeight(h.pos.x, h.pos.z);
     h.pos.y += h.vy * dt;

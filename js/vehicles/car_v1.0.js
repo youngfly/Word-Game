@@ -91,6 +91,31 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     return highest;
   }
 
+  // 只在城内高处检查屋面。中心与四角都要有同高支撑，周围须容得下铠甲。
+  // 不并入 ground，街道上的行人、汽车和传送仍然使用地面高度。
+  function onRoof(x,z,y) {
+    const city=SITE.metro;
+    if(y<city.h+15 || Math.abs(x-city.x)>CITY_EDGE || Math.abs(z-city.z)>CITY_EDGE) return false;
+    const plaza=cityPlaza(x,z);
+    if(plaza && plaza.id!=='burj') return false;
+    if(Math.abs(top(x,z,1.05)-y)>.025 || Math.abs(top(x,z,0,-Infinity,Infinity,true)-y)>.025) return false;
+    for(const dx of [-.74,.74]) for(const dz of [-.74,.74])
+      if(Math.abs(top(x+dx,z+dz)-y)>.025) return false;
+    return true;
+  }
+
+  // 水平移动先检查整段航迹，遇到立面停在最后一个安全点，避免直接弹到楼顶。
+  function advanceAir(pos,dx,dz,r,clearance) {
+    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/2));
+    for(let i=0;i<steps;i++) {
+      const x=pos.x+dx/steps,z=pos.z+dz/steps;
+      const ground=Math.max(getHeight(x,z),waterLevelAt(x,z));
+      if(top(x,z,r,Math.max(ground+1.28,pos.y-clearance+.01))>-Infinity) return false;
+      pos.x=x; pos.z=z;
+    }
+    return true;
+  }
+
   // 桥、廊道和栈桥以模型坐标登记。桥下仍是水面，船只单独检查。
   const decks=places.decks||[], ponds=places.ponds||[];
   function deckAt(x,z,margin=0) {
@@ -157,7 +182,7 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     const y=baseGround(x,z);
     return top(x,z,0.5,y+1.28,ground(x,z,y)+3.45,true)>-Infinity;
   }
-  return {solid,buildingAt,top,ground,deckAt,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
+  return {solid,buildingAt,top,onRoof,advanceAir,ground,deckAt,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
 }
 
 // ---------- 车轮（轴沿 X，原点在轮心）：轮胎 + 胎侧 + 轮辋 + 五根辐条 + 轮毂盖 ----------

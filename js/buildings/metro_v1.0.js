@@ -206,10 +206,14 @@ function metroArcTower(b,s,x,z,glass,trim) {
         panel(glass,pt(i,y+h),pt(i+1,y+h),crown(i+1),crown(i),blue);
       }
     }
-    foot.cyl(rx,rx,h,0,y,0,edge,16);
+    foot.add(new THREE.CylinderGeometry(rx,rx,h,32),edge,foot.xf(0,y+h/2,0,0,0,0,1,1,rz/rx));
   }
   const fl=b.flight.at(s.x+x,s.h,s.z+z);
-  fl.cyl(14,14,13,0,346.86,0,metal,16);
+  // 弧形冠墙中间是空的，保留内侧屋面。
+  for(let i=0;i<N;i++) {
+    const a=(i+.5)*2*Math.PI/N;
+    fl.box(3.1,8+6*Math.cos(a),1.2,14.1*Math.sin(a),346.86,12.4*Math.cos(a),metal,a);
+  }
   trim.cyl(.22,.7,23,0,346.86,0,metal,10);
   fl.cyl(.6,.6,23,0,346.86,0,metal,8);
   GLOW.at(s.x+x,s.h,s.z+z).ball(.55,0,369.85,0,P.white);
@@ -412,7 +416,10 @@ function cityOuterBlocks(b,s,glass,trim) {
     }
     const top=h+(h>77?14.64:.91);
     trim.box(w*.37,2.7,d*.32,0,top,0,slate);
-    b.flight.at(s.x+x,s.h,s.z+z).box(w*.37,2.7,d*.32,0,top,0,slate);
+    const air=b.flight.at(s.x+x,s.h,s.z+z);
+    air.box(w+.8,.91,d+.8,0,h,0,slate);
+    if(h>77) air.box(w*.74+.51,.64,d*.78+.51,0,h+14,0,rim);
+    air.box(w*.37,2.7,d*.32,0,top,0,slate);
     for(const u of [-1,1]) {
       trim.box(5.5,5.1,.51,0,.39,u*d/2,slate);
       trim.box(7.6,.36,2.38,0,5.4,u*(d/2+1),c);
@@ -539,8 +546,17 @@ function buildMetro(b,s,scene) {
         for(let n=-2;n<=2;n++) fine.box(2.12,.07,.08,dir*tw*.29,height+2.76,n*.36,walk);
         for(let n=0;n<5;n++) fine.box(3.3,.11,.12,dir*tw*.29,height+.48+n*.41,2,steel);
       }
-      b.flight.at(s.x+x,s.h,s.z+z).box(tw*.81,type===4?9:5,td*.62,0,height,0,steel);
-      if(height>90) b.flight.box(1,16,1,0,height,0,steel);
+      const air=b.flight.at(s.x+x,s.h,s.z+z);
+      for(const u of [-1,1]) {
+        air.box(tw+.42,.76,.24,0,height,u*td/2,frame);
+        air.box(.24,.76,td,u*tw/2,height,0,frame);
+        air.box(3.7,2.84,4.2,u*tw*.29,height,0,steel);
+      }
+      if(type===4) air.cyl(3.3,3.3,8.86,0,height,0,steel,16);
+      else {
+        air.box(tw*.41,4.7,td*.42,0,height,0,steel);
+        if(height>90) air.box(1,16,1,0,height,0,steel);
+      }
     }
     if(type===4) {
       for(let i=0;i<5;i++) fine.cyl(2.68,2.68,.12,0,height+2.3+i*1.06,0,steel,14);
@@ -557,6 +573,7 @@ function buildMetro(b,s,scene) {
       for(let y=31.86;y<height-2;y+=type===2?22.5:30) {
         if(type===2||type===3) for(const face of [-1,1]) {
           const u=face*(td/2+1.05);
+          b.flight.box(tw*.62,1.7,2.3,0,y,u,stone);
           fine.box(tw*.62,.26,2.3,0,y,u,stone);
           fine.box(tw*.62,.13,.14,0,y+1.56,u+face,steel);
           for(let i=-5;i<=5;i++) fine.box(.09,1.4,.09,i*tw*.061,y+.22,u+face,steel);
@@ -587,6 +604,7 @@ function buildMetro(b,s,scene) {
       }
       if(type===4) for(let h=24.36;h<height-4;h+=15) {
         const dz=side*(td/2+1.07);
+        b.flight.box(7.4,1.44,2.33,0,h,dz,steel);
         trim.box(7.4,.23,2.33,0,h,dz,steel);
         trim.box(7.4,.11,.13,0,h+1.32,dz+side,steel);
         for(let n=-3;n<=3;n++) trim.box(.1,1.2,.11,n,h+.17,dz+side,steel);
@@ -607,7 +625,8 @@ function buildMetro(b,s,scene) {
       trim.cyl(.65,3,12,0,height+32,0,brass,8);
       trim.cyl(.15,.68,16,0,height+44,0,steel,8);
       GLOW.at(s.x+x,s.h,s.z+z).ball(.68,0,height+60,0,chalk);
-      b.flight.at(s.x+x,s.h,s.z+z).box(2,28,2,0,height+32,0,steel);
+      b.flight.at(s.x+x,s.h,s.z+z).cyl(.7,3,12,0,height+32,0,brass,12);
+      b.flight.box(1.4,16.7,1.4,0,height+44,0,steel);
     } else if(type===4) {
       trim.cyl(2.6,2.6,5,0,height+2,0,P.wood,12);
       trim.cone(3,1.86,0,height+7,0,steel,12);
@@ -739,6 +758,8 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
   // 外墙凸窗、压顶线脚与竖向分格。楼面通风设备置于女儿墙之后。
   function wing(x,z,w,d,n,color,band) {
     const top=9.38+7.5*(n-1);
+    const air=b.flight.at(p.x,h,p.z);
+    air.box(w+.7,.55,d+.7,x,top,z,band);
     b.box(w,top-.38,d,x,.38,z,color);
     box(w+.7,.55,d+.7,x,top,z,band);
     for(const side of [-1,1]) {
@@ -746,6 +767,7 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
       fine.box(.23,.66,d,x+side*(w/2-.16),top+.55,z,white);
       const tx=x+side*(w/2-3.14),tz=z-d/2+3.3;
       if(w>14) {
+        air.box(4.1,2.09,3.55,tx,top+.55,tz,steel);
         fine.box(4.1,1.84,3.35,tx,top+.56,tz,steel);
         for(let j=0;j<6;j++) fine.box(3.8,.12,.19,tx,top+.74+j*.25,tz+1.66,white);
         fine.cyl(1.37,1.37,.22,tx,top+2.42,tz,walkGrey,16);

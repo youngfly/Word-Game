@@ -14,17 +14,86 @@ function racketCourtAt(p) {
     BADMINTON_COURTS.find(c=>Math.abs(p.x-c.x)<=6.1 && Math.abs(p.z-c.z)<=13.4 && Math.abs(p.y-c.h)<1.5);
 }
 
+// 共用可缩小过滤的颗粒贴图，远景保留色块与修剪方向，近景才显出纤维和砂粒。
+function sportsFloorMaterial(s) {
+  const rng=mulberry32(87213),data=new Uint8Array(256*256*4);
+  for(let i=0;i<data.length;i++) data[i]=Math.floor(rng()*256);
+  const grain=new THREE.DataTexture(data,256,256);
+  grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
+  grain.magFilter=THREE.LinearFilter;
+  grain.minFilter=THREE.LinearMipmapLinearFilter;
+  grain.generateMipmaps=grain.needsUpdate=true;
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:12,specular:0x282828});
+  mat.addEventListener('dispose',()=>grain.dispose());
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.sportGrain={value:grain};
+    shader.uniforms.sportOrigin={value:new THREE.Vector2(s.x,s.z)};
+    const vary='varying vec2 vGround; varying float vFinish;\n';
+    shader.vertexShader=vary+'attribute float finish; uniform vec2 sportOrigin;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        vGround=position.xz-sportOrigin;
+        vFinish=finish;`);
+    shader.fragmentShader=vary+'uniform sampler2D sportGrain;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 p=vGround;
+        vec4 grit=texture2D(sportGrain,p*.097)-.5;
+        float mottling=texture2D(sportGrain,p*.0031).r-.5;
+        if(vFinish<.5){
+          // 广场错缝石板
+          vec2 uv=p/vec2(3.,1.5);
+          uv.x+=.5*mod(floor(uv.y),2.);
+          vec2 edge=(.5-abs(fract(uv)-.5))*vec2(3.,1.5);
+          float joint=1.-smoothstep(.012,.035,min(edge.x,edge.y));
+          float tile=texture2D(sportGrain,(floor(uv)+.5)/256.).g-.5;
+          float nearView=1.-smoothstep(30.,120.,length(vViewPosition));
+          diffuseColor.rgb*=1.+.12*grit.r+nearView*(.12*tile-.28*joint);
+        }else if(vFinish<1.5){
+          // 橡胶跑道的颗粒和沿跑道方向的磨痕
+          float radius=length(vec2(p.x+78.,max(abs(p.y)-58.,0.)));
+          float lane=fract((radius-68.)/2.46);
+          diffuseColor.rgb*=1.+.34*grit.r+.16*mottling-.095*smoothstep(.12,.48,min(lane,1.-lane));
+        }else if(vFinish<2.5){
+          vec2 field=p+vec2(78.,0.);
+          float cut=clamp(7.*sin(field.y*.28082),-1.,1.)*.105+clamp(6.*cos(field.x*.3366),-1.,1.)*.045;
+          float fibre=texture2D(sportGrain,field*vec2(.13,.038)).b-.5;
+          diffuseColor.rgb*=1.+cut+.31*fibre+.14*mottling+.15*grit.r;
+          float goal=length(vec2(field.x,abs(field.y)-88.)/vec2(11.,5.));
+          float worn=1.-smoothstep(.12,1.1,goal+.25*mottling+.18*fibre);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.35,.245,.095),.52*worn);
+        }else{
+          // 防滑硬地，篮球罚球区和中圈另铺深色面层
+          vec2 court=p-vec2(68.,6.);
+          if(vFinish>3.5 && ((abs(court.x)<4.9 && abs(court.y)>16.4) || length(court)<3.5))
+            diffuseColor.rgb=vec3(.054,.172,.275);
+          diffuseColor.rgb*=1.+.19*grit.g+.085*mottling;
+        }`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        float relief=vFinish<.5?.028:(vFinish<2.5?.115:.055);
+        normal=normalize(normal+mat3(viewMatrix)*vec3(grit.b,0.,grit.a)*relief);`);
+  };
+  return mat;
+}
+
 function buildSportsCenter(b,s,scene) {
   b.at(s.x,s.h,s.z);
   const d=b.detail(),roof=b.overhead(),pi=Math.PI;
   const [white,ink,teal,blue,sky,clay,orange,concrete,grass,light,gold,glass]=
-    [0xfff9e6,0x152f48,0x16897d,0x2564ad,0x53c8da,0xc75243,0xf08845,0xbecdd1,0x35955a,0x52aa63,0xffc64c,0x356783].map(col);
+    [0xfff9e6,0x152f48,0x16897d,0x2564ad,0x53c8da,0xc75243,0xf08845,0xbecdd1,0x429953,0x52aa63,0xffc64c,0x356783].map(col);
   const signs=streetLettering(scene,s,[
     ['镜湖综合体育中心','#123658'],['足球场   01','#167359'],['网球场   02','#184986'],
     ['篮球场   03','#9f482c'],['羽毛球场   04','#147b74'],['射击馆   05','#253d56'],
     ['主队    0 : 0    客队','#102337'],['← 足球场      球馆 →','#176460']
   ],'镜湖综合体育中心 · 场馆标识');
-  function slab(x,z,w,l,y,c) { b.box(w,y+.12,l,x,-.12,z,c); }
+  const floor=b.sportsFloor=new SolidGeometry().at(s.x,s.h,s.z);
+  const finishes=[];
+  function coat(c) {
+    const kind=c===concrete?0:c===clay?1:c===grass?2:c===orange?4:3;
+    while(finishes.length<floor.p.length/3) finishes.push(kind);
+  }
+  function slab(x,z,w,l,y,c) {
+    floor.box(w,y+.12,l,x,-.12,z,c);
+    coat(c);
+  }
   function stripe(x,z,w,l,y=.245,c=white) { d.box(w,.022,l,x,y,z,c); }
   function ring(x,z,r,y,width=.22,start=0,arc=2*pi,c=white) {
     d.add(new THREE.RingGeometry(r-width,r,64,1,start,arc),c,d.xf(x,y,z,0,-pi/2));
@@ -36,7 +105,6 @@ function buildSportsCenter(b,s,scene) {
     }
   }
   // 所有硬地共用植被避让索引，保留场外草坪。
-  const from=b.p.length;
   slab(0,-153,344,45,.105,concrete);
   slab(29,0,19,303,.11,concrete);
   slab(3,0,70,14,.12,concrete);
@@ -48,9 +116,10 @@ function buildSportsCenter(b,s,scene) {
   // 跑道直段与两个半圆分别铺装。
   for(const [r,y,c] of [[83,.14,clay],[68,.17,grass]]) {
     slab(mid,0,2*r,116,y,c);
-    for(const a of [-1,1]) b.cyl(r,r,y+.12,mid,-.12,a*58,c,96);
+    for(const a of [-1,1]) floor.add(new THREE.CylinderGeometry(r,r,y+.12,128,1,false,
+      -a*pi/2,pi),c,floor.xf(mid,(y-.12)/2,a*58));
+    coat(c);
   }
-  for(let i=0;i<8;i++) slab(mid,-84+i*22,112,11,.19,light);
   for(const {x:worldX} of TENNIS_COURTS) {
     const x=worldX-s.x;
     slab(x,-81,51,73,.16,teal);
@@ -58,8 +127,16 @@ function buildSportsCenter(b,s,scene) {
   }
   slab(68,6,46,69,.16,blue);
   slab(68,6,30,56,.205,orange);
-  for(const c of BADMINTON_COURTS) slab(c.x-s.x,c.z-s.z,31,59,.2,teal);
-  pavementIndex(scene).add(b.p.slice(from));
+  const jade=col(0x21835a);
+  for(const c of BADMINTON_COURTS) {
+    slab(c.x-s.x,c.z-s.z,31,59,.16,teal);
+    slab(c.x-s.x,c.z-s.z,12.2,26.8,.2,jade);
+  }
+  pavementIndex(scene).add(floor.p);
+  const surface=floor.mesh(sportsFloorMaterial(s),false);
+  surface.geometry.setAttribute('finish',new THREE.Float32BufferAttribute(finishes,1));
+  surface.name='镜湖综合体育中心 · 运动铺面';
+  scene.add(surface);
 
   // 场地边线、六条分道和球门。
   for(let i=0;i<=6;i++) {
@@ -70,6 +147,17 @@ function buildSportsCenter(b,s,scene) {
     }
   }
   stripe(mid-75.5,43,15,.56);
+  // 终点前的分道号。用短线段拼字，与跑道白线合批。
+  const digits=['12','01346','01236','1256','02356','023456'];
+  const bars=[[0,-1],[.49,-.5],[.49,.5],[0,1],[-.49,.5],[-.49,-.5],[0,0]];
+  for(let lane=0;lane<6;lane++){
+    const x=mid-68-(lane+.5)*2.46;
+    for(const k of digits[lane]){
+      const [u,v]=bars[k];
+      stripe(x+u,46.2+v,u ? .19 : 1.16,u ? 1 : .19,.19);
+    }
+    stripe(x,39-lane*2.46*pi,1.85,.28,.19,gold);
+  }
   border(mid,0,112,179);
   stripe(mid,0,112,.26);
   ring(mid,0,15.5,.26);

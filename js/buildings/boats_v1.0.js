@@ -56,6 +56,7 @@ function buildLakeBoat(scene) {
   const l=LAKES[0];
   let a=1.2,r=172,last;
   return {
+    mesh,
     update(t) {
       const dt=last===undefined?0:clamp(t-last,0,.1);
       last=t;
