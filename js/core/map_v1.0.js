@@ -36,13 +36,28 @@ function createWorldMap(grid, host, miniHost, travel) {
   // 全岛视图默认覆盖三座岛，驶入远海后平移以保留玩家标记。
   let left, north;
   const px = x => (x-left)*ATLAS_SCALE, py = z => (z-north)*ATLAS_SCALE;
-  const destinations=[...SITES,...CITY_TOWERS,JET_DOCK,...SKI_STARTS,NORTH_ICE,INARI,SPHINX,YARDANG];
+  const guideSites=[...SITES,...CITY_TOWERS,JET_DOCK,...SKI_STARTS,NORTH_ICE,INARI,SPHINX,YARDANG,
+    {id:'volcano',name:'火山岛',x:VOLCANO.x,z:VOLCANO.z+VOLCANO.r+45,arrivalRadius:0},
+    {id:'seaKarst',name:SEA_KARST.name,...SEA_KARST.landing,arrivalRadius:0,ang:-Math.PI/2}
+  ];
+  // 大小地图共用市中心入口，图鉴保留各地标和近郊设施。
+  const citySites=new Set([...CITY_TOWERS,SITE.northAirport,SITE.launch,SITE.research,
+    SITE.starlight,SITE.sports,SITE.nuclear]);
+  // 建筑群共用园林南门外的主路交叉口，图鉴保留各建筑条目。
+  const courtEntrance={id:'chinaCourt',name:CHINA_COURT.name,...courtSite(0,92),arrivalRadius:0};
+  // 日式园区统一从天守阁进入，千本鸟居仍可在图鉴中单独前往。
+  // 赤岩峡谷只保留高处的台地石城，三处石窟仍可从图鉴前往。
+  // 镜湖西岸共用路网中心的小镇入口。
+  const westShore=new Set([SITE.castle,SITE.windmill,SITE.village,SITE.lakeVillage,SITE.rome]);
+  const destinations=guideSites.filter(s=>!citySites.has(s) && !westShore.has(s) && !s.court && s!==INARI && !s.grotto);
+  destinations.push(courtEntrance);
+  const pinLabel=s=>s===SITE.metro?'镜湖新城 · 市中心':s===SITE.japan?'日式园区 · 天守阁':s.name;
   const landmarks = [
-    ...FORESTS, STEPPE, SAVANNA, ...LAKES,
+    ...FORESTS, STEPPE, SAVANNA, ...LAKES, TRAVERTINE, WULING,
     {name:FJORD.name,...fjordPoint(555,-665)},
     {name:KARST.name,x:KARST.water.x,z:KARST.water.z},
     {name:'青溪',x:3520,z:creekSection(3520).z},
-    SEA_KARST,
+    {name:SEA_KARST.name,x:SEA_KARST.x+250,z:SEA_KARST.z},
     {name:'火山岛',x:VOLCANO.x,z:VOLCANO.z}, {name:'热带雨林',x:JUNGLE.x,z:JUNGLE.z},
     {name:CANYON.name,x:-812*WORLD_SCALE,z:431*WORLD_SCALE}
   ];
@@ -67,7 +82,8 @@ function createWorldMap(grid, host, miniHost, travel) {
           continue;
         }
         if (depth>0) {
-          const water=mapWaterColor(mapWaterDepth(x,z,depth));
+          const pool=terracePoolAt(x,z);
+          const water=pool?terraceTint(pool,depth):mapWaterColor(mapWaterDepth(x,z,depth));
           d[k]=water[0]; d[k+1]=water[1]; d[k+2]=water[2]; d[k+3]=255;
           continue;
         }
@@ -80,6 +96,44 @@ function createWorldMap(grid, host, miniHost, travel) {
       }
     }
     bg.putImageData(img, 0, 0);
+    bg.save();
+    bg.translate(toBase(SITE.northAirport.x),toBase(SITE.northAirport.z));
+    bg.scale(BASE_PX/MAP_SPAN,BASE_PX/MAP_SPAN);
+    bg.fillStyle='#929ea6';
+    bg.fillRect(-115,-202,153,404);
+    for(const z of [-190,190]) bg.fillRect(-160,z-24,75,48);
+    bg.fillStyle='#465568';
+    const strip=NORTH_STRIP;
+    bg.fillRect(strip.x-strip.width/2,strip.north,strip.width,strip.south-strip.north);
+    bg.fillRect(114,-165,20,374);
+    bg.fillStyle='#faf9ec';
+    bg.fillRect(36,-119,66,238);
+    for(let z=strip.north+15;z<strip.south-25;z+=48) bg.fillRect(strip.x-4,z,8,25);
+    bg.restore();
+    // 体育中心的跑道和场馆共用场景中的北向坐标。
+    bg.save();
+    bg.translate(toBase(SITE.sports.x),toBase(SITE.sports.z));
+    bg.scale(BASE_PX/MAP_SPAN,BASE_PX/MAP_SPAN);
+    bg.fillStyle='#d4dbcd';
+    bg.fillRect(-172,-175,344,44);
+    bg.fillRect(20,-135,19,282);
+    for(const [radius,color] of [[83,'#bb513d'],[68,'#459c61']]) {
+      bg.fillStyle=color;
+      bg.beginPath();
+      bg.arc(-78,-58,radius,Math.PI,2*Math.PI);
+      bg.arc(-78,58,radius,0,Math.PI);
+      bg.closePath();
+      bg.fill();
+    }
+    bg.fillStyle='#2979a7';
+    for(const x of [67,132]) bg.fillRect(x-25,-117,50,73);
+    bg.fillStyle='#e38a42';
+    bg.fillRect(45,-28,46,69);
+    bg.fillStyle='#177f7a';
+    for(const x of [115,152]) bg.fillRect(x-15,-23,30,59);
+    bg.fillStyle='#445e7a';
+    bg.fillRect(52,60,116,75);
+    bg.restore();
     // 漩涡按真实作用半径标在底图上，大小地图共用。
     bg.save();
     bg.translate(toBase(WHIRL.x),toBase(WHIRL.z));
@@ -124,35 +178,61 @@ function createWorldMap(grid, host, miniHost, travel) {
 
   // 由同一帧的投影生成点击区域，兼容旋转、地图平移及 CSS 缩放。
   const pins = [];
-  function clickable(canvas, hits) {
-    function pick(e) {
-      const rect = canvas.getBoundingClientRect();
-      const x = (e.clientX-rect.left-canvas.clientLeft)*canvas.width/canvas.clientWidth;
-      const y = (e.clientY-rect.top-canvas.clientTop)*canvas.height/canvas.clientHeight;
-      let result, best = Infinity;
-      for (const h of hits) {
-        const dot = Math.hypot(x-h.x,y-h.y);
-        const label = Math.abs(y-h.v)<h.height && Math.abs(x-h.u)<h.width;
-        const score = dot<11 ? dot : label ? 12+Math.hypot(x-h.u,y-h.v) : Infinity;
-        if (score<best) { best=score; result=h.s; }
-      }
-      return result;
+  function pointer(canvas) {
+    const p={x:0,y:0,inside:false};
+    function move(e) {
+      const rect=canvas.getBoundingClientRect();
+      p.x=(e.clientX-rect.left-canvas.clientLeft)*canvas.width/canvas.clientWidth;
+      p.y=(e.clientY-rect.top-canvas.clientTop)*canvas.height/canvas.clientHeight;
+      p.inside=true;
     }
-    canvas.addEventListener('mousemove', e=>{
-      const s=pick(e);
-      canvas.style.cursor = s ? 'pointer' : 'default';
-      canvas.title = s ? '传送到'+s.name : '点击建筑名称或圆点传送';
-    });
-    canvas.addEventListener('click', e=>{
-      if (!painted || host.classList.contains('hidden')) return;
-      const s=pick(e);
-      canvas.title='';
-      if (s) travel(s);
-    });
+    canvas.addEventListener('mousemove',move);
+    canvas.addEventListener('mouseleave',()=>{p.inside=false;});
+    return {p,move};
   }
-  clickable(cv,pins);
+  const atlasMouse=pointer(cv), miniMouse=pointer(mini);
+  function pick() {
+    const p=atlasMouse.p;
+    if(!p.inside) return;
+    let nearest,best=11;
+    for(const pin of pins){
+      const dist=Math.hypot(p.x-pin.x,p.y-pin.y);
+      if(dist<best){ best=dist; nearest=pin; }
+    }
+    return nearest;
+  }
+  cv.addEventListener('click',e=>{
+    if(!painted || host.classList.contains('hidden')) return;
+    atlasMouse.move(e);
+    const pin=pick();
+    if(pin) travel(pin.s);
+  });
+  function hoverLabel(ctx,pin,small) {
+    const {x,y,label}=pin;
+    const size=small?14:22, height=size+14, gap=small?10:15;
+    ctx.save();
+    ctx.font='bold '+size+'px '+FONT;
+    ctx.textBaseline='middle'; ctx.textAlign='center';
+    const w=Math.min(ctx.measureText(label).width+20,small?MINI_PX*.72:MAP_PX-10);
+    const r=MINI_PX/2;
+    const above=small?y>=r:y>height+gap+4;
+    const v=above?y-height-gap:y+gap;
+    // 小地图有圆形裁剪，按标签最远一角所在的弦宽限制位置。
+    const dy=Math.max(Math.abs(v-r),Math.abs(v+height-r));
+    const inset=small?r-Math.sqrt(Math.max(0,(r-4)**2-dy**2)):5;
+    const u=clamp(x,w/2+inset,(small?MINI_PX:MAP_PX)-w/2-inset);
+    ctx.beginPath(); ctx.arc(x,y,small?6:9,0,Math.PI*2);
+    ctx.fillStyle='#ff713a'; ctx.fill();
+    ctx.strokeStyle='#fff9ed'; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle='rgba(51,34,26,.94)';
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(u-w/2,v,w,height,8);
+    else ctx.rect(u-w/2,v,w,height);
+    ctx.fill();
+    ctx.fillStyle='#fff9ed'; ctx.fillText(label,u,v+height/2,w-14);
+    ctx.restore();
+  }
   mini.style.cursor='zoom-in';
-  mini.title='点击展开全岛地图';
   mini.addEventListener('click',()=>travel());
 
   function drawAtlas(pos) {
@@ -173,28 +253,13 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.lineWidth=5; g.strokeStyle='rgba(255,253,242,0.97)'; g.strokeText(label,u,v);
       g.fillStyle=color; g.fillText(label,u,v);
     }
-    for (const l of landmarks) textLabel(l.name,px(l.x),py(l.z)+(l===LAKES[0]?-30:l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
-    // 密集的山城用引线把标注拉到聚落外侧，点的位置保持真实。
-    const offsets = {
-      ski0:[68,-28], ski1:[-66,-32], ski2:[-51,-32], icefield:[59,-16], dashuifa:[-49,23],
-      eiffel:[-75,4],tokyoTower:[32,9],burj:[39,19],liberty:[-66,28],
-      moai:[48,23], maya:[-69,-18], machu:[-57,-24], launch:[-48,14], research:[55,-17], metro:[-39,25],
-      starlight:[34,31], nuclear:[35,28],
-      castle:[26,-25], windmill:[-77,-3], town:[0,22], village:[-62,9], rome:[-29,25],
-      lakeVillage:[26,27], garden:[-60,-1], qiniandian:[49,-8], haiyan:[50,23], japan:[54,-3], inari:[-49,-15], pagoda:[-44,-29],
-      farm:[-24,25], runway:[54,-3], harbor:[-34,23], jetDock:[56,12], mesa:[-39,-25],
-      savanna:[47,-25], desert:[-43,-28], sphinx:[76,-22], lighthouse:[-42,21], beach:[47,16],
-      mogao:[-55,-9], longmen:[-64,6], yungang:[-64,12],
-      karnak:[71,1], luxor:[76,16], simbel:[-73,18], mosque:[63,-17],yardang:[84,-6]
-    };
-    for (const s of destinations) {
-      const u=px(s.x), v=py(s.z), [dx,dy]=offsets[s.id] || [0,24];
-      const ink='#963e34';
+    for (const l of landmarks) textLabel(l.name,px(l.x)-(l===TRAVERTINE?62:0),py(l.z)+(l===LAKES[0]?-30:l===LAKES[1]?34:l===SOURCE_LAKE?32:0),'#214e48',18);
+    for(const s of destinations){
+      const x=px(s.x),y=py(s.z);
       g.strokeStyle='#fff8e9'; g.lineWidth=3;
-      g.beginPath(); g.moveTo(u,v); g.lineTo(u+dx,v+dy); g.stroke();
-      g.beginPath(); g.arc(u,v,s.court?4.1:5.9,0,2*Math.PI); g.fillStyle=ink; g.fill(); g.stroke();
-      textLabel(s.name,u+dx,v+dy,'#4c3026',20);
-      pins.push({s,x:u,y:v,u:u+dx,v:v+dy,width:g.measureText(s.name).width/2+4,height:12});
+      g.beginPath(); g.arc(x,y,5.9,0,2*Math.PI);
+      g.fillStyle='#963e34'; g.fill(); g.stroke();
+      pins.push({s,x,y,label:pinLabel(s)});
     }
     g.fillStyle='#fff9ed'; g.beginPath(); g.arc(MAP_PX-54,54,33,0,Math.PI*2); g.fill();
     g.fillStyle='#c44b31'; g.beginPath(); g.moveTo(MAP_PX-54,26); g.lineTo(MAP_PX-44,55); g.lineTo(MAP_PX-64,55); g.fill();
@@ -231,20 +296,21 @@ function createWorldMap(grid, host, miniHost, travel) {
     mg.drawImage(base, toBase(pos.x) - half, toBase(pos.z) - half, half * 2, half * 2, -R, -R, MINI_PX, MINI_PX);
     mg.restore();
 
-    // 附近的地点（位置跟着转，文字保持正向）
-    mg.textAlign = 'center'; mg.textBaseline = 'bottom'; mg.lineJoin = 'round';
-    mg.font = '700 13px ' + FONT;
+    // 位置随朝向更新，即使鼠标不动也重新匹配最近的圆点。
+    let hovered,best=8;
+    mg.lineJoin='round';
     // 密集院落共用一个小地图标注，全岛地图保留每个独立落点。
     for (const s of destinations) {
-      if(s.court && s!==SITE.garden) continue;
-      const label=s.court?CHINA_COURT.name:s.name;
+      const label=pinLabel(s);
       const dx = (s.x - pos.x) / MINI_RANGE * R, dz = (s.z - pos.z) / MINI_RANGE * R;
       if (dx * dx + dz * dz > (R-16)*(R-16)) continue;
       const px = R + dx * cs - dz * sn, py = R + dx * sn + dz * cs;
       mg.beginPath(); mg.arc(px, py, 4, 0, 6.283); mg.fillStyle = '#e8503a'; mg.fill();
       mg.lineWidth = 1.5; mg.strokeStyle = '#fff'; mg.stroke();
-      mg.lineWidth = 3; mg.strokeStyle = 'rgba(255,252,245,0.9)'; mg.strokeText(label, px, py - 5);
-      mg.fillStyle = '#5b3d2e'; mg.fillText(label, px, py - 5);
+      if(miniMouse.p.inside){
+        const dist=Math.hypot(miniMouse.p.x-px,miniMouse.p.y-py);
+        if(dist<best){ best=dist; hovered={x:px,y:py,label}; }
+      }
     }
 
     // 外圈方向环：刻度随地图一起转，北/东/南/西标在真实方位上
@@ -279,6 +345,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     mg.beginPath(); mg.arc(R, R, 13 + Math.sin(t * 4) * 3, 0, 6.283);
     mg.fillStyle = 'rgba(232,80,58,0.28)'; mg.fill();
     arrow(mg, R, R, -Math.PI / 2);
+    if(hovered) hoverLabel(mg,hovered,true);
   }
 
   const atlas = mk(MAP_PX); atlas.height=MAP_HEIGHT;
@@ -287,7 +354,7 @@ function createWorldMap(grid, host, miniHost, travel) {
 
   return {
     canvas: cv,
-    destinations,
+    destinations,guideSites,
     drawLocator(canvas,site) {
       const ctx=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
       const scale=BASE_PX/MAP_SPAN*6*WORLD_SCALE;
@@ -302,6 +369,8 @@ function createWorldMap(grid, host, miniHost, travel) {
     },
     toggle() {
       painted = false;
+      atlasMouse.p.inside=miniMouse.p.inside=false;
+      cv.style.cursor='default';
       host.classList.toggle('hidden');
       return !host.classList.contains('hidden');
     },
@@ -320,6 +389,9 @@ function createWorldMap(grid, host, miniHost, travel) {
       g.beginPath(); g.arc(u, v, 12 + Math.sin(t * 4) * 3, 0, 6.283);
       g.fillStyle = 'rgba(232,80,58,0.28)'; g.fill();
       arrow(g, u, v, Math.atan2(Math.cos(yaw), Math.sin(yaw)));   // 大地图保持上北下南，箭头指向车头方向
+      const hovered=pick();
+      cv.style.cursor=hovered?'pointer':'default';
+      if(hovered) hoverLabel(g,hovered,false);
     },
   };
 }

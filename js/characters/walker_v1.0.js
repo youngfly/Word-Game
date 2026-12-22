@@ -300,7 +300,9 @@ function createWalker(scene, grid, start, blockers) {
   }
   w.canStand = canStand;
 
-  // 飞行时用角色脚下的高度检测屋顶和树冠，地面可站立时才允许着陆。
+  // 让桥边的检测范围覆盖整套盔甲，避免肩膀先碰到桥面投影。
+  const suitRadius=.55,suitHeight=3.6;
+  const belowDeck=(x,z,y)=>grid.deckAt(x,z,suitRadius)>y;
   w.flySuit=function(dt,keys){
     const p=w.pos;
     w.yaw+=(Number(keys.left)-Number(keys.right))*dt*1.9;
@@ -310,18 +312,27 @@ function createWalker(scene, grid, start, blockers) {
     const distance=w.speed*dt, steps=Math.max(1,Math.ceil(Math.abs(distance)/.5));
     for(let i=0;i<steps;i++){
       const x=p.x+Math.sin(w.yaw)*distance/steps,z=p.z+Math.cos(w.yaw)*distance/steps;
-      const terrain=Math.max(grid.ground(x,z),waterLevelAt(x,z));
+      const under=belowDeck(x,z,p.y);
+      const terrain=Math.max(under?getHeight(x,z):grid.ground(x,z),waterLevelAt(x,z));
       if(Math.hypot(x,z)>LIMIT-40 || terrain>p.y ||
-          grid.top(x,z,.55,p.y+.04)>-Infinity || (p.y-terrain<4 && parkedOverlap(blockers,x,z,HW))){
+          grid.top(x,z,suitRadius,p.y+.04,under?p.y+suitHeight:Infinity,false,true)>-Infinity ||
+          (p.y-terrain<4 && parkedOverlap(blockers,x,z,HW))){
         w.speed=0;
         break;
       }
       p.x=x; p.z=z;
     }
-    const ground=grid.ground(p.x,p.z);
-    const floor=Math.max(ground,waterLevelAt(p.x,p.z),grid.top(p.x,p.z,.55,ground+.1));
-    p.y=Math.min(1200,p.y+w.vy*dt);
-    if(keys.descend && p.y<=ground+.65 && canStand(p.x,p.z)){
+    const under=belowDeck(p.x,p.z,p.y);
+    const ground=under?getHeight(p.x,p.z):grid.ground(p.x,p.z);
+    const floor=Math.max(ground,waterLevelAt(p.x,p.z),
+      grid.top(p.x,p.z,suitRadius,ground+.1,under?p.y:Infinity,false,true));
+    const nextY=Math.min(1200,p.y+w.vy*dt);
+    // 整段上升路径都必须有头部净空，下降时也不能隔着桥板切回步行。
+    if(under && nextY>p.y &&
+        grid.top(p.x,p.z,suitRadius,p.y+.04,nextY+suitHeight,false,true)>-Infinity) {
+      w.vy=0;
+    } else p.y=nextY;
+    if(!under && keys.descend && p.y<=ground+.65 && canStand(p.x,p.z)){
       p.y=ground;
       w.vy=w.speed=0;
       return 'walk';

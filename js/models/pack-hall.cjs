@@ -1,7 +1,10 @@
-// node js/models/pack-hall.cjs [模型名 ...] 打包游戏资源，默认更新霸王龙。
+// node js/models/pack-hall.cjs 模型名 [其他模型名 ...]
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 const ids=process.argv.slice(2);
-if(!ids.length) ids.push('trex_walk');
+if(!ids.length) {
+  console.error('请指定要打包的模型名，例如 node js/models/pack-hall.cjs qiniandian');
+  process.exitCode=1;
+}
 for(const id of ids) {
   if(!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(id)) throw Error('无效模型名 '+id);
   const source=path.resolve(__dirname,'../../models/'+id+'.glb');

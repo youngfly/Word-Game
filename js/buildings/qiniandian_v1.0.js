@@ -40,7 +40,7 @@ function buildQiniandian(b,s,scene) {
   for(let i=0;i<12;i++) {
     const a=i*Math.PI/6;
     c.at(s.x,s.h,s.z,a+Math.PI/12);
-    c.cyl(.39,.39,6.55,0,7,12.03,red,10);
+    c.cyl(.39,.39,COURT_FLOOR+.03,0,7,12.03,red,10);
     c.cyl(.41,.41,13.35,0,7,8.32,red,10);
     c.at(s.x,s.h,s.z,a);
     if(i) c.box(5.88,6.25,.52,0,7,10.97,red);
@@ -210,7 +210,7 @@ function qinianDetails() {
     for(const side of [-1,1]) box(floor,13.94,6.78,.257,1.85,.215,white,side*2.73,-.427);
   }
   add(floor,'殿基与踏跺');
-  for(const [name,n,r,h,w] of [['龙井柱',4,4.22,26.23,.59],['金柱',12,8.32,20.35,.395],['檐柱',12,12.03,13.55,.365]]) {
+  for(const [name,n,r,h,w] of [['龙井柱',4,4.22,26.23,.59],['金柱',12,8.32,20.35,.395],['檐柱',12,12.03,7.03+COURT_FLOOR,.365]]) {
     const g=new GeoBuilder();
     profile(g,[[7,w*1.46],[7.16,w*1.46],[7.3,w*1.19],[7.39,w]],pale,24,r);
     g.cyl(w*.91,w,h-7.31,0,7.31,r,red,28);

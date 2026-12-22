@@ -260,6 +260,28 @@ function gardenLantern(d,x,y,z,r) {
   }
 }
 
+// 五院以 7 米为一层。按各座建筑的标高分段调整，台阶、屋脊装饰保留原尺寸。
+const COURT_FLOOR=7;
+function courtSection(b,base,profile) {
+  // 主体、合批细部和灯光已在世界坐标中；仅处理本段新写入的顶点。
+  const builders=()=>[b,b.upper,b.flight,b.collision,GLOW,...b.blocks.values()];
+  const starts=new Map(builders().map(g=>[g,g.p.length]));
+  return ()=>{
+    for(const g of builders()) {
+      const start=starts.get(g)??0;
+      for(let i=start+1;i<g.p.length;i+=3) g.p[i]=base+profile(g.p[i]-base);
+      if(g.bottom) for(let i=start/9;i<g.bottom.length;i++)
+        if(g.bottom[i]!==undefined) g.bottom[i]=base+profile(g.bottom[i]-base);
+    }
+  };
+}
+function hallElevation(y) {
+  if(y<=1.6) return y;
+  if(y<=10.6) return 1.6+(y-1.6)*COURT_FLOOR/9;
+  if(y<=17.3) return 1.6+COURT_FLOOR*(1+(y-10.6)/6.7);
+  return 1.6+2*COURT_FLOOR+(y-17.3);
+}
+
 function gardenHall(b,s,scene) {
   const jade=col(0x21716c), ink=col(0x183f47), gold=col(0xe4af57),red=col(0x9d3727);
 
@@ -337,7 +359,8 @@ function gardenHall(b,s,scene) {
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('堂 荷 聽',384,102);
   const texture=new THREE.CanvasTexture(canvas);
   const plaque=new THREE.Mesh(new THREE.PlaneGeometry(4.6,1.17),new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}));
-  plaque.position.set(s.x,s.h-.3+9.1,s.z-34+11.422);
+  plaque.position.set(s.x,s.h-.3+hallElevation(9.1),s.z-34+11.422);
+  plaque.scale.y=COURT_FLOOR/9;
   plaque.name='中式园林 · 听荷堂匾额';
   scene.add(plaque);
 }
@@ -701,6 +724,7 @@ function buildChinaGarden(b, s, scene) {
   for(let i=0;i<4;i++) b.deck(9,1.12,0,.32*(i+2),14.52+(3-i)*1.1);
   b.box(42, 1.6, 28, 0, 0, 0, P.stoneL);
   for (let i = 0; i < 4; i++) b.box(9, 0.32*(i+1), 1.12, 0, 0.32, 14.52 + (3-i)*1.1, P.stoneL);
+  const finishHall=courtSection(b,y,hallElevation);
   b.box(32, 9, 16, 0, 1.6, 0, RED);
   for (let i = 0; i < 8; i++) b.cyl(0.55, 0.55, 9, -15.4 + i * 4.4, 1.6, 10.6, RED_D, 8);
   b.box(5, 6.5, 0.5, 0, 1.6, 8.1, P.woodD);
@@ -745,10 +769,13 @@ function buildChinaGarden(b, s, scene) {
     for (const u of [-5,0,5]) casement(side,u,4.05,16,3.26,3.64,RED_D,5);
   }
   gardenHall(b,s,scene);
+  finishHall();
 
   // 六角亭
   A(-48, 26);
   b.cyl(6.5, 7, 1, 0, 0, 0, P.stoneL, 6);
+  // 只加长柱身，坐凳、靠背与攒尖顶保持原形。
+  const finishPavilion=courtSection(b,y,h=>h+(COURT_FLOOR-6)*clamp((h-3)/2,0,1));
   for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; b.cyl(0.4, 0.4, 6, Math.sin(a) * 5, 1, Math.cos(a) * 5, RED, 8); }
   for (let i = 0; i < 6; i++) {
     const a = i*Math.PI/3;
@@ -784,10 +811,12 @@ function buildChinaGarden(b, s, scene) {
     }
     gardenLantern(f,0,5.98,5.52,.49);
   }
+  finishPavilion();
 
   // 长廊
   A(-72, -6);
   b.box(7, 0.6, 62, 0, 0, 0, P.stoneL);
+  const finishGallery=courtSection(b,y,h=>h+(COURT_FLOOR-4.2)*clamp((h-2)/1.5,0,1));
   for (let i = 0; i < 9; i++) for (const px of [-2.6, 2.6]) b.cyl(0.3, 0.3, 4.2, px, 0.6, -28 + i * 7, RED, 6);
   b.overhead().gable(7.8,2.12,63,0,4.8,0,ROOF);
   b.overhead().box(0.45,0.42,64,0,6.86,0,ROOF_D);
@@ -809,6 +838,7 @@ function buildChinaGarden(b, s, scene) {
   }
 
 
+  finishGallery();
   gardenPond(b,s,scene,beds);
   buildCourtPools(b,s,scene,beds);
   beds.finish();

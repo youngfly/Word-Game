@@ -3,6 +3,8 @@
 
 function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   const places = {
+    sports:['🏟️','从北门入场，右侧是足球场和六道跑道，左侧是网球场、篮球场、羽毛球场和射击馆。步行进入网球场或羽毛球场，按 F 挑战电脑。'],
+    northAirport:['🛫','从镜湖新城北郊沿公路到达航站楼。A01、A03 机位轮流接送旅客，客机沿西侧跑道向北起飞，从北侧返场。请留意滑行中的客机。'],
     nuclear:['⚛️','从镜湖新城东南郊进入星环核电站。沿北门大道看银白色反应堆穹顶，绕到后方可以看到冷却塔的水汽随风散开。'],
     castle:['🏰','从山脚抬头看城墙和塔楼，登高可俯瞰山下的集镇。'],
     town:['🕰️','在集市寻找钟楼，再沿街走到教堂。'],
@@ -24,7 +26,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     moai:['🗿','火山岛北岸，十五尊摩艾背海面向火山，其中一尊戴着红色石冠。'],
     maya:['🐍','从蛇头之间登上九层台基，顶端坐落着一座神庙。'],
     mesa:['🪨','石城建在赤岩峡谷的台地上，崖壁下方是河谷。'],
-    starlight:['🎡','从北门入园，过喷泉后右转去过山车，左转去摩天轮。旋转木马在电影街左侧。步行至站牌下按 F 第一视角乘坐，一圈后自动下客，途中按 F 或 Esc 返回。'],
+    starlight:['🎡','从北门入园，左侧有旋转木马和跳楼机，右侧有旋转茶杯和过山车。沿中央横街往东，向南转入午夜钟楼鬼屋，继续向东可到摩天轮。靠近站牌按 F 体验，途中按 F 或 Esc 返回。'],
     farm:['🌾','沿谷仓和筒仓旁的田埂走，可以找到小麦、玉米和南瓜藤。'],
     runway:['🛫','跑道旁有机库与塔台，靠近停放的载具按 F 使用。'],
     harbor:['⚓','码头连接仓库和栈桥，轮船停靠在港内。'],
@@ -58,10 +60,14 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   );
   const buildings=[], terrain=[];
   const natural = {
+    volcano:['🌋','离岛','主岛东北方的火山岛。按 E 触发喷发，在山脚观察火山口。'],
+    seaKarst:['🏝️','海上喀斯特','青溪入海口外，石灰岩孤峰和双峰从碧海中升起。可在小滩召唤快艇，沿岛间水道向东驶入外海。'],
     icefield:['🧊','冰原与冰川','沿云霁雪山北坡滑向冰原，三股冰流在海边汇成弧形冰岸。蓝冰断崖外散布着冰块，请在崖前刹车。'],
     beach:['🏖️','椰林海岸','沿椰林走向海边，在潮线附近找找扇贝、螺壳、海星和圆润的卵石。'],
   };
   const buildingTags={
+    northAirport:'机场',
+    sports:'体育场馆',
     nuclear:'能源设施',
     castle:'城堡',town:'城镇',village:'村落',windmill:'风车',rome:'古城',lakeVillage:'湖畔民居',
     launch:'航天设施',research:'航天设施',metro:'城市',japan:'城郭',inari:'参道',
@@ -70,7 +76,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
     desert:'吉萨高原',sphinx:'吉萨高原',karnak:'神庙',luxor:'神庙',simbel:'神庙',
     mogao:'赤岩峡谷',longmen:'赤岩峡谷',yungang:'赤岩峡谷',mosque:'清真寺',savanna:'草原村寨'
   };
-  for(const site of map.destinations) {
+  for(const site of map.guideSites) {
     const {id,name}=site;
     if(CITY_TOWERS.includes(site)) {
       buildings.push({site,name,icon:site.icon,tag:'镜湖新城',text:site.text});
@@ -107,13 +113,13 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
       :'湖心的大漩涡会把船带向中心。观察游船的弧形航迹，驾驶轮船或快艇时可朝外侧转向，按住 W 和 Shift 加速驶离。',lake.r*1.12);
   }
   landscape({x:KARST.x-102,z:KARST.z-233},KARST.name,'⛰️','喀斯特','青溪从北往南流，在山寺后绕过主峰，再折向东侧峡口。乘船穿过高桥，沿河出海就能看到翠屿湾。',0);
-  terrain.push({name:SEA_KARST.name,icon:'🏝️',tag:'海上喀斯特',
-    text:'青溪入海口外，石灰岩孤峰和双峰从碧海中升起。可在小滩召唤快艇，沿岛间水道向东驶入外海。',
-    site:{...SEA_KARST.landing,name:SEA_KARST.name,arrivalRadius:0,ang:-Math.PI/2}});
+  const bank=wulingStream(-2350);
+  landscape({x:bank.x+bank.width+9,z:-2350},WULING.name,'🏞️','砂岩峰林','青溪北面的山谷以张家界为灵感。沿石柱溪东岸向北走，能看到高低相间的砂岩峰柱和扎根崖顶的松林。',0);
   terrain.push({name:FJORD.name,icon:'🏔️',tag:'冰川峡湾',
     text:'云霁冰原西端，峡湾沿北岸弯向东北。由外海驶入，穿过雪岭与冰崖间的深水道，便能抵达内湾。',
     site:{...FJORD.landing,name:FJORD.name,arrivalRadius:0,ang:Math.PI}});
   landscape(STEPPE,STEPPE.name,'🌼','草甸','高地上野花与草叶交错，山脊上可以找到马丘比丘。');
+  landscape(TRAVERTINE,TRAVERTINE.name,'🏞️','钙华彩池','镜湖北机场以北，浅金色钙华堤隔开层层彩池。从南坡向东北望去，浅滩呈淡青色，深处转为碧绿和湖蓝。',170);
   landscape(SAVANNA,SAVANNA.name,'🌾','草原','树木间隔开阔，风吹过时能看到草浪掠过村寨。');
   landscape(JUNGLE,'热带雨林','🌴','森林','浓密树冠包围玛雅金字塔，林中偶尔响起雷声。');
   FORESTS.forEach((p,i)=>landscape(p,p.name,'🌲','森林',[
@@ -125,7 +131,6 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   landscape(DESERT,'吉萨沙丘','🐪','沙漠','近看沙粒和风积波纹，强风会把地面的沙尘卷起。',280);
   terrain.push({name:YARDANG.name,icon:'🏜️',tag:'雅丹地貌',site:YARDANG,
     text:'沿吉萨东侧的谷道寻找蘑菇状孤岩与层叠的风蚀长垄。谷道东侧的天然石窗可从拱下穿过。'});
-  landscape(VOLCANO,'火山岛','🌋','离岛','主岛东北方的火山岛。按 E 触发喷发，在山脚观察火山口。',VOLCANO.r+45);
   terrain.push(
     {name:'近海与深海',icon:'🌊',tag:'海洋',text:'沿岸浅水明亮，外海偏深蓝。轮船适合驶向深水，快艇可以探索较窄的水道。'},
     {name:'平原草地',icon:'🌱',tag:'平原',text:'道路和建筑之间生长着矮草与小花，可步行或骑马穿过。'}
@@ -187,7 +192,11 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   ];
   const entertainment=[
     ['🎾','网球'],['🏸','羽毛球'],['⚽','足球'],['🎯','射击']
-  ].map(([icon,name])=>({icon,name,tag:'未开放',text:'暂未开发，敬请期待'}));
+  ].map(([icon,name])=>name==='网球'
+    ? {icon,name,site:TENNIS_COURTS[0],tag:'单人对打',text:'进场按 F 开局。方向键移动和瞄准，空格发球或抽球，J 切削，K 强击。接发球须等球落地，之后可上网截击。抢七决胜，须领先两分。'}
+    : name==='羽毛球'
+    ? {icon,name,site:BADMINTON_COURTS[0],tag:'单人对打',text:'进入场地后按 F 开局。方向键移动和瞄准，空格发球或回击，J 吊球，K 扣杀。先得 7 分并领先 2 分获胜，11 分封顶。'}
+    : {icon,name,tag:'未开放',text:'暂未开发，敬请期待'});
   const tabs=[
     ['🚗','载具',rides,'选择载具查看使用条件，确认后召唤到身边。'],
     ['🏛️','建筑',buildings,'选择地标查看介绍，点击前往可传送到附近。'],
@@ -202,7 +211,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe) {
   const detail=$('bagAsk'), locator=$('guideLocator');
   const search=$('guideSearch'), save=$('guideSave'), count=$('guideCount');
   const catalog=tabs.flatMap(([,category,list])=>list.map(entry=>{
-    const alias=entry.name===KARST.name?'桂林':entry.name===SEA_KARST.name?'下龙湾':'';
+    const alias=entry.name===KARST.name?'桂林 漓江 丽江':entry.name===WULING.name?'张家界':entry.name===SEA_KARST.name?'下龙湾':'';
     const keywords=[entry.name,category,entry.tag,entry.rule,entry.text,alias].join(' ').toLowerCase();
     return {entry,category,keywords,key:category+'/'+(entry.key||entry.id||entry.name)};
   }));

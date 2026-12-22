@@ -19,18 +19,24 @@ function metroFacade() {
   const mat=new THREE.MeshLambertMaterial({vertexColors:true});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.cityNight=metroNight;
-    shader.vertexShader='varying vec3 facadePos,facadeNormal,cityEye;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\nfacadePos=position;facadeNormal=normal;cityEye=-mvPosition.xyz;');
-    shader.fragmentShader='varying vec3 facadePos,facadeNormal,cityEye; uniform float cityNight;\n'+shader.fragmentShader.replace(
+    // 在顶点上量化墙面坐标，片元中恢复整数。避免插值误差被房间的随机函数放大。
+    const varyings='varying vec3 facadePos,facadeNormal,cityEye; varying float wallKey;\n';
+    shader.vertexShader=varyings+shader.vertexShader.replace(
+      '#include <project_vertex>', `#include <project_vertex>
+      facadePos=position;facadeNormal=normal;cityEye=-mvPosition.xyz;
+      wallKey=floor(dot(position.xz,abs(normal.xz))*64.+.5);`);
+    shader.fragmentShader=varyings+'uniform float cityNight;\n'+shader.fragmentShader.replace(
       '#include <output_fragment>',`
       if(abs(facadeNormal.y)<.5) {
         vec2 axis=abs(facadeNormal.xz);
         float across=dot(facadePos.xz,axis.yx);
+        float plane=floor(wallKey+.5)/64.;
         if(min(axis.x,axis.y)>.001) {
           vec2 offset=facadePos.xz-vec2(108.,-36.);
           across=atan(offset.x,offset.y)*84.8/6.2831853;
+          // 弧幕金融楼连续绕角，整圈共用同一个灯光种子。
+          plane=108.;
         }
-        float plane=dot(facadePos.xz,axis);
         bool residential=max(abs(facadePos.x),abs(facadePos.z))>216.;
         float level=residential?(facadePos.y-.38)/7.:
           (facadePos.y<9.36?(facadePos.y-.36)/9.:1.+(facadePos.y-9.36)/7.5);
@@ -39,6 +45,9 @@ function metroFacade() {
         float seed=fract(sin(floor(plane)*21.23)*316.16);
         float masonry=step(.24,diffuseColor.r)*step(diffuseColor.b,diffuseColor.r);
         float clarity=1.-smoothstep(460.,1550.,length(cityEye));
+        vec2 footprint=fwidth(uv);
+        float resolved=1.-smoothstep(.25,1.,max(footprint.x,footprint.y));
+        clarity*=resolved;
         float glass=(1.-smoothstep(.441-.14*masonry,.48-.14*masonry,pane.x))
                    *(1.-smoothstep(.336-.06*masonry,.38-.06*masonry,pane.y));
         vec3 viewRay=normalize(cityEye);
@@ -56,7 +65,8 @@ function metroFacade() {
         brick.x+=.5*mod(floor(brick.y),2.);
         vec2 line=abs(fract(brick)-.5);
         outgoingLight*=1.-.26*masonry*(1.-smoothstep(25.,95.,length(cityEye)))*smoothstep(.4,.49,max(line.x,line.y));
-        float lit=smoothstep(.57,.63,room)*cityNight;
+        // 远处或斜视时，亚像素窗格逐渐过渡到平均亮度。
+        float lit=mix(.4,smoothstep(.57,.63,room),resolved)*cityNight;
         windowLight+=mix(vec3(1.,.56,.19),vec3(.56,.82,1.),seed)*lit;
         outgoingLight=mix(outgoingLight,windowLight,mix(.61-.29*masonry,glass,clarity));
       }

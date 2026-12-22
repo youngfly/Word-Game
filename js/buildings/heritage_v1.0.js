@@ -357,43 +357,174 @@ function buildMachuPicchu(b,scene,s) {
     }
     g.box(w+0.87,0.6,1.16,x,y+h,z,tone(pale));
   }
+  // 住宅单独使用固定随机序列，细部增减不改变后续地块和植被。
+  const blocks=new GeoBuilder(),wood=new GeoBuilder(),straw=new GeoBuilder();
+  const timber=col(0x68472f),clay=col(0xa65b36),joint=col(0x514f42);
+  const granite=[0xa79e89,0x9d9989,0x87887a,0xb5ad9c,0x918b7b].map(k=>col(k));
   function house(x,h,z,w,d,a=0,roof=false,ruin=false) {
     at(x,h,z,a);
-    const high=ruin?3.8:5.25, crown=w*0.43, side=w/2, end=d/2;
-    function wall(wid,ht,dep,u,v) {
-      g.box(wid,ht,dep,u,0,v,tone(gray));
-      c.box(wid,ht,dep,u,0,v,gray);
-    }
-    for(const sign of [-1,1]) {
-      wall(1,high,d-1,sign*(side-0.5),0);
-      wall(side-1.58,high,1,sign*(side+1.58)/2,end);
-      if(!ruin) g.gable(w,crown,1,0,high,sign*end,gray);
-      // 排列不齐的墙顶石与山墙木栓。
-      for(let i=0;i<d-1;i+=1.32)
-        g.box(1.08,rng()*(ruin?1.2:0.35)+0.12,1.25,sign*(side-0.5),high-0.08,i-end+1,tone(gray));
-      if(roof) {
-        beam(turf,[0,high+crown+0.2,0],[sign*(side+0.9),high-0.35,0],d+2,eaves,0.75);
-        for(let j=-end-0.9;j<end+1;j+=0.42)
-          beam(turf,[0,high+crown+0.61,j],[sign*(side+0.95),high+0.07,j],0.36,tone(eaves),0.27);
+    for(const part of [blocks,wood,straw]) part.at(s.x+x,s.h+h,s.z+z,a);
+    const rand=mulberry32(Math.round(563*x+719*z)),side=w/2,end=d/2;
+    const high=ruin?4.32:6.08,crown=w*(roof ? .51 : .44);
+    const shade=()=>granite[Math.floor(rand()*granite.length)];
+    // 一面墙使用自己的水平轴和外法向，砌块外缘削角、内面齐平。
+    function facade(sign,long){
+      const L=long?end-.51:side;
+      const point=(u,y,t)=>long?[sign*(side-.5+t),y,u]:[u,y,sign*(end+t)];
+      function stone(l,r,y,Y,l2=l,r2=r,color=shade(),depth=.55+rand()*.115){
+        const bevel=Math.min(.085,(r-l)*.11,(Y-y)*.16);
+        const ring=(t,k)=>[point(l+k,y+k,t),point(r-k,y+k,t),
+          point(r2-k,Y-k,t),point(l2+k,Y-k,t)];
+        const back=ring(-.5,0),edge=ring(depth-.095,0),face=ring(depth,bevel);
+        panel(blocks,...back,color);
+        panel(blocks,...face,color);
+        for(let j=0;j<4;j++){
+          const n=(j+1)%4;
+          panel(blocks,back[j],back[n],edge[n],edge[j],color);
+          panel(blocks,edge[j],edge[n],face[n],face[j],color);
+        }
+      }
+      function course(l,r,y,Y,l2=l,r2=r){
+        const count=Math.max(1,Math.round((r-l)/((y<1?2.56:1.95)+rand()*.45)));
+        let u=l,v=l2;
+        for(let i=1;i<=count;i++){
+          const t=i===count?1:(i+rand()*.32-.16)/count;
+          const U=lerp(l,r,t),V=lerp(l2,r2,t)+(i<count?(rand()-.5)*Math.min(.31,(r2-l2)/count*.44):0);
+          stone(u,U,y,Y,v,V);
+          u=U;v=V;
+        }
+      }
+      const front=!long&&sign===1;
+      // 梯形门窗自下而上收窄，过梁横跨开口，背面和侧面都能看到窗洞。
+      const n=front?1:long?(d>=16?2:1):w>=14?3:2;
+      const span=2*L/n,base=front?0:1.82,top=front?4.21:3.64;
+      const half=y=>(front?1.78:1.09)*(1-.21*(y-base)/(top-base));
+      if(!front){
+        course(-L,L,0,1.02);
+        course(-L,L,1.02,base);
+      }
+      const rows=front?5:2;
+      for(let j=0;j<rows;j++){
+        const y=lerp(base,top,j/rows),Y=lerp(base,top,(j+1)/rows);
+        let lo=-L,hi=-L;
+        for(let k=0;k<n;k++){
+          const mid=-L+(k+.5)*span;
+          course(lo,mid-half(y),y,Y,hi,mid-half(Y));
+          lo=mid+half(y);hi=mid+half(Y);
+        }
+        course(lo,L,y,Y,hi,L);
+      }
+      let start=-L;
+      for(let k=0;k<n;k++){
+        const mid=-L+(k+.5)*span,t=half(top)+.61;
+        course(start,mid-t,top,top+.68);
+        stone(mid-t,mid+t,top,top+.68,mid-t,mid+t,pale,.74);
+        start=mid+t;
+        if(!front) blocks.box(long ? .44 : 2.62,.22,long ? 2.62 : .44,...point(mid,base-.21,.62),gray);
+      }
+      course(start,L,top,top+.68);
+      if(ruin){
+        for(let u=-L;u<L-.1;u+=1.37){
+          const edge=Math.min(u+1.37,L);
+          if(rand()>.29) stone(u,edge,top+.68,top+.92+rand()*.85,u,edge,rand()<.26?moss:shade());
+        }
+      }else{
+        if(!front) course(-L,L,top+.68,5.14);
+        course(-L,L,front?top+.68:5.14,high);
+      }
+      if(front){
+        for(const dir of [-1,1]) c.box(side-1.49,high,1.1,dir*(side+1.49)/2,0,end,gray);
+        c.box(3.02,high-top+.68,1.1,0,top,end,gray);
+      }else if(long) c.box(1.1,high,2*L,sign*(side-.5),0,0,gray);
+      else c.box(w,high,1.1,0,0,-end,gray);
+      if(long||ruin) return;
+      // 山墙逐层缩进，山脊石和外挑栓石压住两边的细砌面。
+      const courses=Math.ceil(crown/.92);
+      for(let i=0;i<courses;i++){
+        const y=high+crown*i/courses,Y=high+crown*(i+1)/courses;
+        const u=L*(1-i/courses),v=Math.max(.24,L*(1-(i+1)/courses));
+        course(-u,u,y,Y,-v,v);
+        if(i%2===0 && u>2) for(const dir of [-1,1]){
+          const X=dir*(u-1.48);
+          blocks.box(.54,.45,1.86,X,y+.15,sign*(end+.24),gray);
+          wood.box(.35,.24,.14,X,y+.25,sign*(end+1.19),timber);
+        }
       }
     }
-    opening(0,0,end,3.16,3.62);
-    if(!ruin) g.box(3.16,high-4.2,1,0,4.2,end,gray);
-    wall(w,1.66,1,0,-end);
-    const n=w>=14?3:2, span=w/n;
-    for(let i=0;i<n;i++) {
-      const u=-side+span*(i+0.5);
-      opening(u,1.66,-end,1.92,1.51);
-      for(const sign of [-1,1]) g.box((span-1.92)/2,2.14,1,u+sign*(span+1.92)/4,1.66,-end,tone(gray));
+    for(const sign of [-1,1]){
+      facade(sign,false);facade(sign,true);
     }
-    if(!ruin) g.box(w,high-3.75,1,0,3.75,-end,gray);
-    b.flight.box(w,ruin?high:high+crown,d,0,0,0,gray);
+    // 门框外层另砌内收踏口，突出过梁和底部基石。
+    for(const dir of [-1,1]){
+      for(let i=0;i<5;i++){
+        const bottom=i*.842;
+        const X=dir*(2.12-(i+.5)*.074);
+        blocks.box(.69,.82,.34,X,bottom,end+.693,i===0?gray:pale);
+      }
+      blocks.box(1.18,.49,.59,dir*2.38,0,end+.65,gray);
+      blocks.box(.63,.39,.49,dir*1.79,3.82,end+.68,gray);
+    }
+    blocks.box(4.68,.64,.38,0,4.21,end+.75,pale);
+    // 夯土地面、门槛、靠墙石台及储藏陶罐，保持屋内中线畅通。
+    turf.box(w-1.98,.12,d-1,0,-.07,0,col(0x967953));
+    blocks.box(3.55,.19,1.49,0,-.07,end,pale);
+    for(let i=0;i<3;i++) blocks.box(1.11,.12,.78,(i-1)*1.14,-.035,end+1.16,shade());
+    for(const sign of [-1,1]){
+      const X=sign*(side-1.67);
+      for(let j=0;j<3;j++) blocks.box(1.35,.69,1.44,X,.05,j*1.48-end+1.43,shade());
+      c.box(1.35,.74,4.43,X,0,2.91-end,gray);
+      if(roof){
+        wood.ball(.73,X,1.39,2.68-end,clay,.81,1,.81,1);
+        wood.cyl(.29,.39,.35,X,1.96,2.68-end,clay,12);
+        wood.cyl(.34,.31,.1,X,2.3,2.68-end,eaves,12);
+        wood.cyl(.24,.24,.025,X,2.4,2.68-end,joint,12);
+      }
+    }
+    const ridge=high+crown+.28;
+    if(roof){
+      beam(wood,[0,ridge,-end-1.31],[0,ridge,end+1.31],.46,timber);
+      for(let i=0;i<=5;i++){
+        const v=lerp(-end-.76,end+.76,i/5);
+        beam(wood,[-side,high,v],[side,high,v],.27,timber);
+        for(const sign of [-1,1]) beam(wood,[0,ridge,v],[sign*(side+1),high-.64,v],.32,timber);
+      }
+      // 分层覆草，沿坡面压绳，檐口草束各自伸出少许。
+      for(const sign of [-1,1]){
+        const slope=(t,v,lift=0)=>[sign*(side+1.21)*t,ridge+.49-(crown+1.15)*t+lift,v];
+        beam(straw,slope(0,0),slope(1,0),d+2.3,eaves,.67);
+        for(let j=0;j<4;j++){
+          const t=j*.25;
+          for(let v=-end-1.03;v<end+1.1;v+=.32){
+            const len=t+.264+rand()*(j===3?.045:.015);
+            const lift=.53+rand()*.105;
+            beam(straw,slope(t,v,.36),slope(len,v,lift),.322,tone(eaves,.69+rand()*.58),.26);
+            if(j===3) beam(straw,slope(len-.055,v,lift+.05),slope(len+.02+rand()*.025,v,lift-.11),.19,eaves,.16);
+          }
+          beam(wood,slope(t+.15,-end-1.08,.72),slope(t+.15,end+1.08,.72),.16,timber);
+        }
+        for(let i=0;i<=5;i++){
+          const v=lerp(-end-.8,end+.8,i/5);
+          beam(wood,slope(0,v,.71),slope(1,v,.71),.13,timber);
+        }
+      }
+      for(let i=0;i<3;i++){
+        const u=(i-1)*.32,y=ridge+(i===1?1.39:1.18);
+        beam(straw,[u,y,-end-1.22],[u,y,end+1.22],.41,eaves,.38);
+      }
+      for(let i=0;i<=8;i++) wood.box(1.14,.77,.14,0,ridge+.86,lerp(-end-1,end+1,i/8),timber);
+    }else if(ruin){
+      for(const sign of [-1,1]) for(let i=0;i<9;i++){
+        const u=sign*(side-1.5-rand()*1.3),v=(rand()-.5)*(d-2);
+        blocks.box(.47+rand()*.48,.2+rand()*.44,.51+rand()*.27,u,.05,v,shade(),rand()*1.6);
+      }
+    }
+    b.flight.box(w,ruin?5.92:ridge+(roof?1.47:0),d,0,0,0,gray);
   }
   for(let row=0;row<6;row++) {
     for(let i=0;i<(row===5?2:3);i++) {
       const x=25+22*i+Math.sin(row*2)*3;
       house(x,19.2,32-23*row+2*rng(),12+3*rng(),13+4*rng(),
-        (i===1?-Math.PI/2:0)+0.12*Math.cos(row),row===0&&i===2,(row+i)%3===0);
+        (i===1?-Math.PI/2:0)+0.12*Math.cos(row),(row===0||row===2)&&i===2||row===4&&i===0,(row+i)%3===0);
     }
   }
   house(-63,23.4,7,13,22,0.12);
@@ -422,9 +553,16 @@ function buildMachuPicchu(b,scene,s) {
   };
   for(let i=0;i<5;i++) {
     const z=21-23*i;
-    lowWall(25,z,18,1.05,1.63+rng()*0.81);
+    // 在正对石屋的围墙上留出院门，按该排房子的横向偏移定位。
+    const entrance=25+Math.sin((i+1)*2)*3;
+    function courtyard(left,right,gate,depth,height){
+      const a=gate-2.65,b=gate+2.65;
+      if(a-left>1) lowWall((left+a)/2,z,a-left,depth,height);
+      if(right-b>1) lowWall((right+b)/2,z,right-b,depth,height);
+    }
+    courtyard(16,34,entrance,1.05,1.63+rng()*.81);
     lowWall(51,z,23,1,1.71+rng());
-    if(i<4) lowWall(75,z,14,1.2,1.53);
+    if(i<4) courtyard(68,82,entrance+44,1.2,1.53);
     lowWall(11-i*0.4,z+10,1.45,12+i*0.87,1.43+rng()*0.47);
   }
   // 三窗神庙残壁与层层凿出的拴日石。
@@ -468,6 +606,9 @@ function buildMachuPicchu(b,scene,s) {
       b.plant('round',x,getHeight(x,z)-0.55,z,0.66+rng()*0.9,a);
   }
   relicMesh(scene,g,'马丘比丘 · 梯田石城和太阳神殿',2);
+  relicMesh(scene,blocks,'马丘比丘 · 凿石民居',0);
+  relicMesh(scene,wood,'马丘比丘 · 屋架与器物',0);
+  relicMesh(scene,straw,'马丘比丘 · 守望屋草束',0);
   relicMesh(scene,rock,'马丘比丘 · 采石场',0);
   relicMesh(scene,turf,'马丘比丘 · 草坡与茅顶',0);
 }

@@ -1,7 +1,7 @@
 /* 天守阁城郭、庭院与稻荷山道 */
 'use strict';
 
-const JPN={tile:col(0x376e6b),edge:col(0x243539),lacquer:col(0xbb3019),
+const JPN={floorHeight:2*PERSON_HEIGHT,tile:col(0x376e6b),edge:col(0x243539),lacquer:col(0xbb3019),
   wood:col(0x472c25),plaster:col(0xfffaeb),gold:col(0xf7c34e),moss:col(0x64823d)};
 
 // 护城河的岸墙在水下收脚，错缝石块上方是白灰墙与瓦当。
@@ -41,14 +41,15 @@ function castleBanks(b,s) {
       wall(-108,mid-7); wall(mid+7,108);
       const f=b.detail();
       for(const sign of [-1,1]) {
-        b.box(1.3,8.7,6,mid+sign*6.25,0,106,JPN.wood);
-        f.box(0.5,7.4,0.6,mid+sign*5.78,0,108.88,P.black);
+        b.box(1.3,JPN.floorHeight,6,mid+sign*6.25,0,106,JPN.wood);
+        f.box(0.5,JPN.floorHeight-.8,0.6,mid+sign*5.78,0,108.88,P.black);
       }
-      b.box(19,1,7,mid,8.1,106,JPN.wood);
-      b.box(17,4,6,mid,9,106,JPN.plaster);
-      for(let i=-2;i<=2;i++) casement(f,mid+i*3,10,109,1.55,1.7,JPN.edge,3,false);
+      const upper=.38+JPN.floorHeight;
+      b.box(19,.46,7,mid,upper-.46,106,JPN.wood);
+      b.box(17,JPN.floorHeight,6,mid,upper,106,JPN.plaster);
+      for(let i=-2;i<=2;i++) casement(f,mid+i*3,upper+1.8,109,1.55,2.7,JPN.edge,3,false);
       b.at(s.x+Math.cos(a)*mid+Math.sin(a)*106,s.h,s.z-Math.sin(a)*mid+Math.cos(a)*106,a);
-      tiledRoof(b,13,21,10,14,0.7,3.4,JPN.tile,JPN.edge,0.67);
+      tiledRoof(b,upper+JPN.floorHeight,21,10,14,0.7,3.4,JPN.tile,JPN.edge,0.67);
       b.at(s.x,s.h,s.z,a);
       // 两段独立桥面，栏杆内留出车身和行人的净宽。
       for(const z of [119,146]) b.deck(11.4,27.2,mid,0.38,z);
@@ -71,14 +72,15 @@ function castleBanks(b,s) {
     b.at(s.x+99*(Math.cos(a)+Math.sin(a)),s.h,s.z+99*(Math.cos(a)-Math.sin(a)),a);
     b.add(frustumGeo(19,19,15,15,4),col(0x8b847b));
     for(let i=0;i<2;i++) {
-      const w=15-i*4,y=4+i*7.8;
-      b.box(w,5.4,w,0,y,0,JPN.plaster);
+      const w=15-i*4,y=4+i*JPN.floorHeight;
+      const wall=JPN.floorHeight-(i?0:1.65);
+      b.box(w,wall,w,0,y,0,JPN.plaster);
       b.box(w+0.2,1.35,w+0.2,0,y,0,JPN.wood);
       for(let k=0;k<4;k++) {
         const f=b.detail(0,y,0,k*Math.PI/2);
         for(const u of [-1,0,1]) casement(f,u*w*0.28,2.1,w/2,1.63,1.82,JPN.wood,3,false);
       }
-      tiledRoof(b,y+5.4,w+4,w+4,i?6:w-1,i?0.65:w-1,i?4.6:2.4,JPN.tile,JPN.edge,0.76);
+      tiledRoof(b,y+wall,w+4,w+4,i?6:w-1,i?0.65:w-1,i?4.6:1.65,JPN.tile,JPN.edge,0.76);
     }
   }
 }
@@ -142,16 +144,17 @@ function shrine(b,x,y,z,angle=0) {
   b.box(17,0.83,13,0,0,0,P.stoneD);
   b.box(16.6,0.32,12.6,0,0.82,0,JPN.wood);
   for(let i=0;i<4;i++) b.box(6.8,(i+1)*0.27,0.77,0,0,8.8-i*0.71,P.stoneD);
-  b.box(12.6,6,7.5,0,1.1,-1.3,JPN.lacquer);
+  const eave=1.1+JPN.floorHeight;
+  b.box(12.6,JPN.floorHeight,7.5,0,1.1,-1.3,JPN.lacquer);
   b.box(11.9,4.97,0.35,0,1.16,2.56,JPN.wood);
   for(const sx of [-7,-3.6,3.6,7]) for(const sz of [-5.2,5.2]) {
-    b.cyl(0.39,0.46,6.45,sx,1.09,sz,JPN.lacquer,12);
+    b.cyl(0.39,0.46,JPN.floorHeight-.4,sx,1.09,sz,JPN.lacquer,12);
     b.cyl(0.52,0.52,0.38,sx,1.08,sz,P.black);
-    b.box(1.45,0.53,1.45,sx,7.13,sz,JPN.gold);
+    b.box(1.45,0.53,1.45,sx,eave-.6,sz,JPN.gold);
   }
-  b.box(17,0.7,12.4,0,6.59,0,JPN.lacquer);
-  tiledRoof(b,7.89,21,17,12,0.54,5,JPN.edge,JPN.wood,1.11);
-  b.box(14,0.65,0.8,0,12.8,0,JPN.gold);
+  b.box(17,0.7,12.4,0,eave-1.18,0,JPN.lacquer);
+  tiledRoof(b,eave,21,17,12,0.54,5,JPN.edge,JPN.wood,1.11);
+  b.box(14,0.65,0.8,0,eave+4.91,0,JPN.gold);
   const f=b.detail();
   for(const k of [-1,1]) {
     casement(f,k*4.38,2.02,2.8,2.1,3.35,JPN.lacquer,5,false);

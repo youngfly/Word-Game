@@ -443,6 +443,9 @@ function buildQingxiCave(b,scene) {
 function buildLandmarks(scene) {
   const places = new BuildingBuilder();
   buildQingxiCave(places,scene);
+  // 岩顶只参与三维碰撞，保留洞口下方的通道。
+  const caves=scene.getObjectByName('石柱溪 · 暗河岩洞');
+  if(caves) for(const v of caves.geometry.attributes.position.array) places.flight.p.push(v);
   buildCreekBridge(places);
   buildCastle(places, SITE.castle);
   buildTown(places, SITE.town);
@@ -451,6 +454,7 @@ function buildLandmarks(scene) {
   places.launch=buildLaunchPad(places,SITE.launch,scene);
   buildSpaceResearch(places,SITE.research,scene);
   buildMetro(places,SITE.metro,scene);
+  buildSportsCenter(places,SITE.sports,scene);
   buildMetroFringe(places,scene);
   buildNuclearStation(places,SITE.nuclear,scene);
   places.starlight=buildStarlight(places,SITE.starlight,scene);
@@ -460,6 +464,7 @@ function buildLandmarks(scene) {
   buildBeach(places, SITE.beach);
   buildLighthouse(places, SITE.lighthouse);
   buildRunway(places, SITE.runway);
+  places.airportFlights=buildNorthAirport(places,SITE.northAirport,scene);
   buildJapan(places, SITE.japan, scene);
   buildCastleTown(places, SITE.japan, scene);
   buildDesert(places, SITE.desert, scene);

@@ -36,6 +36,11 @@ function buildHaiyan(b,s,scene) {
   }
 
   // 十一开间，三段退进的石砌台基与两层正立面。
+  const finishPalace=courtSection(b,s.h,y=>{
+    if(y<=6.42) return y*COURT_FLOOR/6.42;
+    if(y<=16.5) return COURT_FLOOR*(1+(y-6.42)/(16.5-6.42));
+    return 2*COURT_FLOOR+y-16.5;
+  });
   at(0,-15);
   b.box(77.6,16.5,20,0,0,0,stone);
   b.box(21,16.5,22,0,0,1,stone);
@@ -136,6 +141,7 @@ function buildHaiyan(b,s,scene) {
       for (let i=a;i<=d;i+=1.25) rail.cyl(0.16,0.28,1.34,i*side,6.37,4.85,ivory,7);
     }
   }
+  finishPalace();
   return buildZodiacCourt(b,s,scene,stone,ivory,water);
 }
 

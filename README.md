@@ -50,7 +50,7 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 
 **飞行器跳伞**　开伞后飞行器立即回到机场原停机位。用 `←` `→` 转向，`↑` 加速滑翔，`↓` 减速，空格快速下降。接近建筑或水面时会寻找安全陆地，落地后恢复步行。想驾驶飞行器正常降落时仍用 `F`。
 
-**地图传送**　点击右上角小地图任意位置或按 `M` 展开全岛地图，再点击地名或圆点传送。共 35 个目的地，包含快艇码头、祈年殿和狮身人面像等独立落点。传送后以步行状态到达。地面载具和船留在出发地，飞行器返回机场。
+**地图传送**　点击右上角小地图或按 `M` 展开全岛地图。将鼠标移到圆点上查看地名，点击圆点传送。传送后以步行状态到达。地面载具和船留在出发地，飞行器返回机场。
 
 **天气与风**　全岛每隔 38 至 88 秒重新抽取一次天气，每次有 36% 概率进入雨天。雨林仍有局地雷暴。左上角时间下方会显示雨天状态，雨丝、草叶、树冠和降落伞会受风影响。
 
@@ -123,11 +123,11 @@ WASD 和方向键可以混用。靠近载具按 `F`，也可以按 `B` 打开图
 游戏入口已移除霸王龙和对应的模型加载器。以下工具和模型仅用于离线维护及测试。
 
 1. 将 Blender 导出的源文件放到本地 `models/`。Git 忽略 `blender/` 和原始 `*.glb`，克隆仓库后可以直接运行游戏。重新打包时才需要相应的源文件。
-2. 在项目根目录用 Node.js 运行下面的命令。省略模型名时默认打包霸王龙。
-3. 提交生成的 `.glb.js`。新增模型还需在 [模型管理器](js/models/models_v1.0.js) 的 `ids` 中登记，并在场景代码中调用 `await GameModels.load('模型名')`。
+2. 在项目根目录用 Node.js 运行下面的命令。必须指定模型名，省略时不会生成文件。
+3. 如需在游戏中启用外部模型，请先接入加载脚本，在[模型管理器](js/models/models_v1.0.js) 的 `GameModels` 注册表中登记模型名，再由场景代码调用 `await GameModels.load('模型名')`。
 
 ```sh
-node js/models/pack-hall.cjs trex_walk
+node js/models/pack-hall.cjs qiniandian
 node tests/models.cjs
 ```
 
@@ -141,7 +141,7 @@ node tests/models.cjs
 | --- | --- |
 | `node tests/architecture.cjs` | 海岛面积、地形、水系、道路、建筑碰撞和通行、祈年殿构件及远近切换 |
 | `node tests/gameplay.cjs` | 帧率控制、移动与制动、传送、跳伞、滑雪、天气与火箭发射 |
-| `node tests/models.cjs` | 模型解压、缓存与重试、霸王龙尺寸和步态、建筑巡览依赖。有源文件时还会核对打包结果 |
+| `node tests/models.cjs` | 入口依赖与请求失败检查。有原始 GLB 时在内存中测试解压、缓存、重试及骨骼步态 |
 
 要检查部署后的相对路径，可在项目根目录运行 `python -m http.server 8000 --bind 127.0.0.1`，访问 [本地游戏](http://127.0.0.1:8000/)。传送到祈年殿和镜湖附近，确认精细模型与水面动画正常。自动化玩法测试模拟了浏览器输入和绘图接口，画面效果需在浏览器中检查。
 
@@ -166,6 +166,7 @@ node tests/models.cjs
 | [js/buildings/runway_v1.0.js](js/buildings/runway_v1.0.js) | 机场、跑道与机库 |
 | [js/buildings/japanCastle_v1.0.js](js/buildings/japanCastle_v1.0.js) | 天守阁、石灯笼、拱桥与日本园区装配 |
 | [js/buildings/giza_v1.0.js](js/buildings/giza_v1.0.js) | 吉萨金字塔、狮身人面像、骆驼与绿洲 |
+| [js/buildings/northAirport_v1.0.js](js/buildings/northAirport_v1.0.js) | 镜湖新城北郊的镜湖北机场，含南北跑道、航站楼、塔台与机库 |
 | [js/buildings/yardang_v1.0.js](js/buildings/yardang_v1.0.js) | 雅丹魔鬼城的风蚀长垄、孤岩、石窗与崖脚碎石 |
 | [js/buildings/nuclear_v1.0.js](js/buildings/nuclear_v1.0.js) | 镜湖新城东南郊的星环核电站、穹顶厂房、双曲面冷却塔和动态水汽 |
 | [js/buildings/volcano_v1.0.js](js/buildings/volcano_v1.0.js) | 火山岛村落、熔岩湖与喷发动画 |

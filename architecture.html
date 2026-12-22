@@ -44,6 +44,7 @@
 <script src="js/buildings/simbel_v1.0.js"></script>
 <script src="js/buildings/grottoes_v1.0.js"></script>
 <script src="js/buildings/metro_v1.0.js"></script>
+<script src="js/buildings/sports_v1.0.js"></script>
 <script src="js/buildings/metroFringe_v1.0.js"></script>
 <script src="js/buildings/nuclear_v1.0.js"></script>
 <script src="js/buildings/starlight_v1.0.js"></script>
@@ -62,6 +63,7 @@
 <script src="js/buildings/beach_v1.0.js"></script>
 <script src="js/buildings/lighthouse_v1.0.js"></script>
 <script src="js/buildings/runway_v1.0.js"></script>
+<script src="js/buildings/northAirport_v1.0.js"></script>
 <script src="js/buildings/japanCastle_v1.0.js"></script>
 <script src="js/buildings/yardang_v1.0.js"></script>
 <script src="js/buildings/giza_v1.0.js"></script>
@@ -137,6 +139,8 @@ const views = [
   ['icefield','云霁峡湾 · 海面浮冰',fjordPoint(430,-64).x-NORTH_ICE.x,0,fjordPoint(430,-64).z-NORTH_ICE.z,145,2.35,.58],
   ['ski2','白峰山 · 雪线',0,-112,0,781,1.22,.24],
   ['source','云霁天池 · 雪山河源',0,0,0,620,1.18,.72],
+  ['terraces','五彩池 · 钙华梯田',0,0,0,480,.31,.91],
+  ['spill','五彩池 · 层池叠水',0,0,0,24,.34,.48],
   ['source','云霁天池 · 河源碎冰',178,0,165,108,1.12,.65],
   ['haiyan','圆明园西洋楼 · 海晏堂',-8,7.8,0,98,-Math.PI/2,0.26],
   ['haiyan','十二生肖 · 正午水法',-20,3.65,0,48,-1.57,0.33],
@@ -163,22 +167,24 @@ const views = [
   ['volcano','火山岛 · 熔岩湖与火山口',0,VOLCANO.floor+18,0,309,.64,.68],
   ['volcano','火山岛 · 寄生火山与山脊',885,56,285,510,1.18,.33],
   ['karst','山寺后山 · 青溪峰林',0,49,0,766,.25,.52],
+  ['wuling','武陵峰林 · 砂岩群峰',0,82,0,735,.36,.57],
+  ['wuling','武陵峰林 · 石柱溪',8,24,115,82,-.14,.10],
   ['karst','青溪 · 溶洞泉源',QINGXI_CAVE.x-KARST.water.x,10,QINGXI_CAVE.z-KARST.water.z,103,.12,.13],
   ['karst','青溪 · 洞口与峰肩',QINGXI_CAVE.x-KARST.water.x,14,QINGXI_CAVE.z-KARST.water.z,196,.55,.71],
   ['karst','青溪峰林 · 绕山河湾',18,24,56,645,1.57,.68],
   ['karst','青溪峰林 · 水湾',-123,23,205,142,-.08,.045],
   ['karst','青溪 · 出山水道',CREEK_BRIDGE.x-KARST.water.x,18,CREEK_BRIDGE.z-KARST.water.z,310,-1.28,.39],
   ['karst','青溪入海口 · 翠屿湾',SEA_KARST.x-KARST.water.x,23,SEA_KARST.z-KARST.water.z,842,-1.42,.31],
-  ['japan','天守阁',0,32,-42,125,0.33,0.16],
-  ['japan','城下町 · 松风茶屋',23,3,184,17,-.14,.09],
+  ['japan','天守阁',0,27,-42,112,0.33,0.16],
+  ['japan','城下町 · 松风茶屋',23,4.5,184,20,-.14,.09],
   ['japan','城下町 · 杉玉酒藏',-54,4.6,183,19,.22,.14],
   ['japan','城下町 · 城下番所',-35,4,215,19,3.02,.13],
   ['japan','城下町 · 樱川钱汤',201,5,218,24,3.38,.18],
   ['japan','城下町与天守阁',-6,7,130,290,.28,.53],
   ['japan','城下町 · 三面环城',0,8,6,540,.14,.98],
-  ['japan','城下町 · 东岸町屋',183,4,62,57,-.13,.15],
+  ['japan','城下町 · 东岸町屋',183,7,62,57,-.13,.15],
   ['japan','北岸 · 鸟居林带',-45,15,-192,172,.32,.49],
-  ['japan','町屋 · 樱花小街',53,3,197,32,-1.42,.045],
+  ['japan','町屋 · 樱花小街',53,5,197,32,-1.42,.045],
   ['japan','城下町 · 三色团子铺',42,3,184,16,.16,.1],
   ['japan','本丸与护城河',0,2,0,422,0.47,0.75],
   ['japan','护城河 · 环流与浮樱',85,-3,131,69,1.21,.45],
@@ -191,7 +197,7 @@ const views = [
   ['japan','千本鸟居 · 山门',-55,3.18,-190,21,0,0.015],
   ['japan','千本鸟居 · 林中参道',-101,63.55,-278.4,8,-1.55,0.015],
   ['japan','山腰奥社',-119,142,-425,26,0,0.055],
-  ['japan','茶屋',-86,4,-4,22,1.1,0.19],
+  ['japan','茶屋',-86,5,-4,24,1.1,0.19],
   ['castle','山地城堡',0,37,0,178,0.89,0.31],
   ['town','集市钟楼',20,18,-20,70,-0.65,0.27],
   ['town','教堂',-44,19,-44,69,0.73,0.51],
@@ -200,10 +206,27 @@ const views = [
   ['launch','镜湖 · 火箭发射塔',0,65,0,221,.36,.12],
   ['research','镜湖 · 航天研究中心',0,13,0,144,-1.21,.24],
   ['metro','镜湖新城 · 天际线',0,255,0,1590,-.38,.39],
+  ['sports','镜湖综合体育中心 · 全景',0,5,0,422,3.44,.93],
+  ['sports','足球场 · 环形跑道',-78,7,0,232,3.62,.62],
+  ['sports','网球场 · 双打场地',94,2,-81,97,3.53,.76],
+  ['sports','篮球与羽毛球场',108,2,6,115,3.35,.77],
+  ['sports','射击馆 · 看台',110,4,99,35,Math.PI,.07],
   ['metro','镜湖新城 · 南郊村镇',216,-2,523,193,.22,.42],
   ['metro','镜湖新城 · 西郊田园',-570,-4,190,246,-1.65,.56],
   ['starlight','星梦影城乐园 · 西南郊',-58,10,12,268,3.36,.58],
   ['starlight','星梦影城乐园 · 北门售票窗与游客',-10,1.8,-75,9,3.58,.09],
+  ['northAirport','镜湖北机场 · 机场全景',-64,7,-151,1000,-1.04,.85],
+  ['northAirport','镜湖北机场 · 起飞滑跑',-160,16,-224,520,-1.22,.34],
+  ['northAirport','镜湖北机场 · 进近着陆',-160,14,-456,498,-1.36,.32],
+  ['northAirport','镜湖北机场 · 航站楼',65,12,0,155,1.86,.19],
+  ['northAirport','镜湖北机场 · 停机坪',-19,11,35,154,-.96,.19],
+  ['northAirport','镜湖北机场 · 客机与廊桥',-23,8,42,83,2.52,.22],
+  ['northAirport','镜湖北机场 · 地勤作业',0,6,23,48,-2.61,.16],
+  ['northAirport','镜湖北机场 · 维修机库',54,10,167,85,-1.23,.17],
+  ['northAirport','镜湖北机场 · 出发层',99,9,43,58,1.95,.12],
+  ['northAirport','镜湖北机场 · 行李牵引车',12,2.3,19,18,.86,.18],
+  ['northAirport','镜湖北机场 · 停车区',144,1.65,-6,14,1.16,.17],
+  ['northAirport','镜湖北机场 · 涡扇与起落架',-21,4.8,31,21,2.29,.035],
   ['nuclear','星环核电站 · 城郊全景',0,35,0,335,3.56,.44],
   ['nuclear','星环核电站 · 反应堆穹顶',0,29,-15,144,3.12,.105],
   ['nuclear','星环核电站 · 双曲面冷却塔',0,51,54,234,.48,.23],
@@ -214,12 +237,22 @@ const views = [
   ['starlight','星梦影城乐园 · 电影街',0,6,-57,34,Math.PI,.11],
   ['starlight','星梦影城乐园 · 星冠城堡',0,16,40,64,3.35,.16],
   ['starlight','星梦影城乐园 · 旋转木马',42,6,-31,28,2.38,.27],
+  ['starlight','星梦影城乐园 · 午夜钟楼鬼屋',41,11,16,40,3.41,.21],
+  ['starlight','午夜钟楼 · 管风琴与幽灵',41,2.1,27,8,Math.PI,.02],
+  ['starlight','云端之轮 · 吊舱与桁架',74,9,5,28,3.62,.25],
+  ['starlight','星梦影城乐园 · 云霄跳楼机',68,19,-18,58,2.35,.33],
+  ['starlight','星梦影城乐园 · 彩虹旋转茶杯',-39,3,-20,24,2.55,.58],
+  ['starlight','星梦影城乐园 · 嘉年华摊屋',43,3,51,19,3.42,.31],
   ...VILLA_NAMES.map((name,style)=>{
     const p=METRO_FRINGE.lots.find(l=>l.style===style);
     return ['metro','乡间别墅 · '+name,p.x-SITE.metro.x,getHeight(p.x,p.z)+5-SITE.metro.h,
       p.z-SITE.metro.z,25,p.a+.26,.18];
   }),
-  ...CITY_TOWERS.map((p,i)=>['metro','镜湖新城 · '+p.name,p.x-SITE.metro.x,p.clear*.39,p.z-SITE.metro.z,p.clear*1.55,[-1.16,1.3,.6,-.28][i],.12]),
+  ...CITY_TOWERS.map((p,i)=>['metro','镜湖新城 · '+p.name,p.x-SITE.metro.x,p.clear*.39,p.z-SITE.metro.z,p.clear*1.55,[-1.16,1.3,.6,-.28,1.35][i],.12]),
+  ['metro','东京塔 · 塔脚拱架',5*CITY_BLOCK,35,-4*CITY_BLOCK,123,1.1,.08],
+  ['metro','东京塔 · 主展望台',5*CITY_BLOCK,149,-4*CITY_BLOCK,86,.62,.12],
+  ['metro','东方明珠塔 · 观光环廊',5*CITY_BLOCK,263,CITY_BLOCK,88,1.1,.21],
+  ['metro','东方明珠塔 · 夜景灯光',5*CITY_BLOCK,220,CITY_BLOCK,675,1.44,.13],
   ['metro','自由女神像 · 冠冕与火炬',-360,78,360,38,.22,.03],
   ['metro','镜湖新城 · 中央大道',0,23,0,161,0,.02],
   ['metro','镜湖新城 · 街角',-25,7,79,43,.92,.08],
@@ -255,6 +288,9 @@ const views = [
   ['machu','马丘比丘 · 山脊全景',0,55,-10,366,-0.32,0.49],
   ['machu','马丘比丘 · 梯田与石城',0,20,20,192,0.31,0.31],
   ['machu','马丘比丘 · 太阳神殿',-25,26,9,48,0.74,0.34],
+  ['machu','马丘比丘 · 守望屋',-63,18,77,27,.57,.17],
+  ['machu','马丘比丘 · 东侧石巷',43,24,29,50,-.35,.44],
+  ['machu','马丘比丘 · 石门与山墙',-63,28,7,32,.42,.18],
   ['meadow','高地草甸 · 雪山与野花',0,2.8,0,8,-1.52,-.18],
   ['savanna','稀树草原 · 风吹草浪',-210,3.1,215,22,0.31,0.115],
   ['savanna','草原村寨',0,6,0,141,0.8,0.52],
@@ -287,7 +323,8 @@ Object.assign(sun.shadow.camera,{left:-128,right:128,bottom:-128,top:128,near:1,
 sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.normalBias = 0.2;
 sun.shadow.bias = -0.00024;
-scene.add(sun,sun.target,new THREE.HemisphereLight(0xe2f2ff,0xcac3b2,0.55));
+const previewSkyLight=new THREE.HemisphereLight(0xe2f2ff,0xcac3b2,0.55);
+scene.add(sun,sun.target,previewSkyLight);
 const terrain=buildTerrain(scene);
 const sandstorm=buildSandstorm(scene);
 let lastStormFrame=0;
@@ -300,8 +337,13 @@ const aside=document.querySelector('aside'),tourHelp=aside.textContent;
 let launchFrame=0;
 const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917*WORLD_SCALE,z:-1376*WORLD_SCALE,h:getHeight(...planPoint(917,-1376))},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...SOURCE_LAKE,h:SOURCE_LAKE.level}};
 previewSites.sphinx={...SPHINX,h:SITE.desert.h};
+previewSites.terraces={...TRAVERTINE,h:106};
+const spill=terraces.falls.find(f=>f.dir===terraces.cols);
+previewSites.spill=spill?{x:terraces.x0+spill.i*terraces.step,z:terraces.z0+spill.j*terraces.step,
+  h:terraces.levels[spill.j*terraces.cols+spill.i]}:previewSites.terraces;
 previewSites.yardang={...YARDANG,h:getHeight(YARDANG.x,YARDANG.z)};
 previewSites.karst={...KARST.water,h:KARST.level};
+previewSites.wuling={...WULING,h:108};
 previewSites.icefield={...NORTH_ICE,h:0};
 previewSites.volcano={x:VOLCANO.x,z:VOLCANO.z,h:0};
 previewSites.gizaStorm=previewSites.sphinx;
@@ -321,6 +363,8 @@ function draw() {
     const [key]=views[select.selectedIndex];
     const panorama=((key==='desert'||key==='volcano') && views[select.selectedIndex][5]>1500) || (key==='garden' && views[select.selectedIndex][5]>400);
     const radius = distance*Math.max(1,(panorama?1.52:1.13)/camera.aspect);
+    camera.near=key==='northAirport'?Math.max(.38,radius*.015):.38;
+    camera.updateProjectionMatrix();
     const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : key==='meadow' ? -.3 : .01;
     camera.position.setFromSphericalCoords(radius,Math.PI/2-Math.max(pitch,minPitch),yaw).add(target);
     if(key==='meadow') camera.position.y=Math.max(camera.position.y,getHeight(camera.position.x,camera.position.z)+1.15);
@@ -333,16 +377,19 @@ function draw() {
       }
       aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
-    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || key==='metro' || ['yardang','karst','garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
-    scene.fog.near = panorama ? radius*.87 : landscape || key==='starlight' ? 520 : 130;
-    if(key==='metro'||key==='nuclear') scene.fog.near=Math.max(520,radius*.94);
+    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || key==='metro' || ['wuling','terraces','spill','yardang','karst','garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
+    scene.fog.near = panorama ? radius*.87 : landscape || key==='starlight' || key==='sports' ? 520 : 130;
+    if(key==='metro'||key==='nuclear'||key==='northAirport') scene.fog.near=Math.max(520,radius*.94);
     scene.fog.far = panorama ? radius*2 : landscape ? 2150 : 600;
-    if(key==='metro') scene.fog.far=Math.max(2400,radius+3200);
+    if(key==='metro'||key==='northAirport') scene.fog.far=Math.max(2400,radius+3200);
     if(key==='icefield') {
       scene.fog.near=Math.max(600,radius*.94);
       scene.fog.far=radius+3700;
     }
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
+    const pearlNightView=views[select.selectedIndex][1]==='东方明珠塔 · 夜景灯光';
+    metroNight.value=pearlNightView?1:0;
+    previewSkyLight.intensity=pearlNightView?.08:.55;
     const t=ms*0.001;
     if(key==='volcano'){
       volcano.update(t,Math.min(.1,t-lastStormFrame));
@@ -351,7 +398,7 @@ function draw() {
     const animateWind=(key==='metro' && distance<160) || (key==='desert' && views[select.selectedIndex][1].includes('绿洲')) || (key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
     jetboat.rider.visible=key==='jetboat';
     jetboat.sync(0,animateWind?t:0);
-    WIND.time.value=blowing||animateWind?t:0;
+    WIND.time.value=blowing||animateWind||pearlNightView?t:0;
     if(blowing) WIND.vector.value.set(7.2+0.9*Math.sin(t),2.4+Math.sin(t*0.61));
     else WIND.vector.value.set(0,0);
     sandstorm.update(Math.min(0.1,t-lastStormFrame),t,camera);
@@ -366,10 +413,22 @@ function draw() {
     applySandFog(scene.fog,1);
     if(blowing) scene.background.copy(scene.fog.color);
     sun.intensity=0.75*(1-SAND.haze*0.53);
+    if(pearlNightView){
+      sun.intensity=.045;
+      scene.background.setHex(0x080d24);
+      scene.fog.color.setHex(0x131e3b);
+    }
     trees.update(camera.position,grid);
     qiniandian.update(key==='garden' && panorama ? target : camera.position);
     waterClock.update(12,t,target);
     places.starlight(t);
+    if(key==='northAirport'){
+      const label=views[select.selectedIndex][1];
+      const elapsed=(ms-airportViewStart)*.001;
+      const closeup=/客机与廊桥|涡扇与起落架|地勤作业/.test(label);
+      places.airportFlights(label.endsWith('起飞滑跑')?71+elapsed%22:
+        label.endsWith('进近着陆')?113+elapsed%27:closeup?176+elapsed%21:elapsed);
+    }
     if(key==='nuclear') WIND.time.value=t;
     waterworks.update(t,target);
     fountain.update(t,target);
@@ -377,20 +436,24 @@ function draw() {
       const sphere = m.geometry.boundingSphere;
       m.visible = sphere.center.distanceTo(target) < sphere.radius+400;
     }
-    const flowing=key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[select.selectedIndex][1].startsWith('峡谷河流');
+    const flowing=key==='wuling' || key==='terraces' || key==='spill' || key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[select.selectedIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
-    if (flowing || blowing || animateWind || launch.active || key==='mosque' || key==='starlight' || key==='nuclear') draw();
+    if (flowing || blowing || animateWind || pearlNightView || launch.active || key==='mosque' || key==='starlight' || key==='nuclear' || key==='northAirport') draw();
   });
 }
+let airportViewStart=0;
 function show(i) {
+  airportViewStart=performance.now();
   if(launch.active || launch.elapsed) launch.reset();
   aside.textContent=tourHelp;
   select.selectedIndex = (i+views.length)%views.length;
   const [key,,x,y,z,d,a,e] = views[select.selectedIndex], site=previewSites[key];
   const atTicket=key==='starlight' && z===-75;
-  visitor.group.visible=key==='portrait' || atTicket;
+  const atTeaShop=key==='japan' && x===23 && z===184;
+  visitor.group.visible=key==='portrait' || atTicket || atTeaShop;
   if(atTicket) visitor.group.position.set(site.x-9*site.scale,site.h+.16*site.scale,site.z-76.3*site.scale);
+  else if(atTeaShop) visitor.group.position.set(site.x+21,site.h+.06,site.z+190);
   else if(key==='portrait') visitor.group.position.set(site.x,site.h,site.z);
   displayBoard.hide();
   if(key==='ski0') displayBoard.mount(new THREE.Vector3(site.x,site.h,site.z),site.yaw);
@@ -401,7 +464,7 @@ function show(i) {
   const scale=site.scale??1;
   target.set(site.x+x*scale,site.h+y*scale,site.z+z*scale);
   sun.target.position.copy(target);
-  const wide=(key==='desert'||key==='japan'||key==='moai'||key==='garden'||key.startsWith('ski')) && d>380;
+  const wide=(key==='wuling'||key==='terraces'||key==='northAirport'||key==='desert'||key==='japan'||key==='moai'||key==='garden'||key.startsWith('ski')) && d>380;
   const panorama=(key==='desert'||key==='volcano'||key==='icefield') && d>1500;
   const extent=d<10?8:panorama ? 1560*WORLD_SCALE : wide ? 386 : key==='simbel' ? 61*scale : 128*scale;
   sun.shadow.normalBias=d<10?.012:key==='simbel'?.045:.2;

@@ -215,6 +215,25 @@ function terrainColor(x, z, h, slope) {
     const cliffs=mix(tundra,stone,Math.max(smoothstep(.18,.82,slope),smoothstep(32,87,h),1-smoothstep(3,15,h)));
     c=mix(c,mix(cliffs,SNOW,snowCover(x,z,h,slope)),fjord);
   }
+  const terrace=terraceDistance(x,z);
+  const pillars=wulingWeight(x,z);
+  if(pillars>0) {
+    const creek=wulingStream(z);
+    // 与青溪一样让灌丛沿岩缝下探，陡直砂岩上保留更宽的裸岩面。
+    const flutes=fbm(x*.061,z*.058,3);
+    const wall=smoothstep(.52,1.92,slope)*(.48+.52*smoothstep(.2,.64,flutes));
+    const patina=fbm(x*.024+h*.002,z*.024,3);
+    const sun=smoothstep(20,150,h-creek.level);
+    const quartz=mix([.36,.34,.32],[.82,.67,.51],.38*n+.42*patina+.2*sun);
+    const pine=mix([.09,.24,.19],[.43,.57,.27],.68*n2+.32*sun);
+    const bank=mix([.71,.68,.55],pine,smoothstep(.3,2.3,h-creek.level));
+    c=mix(c,mix(bank,quartz,wall),pillars);
+  }
+  if(terrace<1.2) {
+    const grain=fbm(.15*x,.15*z,3);
+    const mineral=mix([.76,.46,.18],[1,.96,.79],clamp(.16+.5*n2+.62*grain-.27*slope,0,1));
+    c=mix(c,mineral,1-smoothstep(.98,1.2,terrace));
+  }
   const shade = 0.94 + n2 * 0.12;
   return [c[0] * shade, c[1] * shade, c[2] * shade];
 }
@@ -270,6 +289,48 @@ function volcanicMaterial(terrain){
   return material;
 }
 
+// 高差大的网格边按真实崖高递归对分。相邻面共用中点，以免崖壁开缝。
+function refinePillarFaces(geo) {
+  const src=geo.attributes.position.array,first=src.length/3;
+  const ids=geo.index.array,edges=new Map(),parents=[],height=[],faces=[];
+  const y=i=>i<first?src[i*3+1]:height[i-first];
+  function split(a,b,c) {
+    const ab=Math.abs(y(a)-y(b)),bc=Math.abs(y(b)-y(c)),ca=Math.abs(y(c)-y(a));
+    const span=Math.max(ab,bc,ca);
+    if(span<=9) {faces.push(a,b,c);return;}
+    if(span===bc) [a,b,c]=[b,c,a];
+    else if(span===ca) [a,b,c]=[c,a,b];
+    const key=Math.min(a,b)*4294967296+Math.max(a,b);
+    let mid=edges.get(key);
+    if(mid===undefined) {
+      mid=first+height.length;
+      edges.set(key,mid);
+      parents.push(a,b);
+      height.push((y(a)+y(b))*.5);
+    }
+    split(a,mid,c);
+    split(mid,b,c);
+  }
+  for(let i=0;i<ids.length;i+=3) split(ids[i],ids[i+1],ids[i+2]);
+  for(const [name,attr] of Object.entries(geo.attributes)) {
+    const size=attr.itemSize,values=new attr.array.constructor((first+height.length)*size);
+    values.set(attr.array);
+    for(let j=0;j<height.length;j++) {
+      const a=parents[j*2]*size,b=parents[j*2+1]*size;
+      for(let k=0;k<size;k++) values[(first+j)*size+k]=(values[a+k]+values[b+k])*.5;
+    }
+    geo.setAttribute(name,new THREE.BufferAttribute(values,size,attr.normalized));
+  }
+  geo.setIndex(faces);
+  // 保持水平坐标不变，沿竖向刻出窄的岩层折面，避免改变山脚和溪岸轮廓。
+  const pos=geo.attributes.position.array;
+  for(let j=first*3;j<pos.length;j+=3) {
+    const x=pos[j],h=pos[j+1],z=pos[j+2];
+    const strata=h*.83+2.6*fbm(x*.085,z*.085,2);
+    pos[j+1]+=.48*Math.sin(strata)+.55*(vnoise(x*.32+h*.15,z*.24)-.5);
+  }
+}
+
 function buildPeakSurface(scene,patch,material,name) {
   const {cols,rows,step,heights,x0,z0}=patch;
   const count=cols*rows,xyz=new Float32Array(3*count),colors=new Float32Array(3*count);
@@ -284,11 +345,17 @@ function buildPeakSurface(scene,patch,material,name) {
     const shade=patch===peakLand ? smoothstep(-3,14,QINGXI_CAVE.z-z)*
       (1-smoothstep(48,57,QINGXI_CAVE.z-z))*
       (1-smoothstep(24,31,Math.abs(x-QINGXI_CAVE.x)))*
-      (1-smoothstep(22,30,h-KARST.level)) : 0;
+      (1-smoothstep(22,30,h-KARST.level)) :
+      patch===wulingGrid ? wulingCaveShade(x,h,z) : 0;
     for(let k=0;k<3;k++) colors[3*a+k]=lin(c[k])*(1-.992*shade);
     const rock=Math.max(smoothstep(.55,1.35,slope),1-smoothstep(510,825,Math.hypot(x-VOLCANO.x,z-VOLCANO.z)));
     cover[3*a]=255*(1-rock);
     cover[3*a+1]=255*rock;
+    if(patch===terraces) {
+      const lime=1-smoothstep(.98,1.2,terraceDistance(x,z));
+      cover[3*a]*=1-lime;
+      cover[3*a+1]*=1-lime;
+    }
     if(patch===fjordGrid) {
       const snow=snowCover(x,z,h,slope);
       cover[3*a]*=1-snow;
@@ -305,7 +372,13 @@ function buildPeakSurface(scene,patch,material,name) {
   geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
   geo.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
   geo.setAttribute('sand',empty);geo.setAttribute('sandstone',empty);
+  if(patch===wulingGrid) {
+    const cliff=new Uint8Array(count);
+    for(let i=0;i<count;i++) cliff[i]=cover[3*i+1]*wulingWeight(xyz[3*i],xyz[3*i+2]);
+    geo.setAttribute('sandstone',new THREE.BufferAttribute(cliff,1,true));
+  }
   geo.setIndex(new THREE.BufferAttribute(indices,1));
+  if(patch===wulingGrid) refinePillarFaces(geo);
   geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,material);
   mesh.name=name;
@@ -386,6 +459,14 @@ function buildTerrain(scene) {
         vec3 fleck=texture2D(sandMap,field*.112).rgb-.5;
         float nearTex=1.-smoothstep(.05,.64,length(fwidth(field)));
         vec3 grit=texture2D(sandMap,field*.371).rgb-.5;
+        // 钙华上的沉积带沿等高线生长，近看有多孔颗粒，远处淡出。
+        if(abs(vRock.x-1280.)<345. && abs(vRock.z+2410.)<230.) {
+          float lime=clamp(1.-dot(vCover,vec3(1.)),0.,1.);
+          float layer=vRock.y*14.+groundPatch.g*6.+fleck.r*1.6;
+          float rings=.5+.5*sin(layer+.44*sin(layer*2.2));
+          float pores=smoothstep(.15,.38,grit.g+.34*fleck.b);
+          diffuseColor.rgb*=1.+lime*(.19*groundPatch.r+nearTex*(.24*rings-.12-.28*pores+.17*grit.r));
+        }
         if(vCover.x>.001) {
           vec2 tuftUV=field+groundPatch.gb*1.6;
           float shortGrass=texture2D(grassMap,tuftUV/14.).r-.5;
@@ -427,12 +508,25 @@ function buildTerrain(scene) {
           float seams = smoothstep(0.62,0.98,sin(bed*0.51+sin(bed*0.17)));
           float tone = 0.11*sin(bed*0.26) - 0.21*seams + 0.05*sin(bed*1.6);
           diffuseColor.rgb *= 1.0 + vec3(0.78,1.2,1.4)*tone*vRock.w;
+          if(vRock.z < -2200. && vRock.x>1600.) {
+            // 纵向裂隙和横向薄层分开采样，潮湿的凹槽长青苔。
+            vec2 joints=texture2D(sandMap,vRock.xz*.026+vRock.y*.00019+groundPatch.rg*.011).rg;
+            float crack=1.-smoothstep(.01,.067,abs(joints.r-.48));
+            float vein=bed*3.7+2.6*groundPatch.b+.57*fleck.r;
+            float shale=smoothstep(.53,.98,sin(vein+.46*sin(vein*.5)))*nearTex;
+            float wet=smoothstep(.46,.77,joints.g+.14*groundPatch.r+.14*crack)
+                     *(1.-smoothstep(145.,305.,vRock.y));
+            diffuseColor.rgb*=1.+vRock.w*(.29*(joints.g-.5)-.36*crack-.14*shale);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.047,.109,.052),wet*.56*vRock.w);
+          }
         }`);
     shadeSand(shader);
   };
   mesh.receiveShadow = true;
   scene.add(mesh);
   buildPeakSurface(scene,peakLand,mesh.material,'青溪峰林 · 溶蚀山脊');
+  buildPeakSurface(scene,terraces,mesh.material,'五彩池 · 钙华滩');
+  buildPeakSurface(scene,wulingGrid,mesh.material,'武陵峰林 · 砂岩石柱');
   buildPeakSurface(scene,peakBay,mesh.material,'翠屿湾 · 海蚀孤峰');
   buildPeakSurface(scene,fjordGrid,mesh.material,'云霁峡湾 · 冰蚀岩壁');
   const basalt=volcanicMaterial(mesh.material);
@@ -626,6 +720,7 @@ function buildRoads(scene) {
 // 以世界坐标采样细波，远处平滑衰减，低视角可见更多天空反光。
 const waterLight = {value:new THREE.Vector3(0.55,0.72,0.42).normalize()};
 const waterSky = {value:col(0xabcde0)};
+const poolTop={value:col(0x3d8ee0)},poolHorizon={value:col(0xfbeedd)};
 // 将实际地形标高压入两通道，片元按当地水深区分深水、浅滩与拍岸泡沫。
 let waterBed;
 function bedTexture() {
@@ -798,6 +893,13 @@ function buildFloes(scene,source) {
   return update;
 }
 
+// 大片水面的中心可能比前景烟雾更近，默认透明排序会让远处水面盖住烟雾。
+// 在天体（-9 至 -7）之后、粒子之前画水，保留深度写入以遮住水下物体。
+function addWaterSurface(scene,mesh) {
+  mesh.renderOrder=-5;
+  scene.add(mesh);
+}
+
 function buildWater(scene) {
   const field = buildRiverField(riverStripPoints());
   const uniforms = { uTime: { value: 0 }, uRiver: { value: field.tex }, uRiverBox: { value: field.box } };
@@ -842,13 +944,13 @@ function buildWater(scene) {
     surfaceLight(shader,'0.135');
   };
   // 内圈：带波浪的网格（覆盖全岛，湖泊也在这里）
-  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(SEA_SPAN,SEA_SPAN,SEA_SEGMENTS,SEA_SEGMENTS).rotateX(-Math.PI / 2),mat));
+  addWaterSurface(scene,new THREE.Mesh(new THREE.PlaneGeometry(SEA_SPAN,SEA_SPAN,SEA_SEGMENTS,SEA_SEGMENTS).rotateX(-Math.PI / 2),mat));
   // 外圈：一直铺到地平线的平静海面
   const R = 20000, I = HALF+500, L = R - I;
   for (const [w, d, x, z] of [[R * 2, L, 0, -(I + L / 2)], [R * 2, L, 0, I + L / 2], [L, I * 2, -(I + L / 2), 0], [L, I * 2, I + L / 2, 0]]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat);
     m.position.set(x, 0, z);
-    scene.add(m);
+    addWaterSurface(scene,m);
   }
   // 深海海床：避免透过海水看到地形网格的边缘
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2),
@@ -1043,7 +1145,7 @@ function buildQingxi(scene,clock) {
   creek.name=KARST.name+' · 碧水';
   creek.position.set(pool.x,KARST.level,pool.z);
   creek.receiveShadow=true;
-  scene.add(creek);
+  addWaterSurface(scene,creek);
 
   // 漂沫从北端出发，沿同一条回弯穿桥出海。
   const route=(()=>{
@@ -1101,8 +1203,287 @@ function buildQingxi(scene,clock) {
   };
 }
 
+// 彩池和溢流槽的水位、深度与地形查询共用三角剖分。
+function buildTerraceWater(scene,clock) {
+  const {x0,z0,step,cols,rows,ids,heights,pools,levels,flow}=terraces;
+  const xyz=[],rgb=[],hydro=[],indices=[],vertex=new Int32Array(ids.length).fill(-1);
+  function triangle(a,b,c) {
+    if(!terraceTriangle(terraces,a,b,c)) return;
+    if(heights[a]>=levels[a] && heights[b]>=levels[b] && heights[c]>=levels[c]) return;
+    for(const k of [a,b,c]) {
+      if(vertex[k]<0) {
+        vertex[k]=xyz.length/3;
+        const depth=levels[k]-heights[k],dir=flow[k];
+        xyz.push(x0+k%cols*step,levels[k],z0+Math.floor(k/cols)*step);
+        hydro.push(depth,Math.abs(dir)===2?dir/2:0,Math.abs(dir)===1?dir:0);
+        rgb.push(...terraceTint(pools[ids[k]],depth).map(v=>lin(v/255)));
+      }
+      indices.push(vertex[k]);
+    }
+  }
+  for(let j=0;j<rows-1;j++) for(let i=0;i<cols-1;i++) {
+    const a=j*cols+i,b=a+1,c=a+cols;
+    triangle(a,c,b);triangle(b,c,c+1);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setAttribute('hydro',new THREE.Float32BufferAttribute(hydro,3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  // 将实际池岸高程拆成整数和小数，线性采样后可还原亚厘米级高差。
+  const bedData=new Uint8Array(cols*rows*4);
+  const base=Math.floor(heights.reduce((a,b)=>Math.min(a,b)));
+  for(let i=0;i<heights.length;i++){
+    const h=heights[i]-base;
+    bedData[i*4]=Math.floor(h);
+    bedData[i*4+1]=Math.round((h-Math.floor(h))*255);
+  }
+  const bed=new THREE.DataTexture(bedData,cols,rows);
+  bed.minFilter=bed.magFilter=THREE.LinearFilter;
+  bed.needsUpdate=true;
+  const rect=new THREE.Vector4(x0-step*.5,z0-step*.5,1/(cols*step),1/(rows*step));
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,transparent:true,opacity:.89,
+    shininess:92,specular:0x78858c});
+  mat.addEventListener('dispose',()=>bed.dispose());
+  mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{poolTime:clock,poolRain:WIND.rain,poolSky:waterSky,
+      poolTop,poolHorizon,poolBed:{value:bed},poolBase:{value:base},poolRect:{value:rect}});
+    const common=`
+      varying vec3 vPool, vHydro;
+      uniform float poolTime, poolRain;
+      vec2 poolPhase(vec2 p){
+        return vec2(dot(p,vec2(.48,.28))-poolTime*1.54,
+                    dot(p,vec2(-.22,.36))-poolTime*.93);
+      }
+    `;
+    shader.vertexShader=common+'attribute vec3 hydro;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+      vec2 waves=sin(poolPhase(position.xz));
+      transformed.y+=smoothstep(.02,.65,hydro.x)*dot(waves,vec2(.065,.044))*(1.+.45*poolRain);
+      vPool=transformed;
+      vHydro=hydro;`);
+    shader.fragmentShader=common+`
+      uniform vec3 poolSky, poolTop, poolHorizon;
+      uniform sampler2D poolBed;
+      uniform float poolBase;
+      uniform vec4 poolRect;
+    `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      vec3 viewPool=cameraPosition-vPool;
+      vec3 eyeDir=normalize(viewPool);
+      float detail=1.-smoothstep(90.,420.,length(viewPool));
+      float shallow=1.-smoothstep(.05,1.7,vHydro.x);
+      vec2 stream=vHydro.yz;
+      vec2 q=vPool.xz;
+      vec2 waves=cos(poolPhase(q));
+      vec2 slope=waves.x*vec2(.0312,.0182)+waves.y*vec2(-.00968,.01584);
+      slope*=smoothstep(.02,.65,vHydro.x)*(1.+.45*poolRain);
+      vec2 ripple=q+.32*sin(q.yx*.86+poolTime*.51)+.14*cos(q*2.3-poolTime*.63);
+      vec2 fine=ripple*vec2(2.1,2.7)+poolTime*vec2(1.3,-1.1);
+      float wave=sin(fine.x)+cos(fine.y);
+      float run=dot(q,stream)*3.8-poolTime*6.3+wave;
+      slope+=detail*((.043+.055*poolRain)*vec2(cos(fine.x),-sin(fine.y))+.11*stream*cos(run));
+      vec3 poolNormal=normalize(inverseTransformDirection(normal,viewMatrix)-vec3(slope.x,0.,slope.y));
+      normal=normalize(mat3(viewMatrix)*poolNormal);
+      float filaments=abs(sin(ripple.x*3.3+wave)+cos(ripple.y*3.9-wave*.7));
+      float caustic=1.-smoothstep(.02,.25,filaments);
+      float foam=length(stream)*mix(.42,smoothstep(.03,.89,.38+.26*sin(run)+.48*caustic),detail);
+      float rim=1.-smoothstep(.01,.22,vHydro.x);
+      diffuseColor.rgb*=1.+.07*(waves.x+waves.y)+.04*detail*wave;
+      diffuseColor.rgb+=detail*.16*shallow*caustic*(1.-.8*poolRain);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.91,1.,.96),min(.88,.72*foam+.42*rim));
+      diffuseColor.a=min(1.,.91-.25*shallow+.18*foam);`)
+    .replace('#include <output_fragment>',`
+      vec3 ray=reflect(-eyeDir,poolNormal);
+      vec3 skyTint=mix(poolHorizon,poolSky,smoothstep(0.,.24,ray.y));
+      skyTint=mix(skyTint,poolTop,smoothstep(.18,.86,ray.y));
+      // 仅在近景掠射角沿反射方向查找钙华岸壁，远景直接反射天空。
+      float bank=0.;
+      if(detail>0. && ray.y<.65){
+        for(int i=1;i<=9;i++){
+          float d=float(i);
+          vec3 hit=vPool+ray*(d*(.68+.26*d));
+          vec2 uv=(hit.xz-poolRect.xy)*poolRect.zw;
+          float bedY=poolBase+dot(texture2D(poolBed,uv).rg,vec2(255.,1.));
+          bank=max(bank,smoothstep(.015,.24,bedY-hit.y)*(1.-smoothstep(6.,10.,d)));
+        }
+      }
+      vec3 reflectedColor=mix(skyTint,poolSky*vec3(.72,.55,.32),
+        bank*detail*(1.-smoothstep(.4,.65,ray.y)));
+      float fresnel=.09+.68*pow(1.-clamp(dot(poolNormal,eyeDir),0.,1.),4.);
+      outgoingLight=mix(outgoingLight-reflectedLight.directSpecular,reflectedColor,fresnel)
+                    +reflectedLight.directSpecular;
+      diffuseColor.a=mix(diffuseColor.a,1.,fresnel);
+      #include <output_fragment>`);
+  };
+  const water=new THREE.Mesh(g,mat);
+  water.receiveShadow=true;
+  water.name='五彩池 · 碧水梯田';
+  addWaterSurface(scene,water);
+  // 在干湿交界处沿等高线生成簇状钙华，避免在溢流槽中央堆石。
+  const crust=new GeoBuilder(),rng=mulberry32(3924);
+  const tones=[0xfff1cc,0xe8b768,0xefd39a,0xf7e2b2].map(col);
+  for(let k=0;k<ids.length;k++) {
+    if(!ids[k] || flow[k] || Math.abs(heights[k]-levels[k])>.21 || rng()>.11) continue;
+    const x=x0+k%cols*step,z=z0+Math.floor(k/cols)*step;
+    const a=Math.atan2(heights[k+1]-heights[k-1],heights[k-cols]-heights[k+cols]);
+    const tint=tones[Math.floor(rng()*tones.length)];
+    for(let j=-2;j<=2;j++) {
+      const u=x+.38*j*Math.cos(a)+rng()*.19,v=z+.38*j*Math.sin(a)+rng()*.19;
+      const r=.17+.36*rng();
+      crust.at(u,getHeight(u,v)-.07,v,-a).ball(r,0,0,0,tint,1.23,.55,.77,0);
+    }
+  }
+  const stone=crust.mesh(MAT,false);
+  stone.name='五彩池 · 钙华结晶';
+  scene.add(stone);
+}
+
+// 沿水线聚集的卵石和破碎砂岩，保留溪心航道和东侧步行带。
+function buildWulingShore(scene) {
+  const rock=new GeoBuilder(),rng=mulberry32(7864);
+  const colors=[0x989281,0xafa28a,0x79776c,0x827865,0xb7ad94].map(col);
+  for(let i=0;i<92;i++) {
+    const z=WULING.north+31+rng()*438,side=rng()<.5?-1:1;
+    const p=wulingStream(z),x=p.x+side*(p.width+rng()*3-1);
+    const size=.32+rng()**2*1.13;
+    for(let j=0;j<11;j++) {
+      const u=x+(rng()-.5)*6,v=z+(rng()-.5)*7,h=getHeight(u,v);
+      const local=wulingStream(v),edge=Math.abs(u-local.x)-local.width;
+      const r=size*(j===0?1:.12+.48*rng());
+      if(edge>4 || edge< -5 || h+r<local.level || getSlope(u,v)>.65) continue;
+      const shade=colors[Math.floor(rng()*colors.length)].clone();
+      shade.multiplyScalar(.59+.41*smoothstep(-.2,.54,h-local.level));
+      rock.at(u,h-r*.18,v,rng()*6.28).ball(r,0,0,0,shade,1.28,.5+.35*rng(),.88,r>.73?1:0);
+    }
+  }
+  const mesh=rock.mesh(MAT,false);
+  mesh.name='武陵峰林 · 溪滩碎岩';
+  scene.add(mesh);
+}
+
+function wulingCaveShade(x,h,z) {
+  const depth=WULING.caveDepth-wulingEndDistance(z);
+  if(depth< -5 || depth>45) return 0;
+  const p=wulingStream(z);
+  return smoothstep(-5,25,depth)*(1-smoothstep(35,45,depth))*
+    (1-smoothstep(p.width,p.width+6,Math.abs(x-p.x)))*(1-smoothstep(7,13,h-p.level));
+}
+
+// 北侧出水、南侧落水。内壁沿弯曲河道延伸，外壁折回并埋入山坡。
+function buildWulingCaves(scene) {
+  const shell=new GeoBuilder(),rng=mulberry32(60712);
+  const profile=[[39,0,10,.025],[30,1,12,.06],[20,1,13,.13],[10,2,14,.26],
+    [3,2,15,.42],[0,3,16,.59],[-2,5,18,.85],[0,9,22,1],
+    [6,13,26,1],[16,17,29,1],[28,19,31,1],[41,20,28,1],[56,22,6,1]];
+  for(const dir of [-1,1]){
+    const mouth=dir<0?WULING.north+WULING.caveDepth:WULING.south-WULING.caveDepth;
+    let prev;
+    for(const [j,[depth,extra,high,light]] of profile.entries()){
+      const row=[];
+      for(let i=0;i<=48;i++){
+        const a=Math.PI*i/48,s=Math.sin(a),c=Math.cos(a);
+        const seam=Math.sin(11*a+dir)+.45*Math.cos(23*a);
+        const z=mouth+dir*(depth+1.2*Math.sin(5*a)+.55*seam+.55*rng());
+        const p=wulingStream(z);
+        const x=p.x+c*(p.width+extra+seam)+1.6*s*dir;
+        const y=p.level-4+s*(high+1.5*seam+.7*rng());
+        const v=[x,y,z];
+        row.push(v);
+        if(!prev || !i) continue;
+        const tint=col(0x38413b).lerp(col(0x967656),smoothstep(2,7,j))
+          .lerp(col(0x486330),smoothstep(6,10,j)*(.55+.32*seam))
+          .multiplyScalar(light*(.84+.24*rng()));
+        shell.tri(prev[i-1],prev[i],v,tint);
+        shell.tri(prev[i-1],v,row[i-1],tint);
+      }
+      if(!prev){
+        const z=mouth+dir*43,p=wulingStream(z);
+        for(let i=1;i<row.length;i++) shell.tri(row[i-1],row[i],[p.x,p.level-5,z],col(0x071310));
+      }
+      prev=row;
+    }
+  }
+  const slope=scene.getObjectByName('武陵峰林 · 砂岩石柱');
+  const mat=slope?slope.material.clone():new THREE.MeshLambertMaterial({vertexColors:true});
+  mat.side=THREE.DoubleSide;
+  const cave=shell.mesh(mat),g=cave.geometry;
+  if(slope){
+    mat.onBeforeCompile=slope.material.onBeforeCompile;
+    const n=g.attributes.position.count,cover=new Uint8Array(n*3);
+    for(let i=0;i<n;i++) cover[i*3+1]=255;
+    g.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
+    g.setAttribute('sand',new THREE.BufferAttribute(new Uint8Array(n),1,true));
+    g.setAttribute('sandstone',new THREE.BufferAttribute(new Uint8Array(n).fill(255),1,true));
+  }
+  cave.name='石柱溪 · 暗河岩洞';
+  scene.add(cave);
+}
+
+// 与青溪使用相同的碧水材质，按弯道弧长排布水纹和漂沫。
+function buildWulingStream(scene,clock) {
+  buildWulingCaves(scene);
+  const count=WULING.south-WULING.north,across=20;
+  const g=new THREE.PlaneGeometry(1,1,across,count).rotateX(-Math.PI/2);
+  const pos=g.attributes.position,flow=new Float32Array(pos.count),side=new Float32Array(pos.count);
+  const sections=[];
+  let length=0;
+  for(let j=0;j<=count;j++) {
+    const z=WULING.north+j,p=wulingStream(z);
+    if(j) length+=Math.hypot(1,p.x-sections[j-1].x);
+    sections.push({...p,length});
+    for(let i=0;i<=across;i++) {
+      const k=j*(across+1)+i,u=2*i/across-1;
+      pos.setXYZ(k,p.x+u*(p.width+6),p.level,z);
+      flow[k]=length;side[k]=u;
+    }
+  }
+  for(let k=0;k<flow.length;k++) flow[k]-=length;
+  g.setAttribute('aFlow',new THREE.BufferAttribute(flow,1));
+  g.setAttribute('aSide',new THREE.BufferAttribute(side,1));
+  g.computeVertexNormals();
+  const stream=new THREE.Mesh(g,riverMaterial(clock,true,length));
+  stream.name='武陵峰林 · 石柱溪';
+  stream.receiveShadow=true;
+  addWaterSurface(scene,stream);
+  const rng=mulberry32(937),wisps=Array.from({length:206},()=>[rng(),rng()*1.42-.71,.32+rng()*1.42]);
+  const foam=new THREE.BufferGeometry();
+  const points=new THREE.BufferAttribute(new Float32Array(wisps.length*6),3).setUsage(THREE.DynamicDrawUsage);
+  foam.setAttribute('position',points);
+  const brightness=new THREE.BufferAttribute(new Float32Array(points.count*3),3).setUsage(THREE.DynamicDrawUsage);
+  foam.setAttribute('color',brightness);
+  function sample(k,d,u) {
+    let i=0,end=count;
+    while(end-i>1) {
+      const m=(i+end)>>1;
+      if(sections[m].length>d) end=m; else i=m;
+    }
+    const a=sections[i],b=sections[end],t=(d-a.length)/(b.length-a.length);
+    const light=smoothstep(22,59,Math.min(d,length-d));
+    brightness.setXYZ(k,light,light,light);
+    points.setXYZ(k,lerp(a.x,b.x,t)+u*lerp(a.width,b.width,t)+.31*Math.sin(d*.17+u*7),
+      lerp(a.level,b.level,t)+.098,WULING.north+i+t);
+  }
+  const lines=new THREE.LineSegments(foam,new THREE.LineBasicMaterial({
+    color:0xd9fff7,vertexColors:true,transparent:true,opacity:.56,depthWrite:false}));
+  lines.name='石柱溪 · 顺流漂沫';
+  lines.renderOrder=3;
+  foam.boundingSphere=new THREE.Sphere(new THREE.Vector3(WULING.x,108,WULING.z),310);
+  scene.add(lines);
+  return t=>{
+    let k=0;
+    for(const [offset,u,size] of wisps) {
+      const d=19+(offset*(length-40)+t*3.6)%(length-40);
+      sample(k++,d,u);sample(k++,d+size,u);
+    }
+    points.needsUpdate=true;
+    brightness.needsUpdate=true;
+  };
+}
+
 function buildLakes(scene) {
   const uniforms = { uTime: { value: 0 } };
+  buildTerraceWater(scene,uniforms.uTime);
   const mat = new THREE.MeshLambertMaterial({ color: 0x319baf, transparent: true, opacity: 0.88 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
@@ -1143,6 +1524,8 @@ function buildLakes(scene) {
     surfaceLight(shader,'0.076');
   };
   const current=buildQingxi(scene,uniforms.uTime);
+  const wulingCurrent=buildWulingStream(scene,uniforms.uTime);
+  buildWulingShore(scene);
   for (const l of LAKES) {
     const N = 384, pos = [l.x, l.level, l.z], idx = [];
     // 只在镜湖中心加密，湖面与船体浮力使用同一漏斗剖面。
@@ -1176,7 +1559,7 @@ function buildLakes(scene) {
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
-    scene.add(m);
+    addWaterSurface(scene,m);
   }
   // 方环覆盖实际开挖的河道，陆地自然裁出两岸。
   const canal=new GeoBuilder().at(SITE.japan.x,MOAT.level,SITE.japan.z);
@@ -1187,8 +1570,8 @@ function buildLakes(scene) {
   }
   const moat=canal.mesh(moatWater(scene,uniforms.uTime),false);
   moat.name='天守阁 · 护城河';
-  scene.add(moat);
-  return { update(t) { uniforms.uTime.value = t; current(t); } };
+  addWaterSurface(scene,moat);
+  return { update(t) { uniforms.uTime.value = t; current(t); wulingCurrent(t); } };
 }
 
 // ---------- 河流水面：沿河道铺一条略宽于河床的水带 ----------
@@ -1379,14 +1762,14 @@ function buildRiver(scene) {
   mat.polygonOffset=true; mat.polygonOffsetUnits=2; mat.polygonOffsetFactor=1;
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
-  scene.add(mesh);
+  addWaterSurface(scene,mesh);
   const updateIce=buildFloes(scene,true);
   return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);updateIce(t);} };
 }
 
-function riverMaterial(clock,jade) {
+function riverMaterial(clock,jade,streamLength=0) {
   const mat = new THREE.MeshLambertMaterial({ color: jade?0x259689:0x3da6ad, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-  mat.customProgramCacheKey=()=>jade?'qingxi':'river';
+  mat.customProgramCacheKey=()=>streamLength?'wuling'+streamLength:jade?'qingxi':'river';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = clock;
     shader.vertexShader = 'uniform float uTime;\nattribute float aFlow;\nattribute float aSide;\nvarying float vFlow;\nvarying float vSide;\nvarying float vWy;\n' +
@@ -1433,7 +1816,8 @@ function riverMaterial(clock,jade) {
     surfaceLight(shader,'0.158',true);
     if(jade) shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`
       outgoingLight *= mix(vec3(.018,.053,.065),vec3(1.),
-        smoothstep(6.,51.,vFlow+${qingxiPath.length.toFixed(3)}));
+        ${streamLength?`smoothstep(22.,59.,min(-vFlow,vFlow+${streamLength.toFixed(3)}))`:
+          `smoothstep(6.,51.,vFlow+${qingxiPath.length.toFixed(3)})`});
       #include <output_fragment>`);
   };
   return mat;
@@ -1611,6 +1995,8 @@ function buildSky(scene) {
       u.top.value.lerp(SAND.color,haze*0.82);
       u.glow.value.multiplyScalar(1-haze);
       waterSky.value.copy(u.mid.value);
+      poolTop.value.copy(u.top.value);
+      poolHorizon.value.copy(u.horizon.value);
       scene.background.copy(u.horizon.value);
       sky.position.copy(camera.position);
 
@@ -2054,6 +2440,8 @@ function buildStorm(scene) {
 
 // ---------- 树木 ----------
 function nearSite(x, z, margin) {
+  if(wulingWeight(x,z)>.4 && Math.abs(x-wulingStream(z).x)<52) return true;
+  if(terraceDistance(x,z)<1.08) return true;
   // 过山车西侧延伸区只清理树木，保留原有地形。
   const park=SITE.starlight;
   if(x>park.x-207*park.scale-margin && x<park.x-68*park.scale+margin &&
@@ -2362,6 +2750,7 @@ function buildMeadow(scene,terrain,material) {
         for(;used<stop;used++) {
           const x=(ix+rng())*size,z=(iz+rng())*size;
           const weight=pasture(x,z);
+          if(terraceDistance(x,z)<1.08) continue;
           if(weight<.36 || desertMask(x,z)>.38 || zoneWeight(CANYON,x,z)>.36) continue;
           const y=getHeight(x,z);
           if(y<4.6 || y-waterLevelAt(x,z)<4.4 || snowCover(x,z,y)>.1) continue;
@@ -2449,6 +2838,28 @@ function buildMeadow(scene,terrain,material) {
       chunks.delete(key);
     }
   };
+}
+
+// 崖松的主干向谷外弯折，侧枝上形成分层、扁平的针叶冠。
+function wulingPine(simple) {
+  const g=new GeoBuilder(),bark=col(0x553d2b);
+  const crown=[0x164637,0x23583c,0x356c44,0x4b8050].map(col);
+  const trunk=[[0,-.55,0],[.24,2.6,0],[1.35,4.55,.1],[1.04,6.9,.28],[1.75,9,0]];
+  for(let j=1;j<trunk.length;j++) beam(g,trunk[j-1],trunk[j],.64-.11*j,bark);
+  for(let j=0;j<8;j++) {
+    const a=j*2.4,r=3.48-.24*j,base=trunk[1+Math.floor(j/3)];
+    const x=1+r*Math.cos(a),z=r*Math.sin(a),y=4+.67*j;
+    if(simple && j%2) continue;
+    if(!simple) {
+      const elbow=[.54*x+.46*base[0],y-.92,z*.63];
+      beam(g,base,elbow,.19,bark);
+      beam(g,elbow,[x,y,z],.13,bark);
+      g.ball(1,x+.61,y+.34,z-.41,crown[2+j%2],1.61,.66,1.14,0);
+    }
+    g.ball(1,x,y,z,crown[j%3],2.18,.86,1.57,0);
+  }
+  g.ball(1,1.78,9.56,0,crown[2],2.25,1.12,1.78,0);
+  return g.geometry();
 }
 
 function buildTrees(scene,terrain) {
@@ -2571,6 +2982,45 @@ function buildTrees(scene,terrain) {
       shrubs.push({x,y:h,z,s:.8+grove()*1.4,ry:grove()*6.28,tint:.78+grove()*.46});
     }
   }
+  // 峰顶松树扎根在平缓石台，陡壁只长贴岩灌木。
+  const cliffRng=mulberry32(9741),cliffPines=[];
+  // 西岸点缀垂柳与阔叶树，东岸留足石滩步道。
+  const bankRng=mulberry32(2973);
+  for(let j=0;j<120;j++) {
+    const z=WULING.north+46+bankRng()*408,p=wulingStream(z);
+    const west=j%3!==0,x=p.x+(west?-1:1)*(p.width+(west?3:17)+bankRng()*10);
+    const y=getHeight(x,z);
+    if(y<p.level+.36 || getSlope(x,z)>.54) continue;
+    if(j%3===1 && west) {
+      const tree={x,z,y:y-.38,s:.69+bankRng()*.46,ry:bankRng()*6.28,tint:.78+bankRng()*.26};
+      (y<p.level+2?stands.willow:stands.round).push(tree);
+      rounds.push(tree);
+    } else {
+      shrubs.push({x,z,y:y-.41,s:.27+bankRng()*.42,ry:bankRng()*6.28,tint:.71+.44*bankRng()});
+    }
+  }
+  for(const [cx,cz,rx,rz] of wulingGrid.peaks) {
+    for(let i=0;i<48;i++) {
+      const x=cx+rx*(cliffRng()*2-1),z=cz+rz*(cliffRng()*2-1);
+      const h=getHeight(x,z),slope=getSlope(x,z);
+      if(h<wulingStream(z).level+38 || wulingWeight(x,z)<.6) continue;
+      if(slope<.74 && cliffRng()<.53) {
+        const heading=(x<wulingStream(z).x?0:Math.PI)+(cliffRng()-.5)*2.8;
+        const tree={x,z,y:h-.48,s:.54+cliffRng()*.68,ry:heading,tint:.76+.36*cliffRng()};
+        cliffPines.push(tree);
+        pines.push(tree);
+      } else if(slope<2.8 || cliffRng()<.055) {
+        const dx=getHeight(x+1,z)-getHeight(x-1,z),dz=getHeight(x,z+1)-getHeight(x,z-1);
+        const tangent=Math.atan2(dx,-dz);
+        for(let j=-1;j<=1;j++) {
+          const u=x+j*2.2*Math.cos(tangent),v=z+j*2.2*Math.sin(tangent),y=getHeight(u,v);
+          if(Math.abs(y-h)>3.5) continue;
+          shrubs.push({x:u,z:v,y:y-.38,s:.27+cliffRng()*.48,ry:cliffRng()*6.28,tint:.54+.53*cliffRng()});
+        }
+      }
+    }
+  }
+  scatter(scene,wulingPine(false),mat,cliffPines,lod,wulingPine(true),310);
   const scrub=new GeoBuilder().ball(4.6,0,0,0,col(0x336c35),1,.83,1,0).geometry();
   scatter(scene,scrub,mat,shrubs,lod,scrub);
   const blossom=new GeoBuilder().ball(4,0,5.6,0,col(0xf6b6bd),1,0.72,1,0).geometry();

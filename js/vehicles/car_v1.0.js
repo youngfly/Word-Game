@@ -49,6 +49,8 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
   // 返回相交障碍物的最高世界坐标。地面检查只考虑角色高度带，飞行检查包含屋顶。
   function top(x,z,r=0,min=-Infinity,max=Infinity,ignoreTrees=false,checkCeiling=false) {
     let highest=-Infinity;
+    if(places.airportFlights && Math.abs(x-SITE.northAirport.x)<250+r && Math.abs(z-SITE.northAirport.z)<750+r)
+      highest=places.airportFlights.top(x,z,r,min,max);
     // 直接按方形石层求相交高度，避免把几百层实心底面逐层写入每个网格。
     for(const tower of pyramids) {
       const dx=Math.abs(x-tower.x),dz=Math.abs(z-tower.z),half=tower.base/2;
@@ -91,17 +93,17 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
 
   // 桥、廊道和栈桥以模型坐标登记。桥下仍是水面，船只单独检查。
   const decks=places.decks||[], ponds=places.ponds||[];
-  function deckAt(x,z) {
+  function deckAt(x,z,margin=0) {
     let y=-Infinity;
     for(const d of decks) {
       const dx=x-d.x, dz=z-d.z;
-      if(Math.abs(dx)>d.range || Math.abs(dz)>d.range) continue;
+      if(Math.abs(dx)>d.range+margin || Math.abs(dz)>d.range+margin) continue;
       if(d.radius) {
-        if(dx*dx+dz*dz<=d.radius*d.radius) y=Math.max(y,d.y);
+        if(dx*dx+dz*dz<=(d.radius+margin)**2) y=Math.max(y,d.y);
         continue;
       }
       const u=dx*d.c-dz*d.s, v=dx*d.s+dz*d.c;
-      if(Math.abs(u)<=d.hw && Math.abs(v)<=d.hl) y=Math.max(y,d.y+d.slope*u);
+      if(Math.abs(u)<=d.hw+margin && Math.abs(v)<=d.hl+margin) y=Math.max(y,d.y+d.slope*u);
     }
     return y;
   }

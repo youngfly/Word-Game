@@ -52,12 +52,14 @@ function tenshu(b, x, y, z, ry) {
   b.box(9, 5.6, 3, 0, 9.7, 17.2, WALL);                                     // 入口
   b.box(3.6, 4.2, 0.4, 0, 9.7, 18.8, P.dark);
   b.gable(11, 2.6, 4.4, 0, 15.3, 17.2, ROOF_D);
-  const tiers = [[36, 7.6, 30], [31, 6.4, 26], [25, 5.6, 21], [19, 5, 16]];
+  // 层间瓦檐收在本层内，石垣和最上方的屋顶单独计高。
+  const tiers = [[36,30],[31,26],[25,21],[19,16]];
+  const rise=1.82,h=JPN.floorHeight-rise;
   let yy = 9.7;
-  for (const [w, h, d] of tiers) {
+  for (const [w,d] of tiers) {
     b.box(w, h, d, 0, yy, 0, WALL);
     b.box(w + 0.5, 0.9, d + 0.5, 0, yy + h - 0.9, 0, WALL_D);
-    tiledRoof(b,yy+h,w+12,d+12,w-2,d-2,4.2,ROOF,ROOF_D,1.18);
+    tiledRoof(b,yy+h,w+12,d+12,w-2,d-2,rise,ROOF,ROOF_D,.82);
     for (let i = 0; i < 4; i++) {
       const f = b.detail(0,yy,0,i*Math.PI/2);
       const width = i%2 ? d : w, depth = (i%2 ? w : d)/2;
@@ -71,40 +73,41 @@ function tenshu(b, x, y, z, ry) {
       }
       if (i%2) continue;
       // 破风山墙与屋顶相接
-      const span = w*0.235, start = h+0.82;
-      f.gable(span*2,4.1,5.4,0,start,depth+1.15,WALL);
+      const span = w*0.20, start = h+.32;
+      f.gable(span*2,2.46,5.4,0,start,depth+1.15,WALL);
       for (const s of [-1,1]) {
-        beam(f,[0,start+4.35,depth+1.18],[s*(span+0.6),start,depth+1.18],5.98,ROOF_D,0.43);
+        beam(f,[0,start+2.62,depth+1.18],[s*(span+0.5),start,depth+1.18],5.98,ROOF_D,0.32);
       }
-      casement(f,0,start+0.29,depth+3.86,span*0.87,1.5,ROOF_D,4,false);
+      casement(f,0,start+0.18,depth+3.86,span*.8,.96,ROOF_D,4,false);
     }
-    yy += h + 4.2;
+    yy += JPN.floorHeight;
   }
-  b.box(13, 6, 11, 0, yy, 0, JPN.wood);                                         // 顶层
+  b.box(13,JPN.floorHeight,11,0,yy,0,JPN.wood);
   b.box(15.8, 0.48, 13.8, 0, yy + 2.18, 0, JPN.gold);
   for (const sx of [-1, 1]) b.box(0.5, 2, 3.2, sx * 6.55, yy + 3.6, 0, P.dark);
   b.box(4.4, 2, 0.5, 0, yy + 3.6, 5.55, P.dark);
-  tiledRoof(b,yy+6,26,23,7,1.5,7.5,ROOF,ROOF_D,1.28);
+  const roofY=yy+JPN.floorHeight;
+  tiledRoof(b,roofY,26,23,7,1.5,7.5,ROOF,ROOF_D,1.28);
   for (let i = 0; i < 4; i++) {
     const f = b.detail(0,yy,0,i*Math.PI/2);
     const width = i%2 ? 12 : 14, depth = i%2 ? 7 : 6;
     f.box(width,0.18,0.14,0,3.58,depth+0.68,JPN.gold);
     for(let k=-2;k<=2;k++) {
-      f.box(0.15,3.12,0.29,k*width*0.218,2.66,depth-0.49,JPN.gold);
+      f.box(0.15,JPN.floorHeight-2.88,0.29,k*width*0.218,2.66,depth-0.49,JPN.gold);
       f.ball(0.53,k*width*0.211,1.09,depth-0.46,JPN.gold,1,1,0.19,1);
     }
     for (let k = -5; k <= 5; k++) f.box(0.1,1.06,0.14,k*width/10,2.5,depth+0.68,P.woodD);
   }
-  b.gable(7.4, 4, 2.2, 0, yy + 8, 9.4, WALL_D);
-  b.gable(7.4, 4, 2.2, 0, yy + 8, -9.4, WALL_D);
+  b.gable(7.4,4,2.2,0,roofY+2,9.4,WALL_D);
+  b.gable(7.4,4,2.2,0,roofY+2,-9.4,WALL_D);
   for (const s of [-1,1]) {
-    const f = b.detail(0,yy,0,s > 0 ? 0 : Math.PI);
-    for (const dx of [-1,1]) beam(f,[0,12.2,9.27],[dx*4.35,7.93,9.27],3.32,ROOF_D,0.48);
-    casement(f,0,8.33,10.55,2.46,1.52,ROOF_D,4,false);
+    const f = b.detail(0,roofY,0,s > 0 ? 0 : Math.PI);
+    for (const dx of [-1,1]) beam(f,[0,6.2,9.27],[dx*4.35,1.93,9.27],3.32,ROOF_D,0.48);
+    casement(f,0,2.33,10.55,2.46,1.52,ROOF_D,4,false);
   }
-  b.box(7.4, 1.1, 1.3, 0, yy + 13.2, 0, ROOF_D);                             // 正脊
+  b.box(7.4,1.1,1.3,0,roofY+7.2,0,ROOF_D);
   for(const side of [-1,1]) {
-    const f=b.detail(3.48*side,yy+13.9,0);
+    const f=b.detail(3.48*side,roofY+7.9,0);
     f.ball(0.98,0,0.56,0,P.gold,1.26,0.81,0.82,1);
     for(let i=0;i<7;i++) f.ball(0.74-i*0.064,side*(0.43+0.91*Math.sin(i*0.46)),1.06+i*0.42,0,JPN.gold,1,1.15,0.9,1);
     for(const v of [-1,1]) f.cone(0.42,1.24,side*(0.48+v*0.39),3.55,0,JPN.gold,6);
@@ -164,8 +167,9 @@ function buildJapan(b, s, scene) {
   // 茶屋
   A(-86, -4, 0.6);
   b.box(14, 0.6, 11, 0, 0, 0, P.woodD);
-  b.box(11, 5, 8, 0, 0.6, 0, P.wallWood);
-  b.add(frustumGeo(16, 13, 7, 3, 4.4), THATCH, b.xf(0, 5.6, 0));
+  const eave=.6+JPN.floorHeight;
+  b.box(11,JPN.floorHeight,8,0,.6,0,P.wallWood);
+  b.add(frustumGeo(16,13,7,3,4.4),THATCH,b.xf(0,eave,0));
   b.box(3.6, 3.6, 0.3, 0, 1.2, 4.05, P.wallCream);
   for (const sx of [-1, 1]) b.box(2.1, 2.8, 0.3, sx * 3.5, 1.6, 4.05, P.wallCream);
 
@@ -175,8 +179,8 @@ function buildJapan(b, s, scene) {
     for (let i = -2; i <= 2; i++) shoji.box(0.085,3.42,0.13,x+i*half/2,1.25,4.24,P.woodD);
     for (let i = 0; i < 5; i++) shoji.box(half*2,0.08,0.14,x,1.4+i*0.78,4.24,P.woodD);
   }
-  for (const x of [-6,6]) b.box(0.26,5.03,0.26,x,0.6,5.16,P.woodD);
-  b.box(14.3,0.29,11.32,0,5.34,0,P.woodD);
+  for (const x of [-6,6]) b.box(.26,JPN.floorHeight,.26,x,.6,5.16,P.woodD);
+  b.box(14.3,.29,11.32,0,eave-.26,0,P.woodD);
   // 竹林
   for (let i = 0; i < 28; i++) {
     const a = rng() * 6.283, d = rng() * 20;

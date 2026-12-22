@@ -26,7 +26,8 @@ function buildCastleTown(b,s,scene) {
     const kind=lots[i], shop=kind!=null;
     const two=shop?[3,5,6,9].includes(kind):i%3!==0;
     const w=[13,14,11,15,12][i%5], half=w/2;
-    const h=kind===8?6.2:kind===4?5.4:two?6.6+.35*(i%3):3.95;
+    const upper=.42+JPN.floorHeight;
+    const h=upper+(two?JPN.floorHeight:0);
     const hip=shop?[0,3,11].includes(kind):i%4===0;
     const front=shop?[4,7,8].includes(kind):i%4===1;
     const roof=kind===0?col(0x656344):kind===7?col(0x874b3a):tiles[i%4];
@@ -38,13 +39,17 @@ function buildCastleTown(b,s,scene) {
     b.box(w,h-.42,11,0,.42,0,wall);
     b.box(w,.44,1.65,0,0,6.25,P.wood);
     b.box(3,.22,.7,0,0,7.4,P.stone);
-    for(const y of [.44,3.18,h-.25]) b.box(w+.16,.25,11.16,0,y,0,wood);
+    for(const y of [.44,5.4,h-.25]) b.box(w+.16,.25,11.16,0,y,0,wood);
+    if(two) b.box(w+.16,.3,11.16,0,upper-.3,0,wood);
     for(const a of [-1,1]) {
       for(const side of [-1,1]) b.box(.26,h,.26,a*(half-.1),0,side*5.48,wood);
       for(const v of [-2.6,0,2.6]) d.box(.15,h-.45,.19,a*half,.45,v,wood);
       d.box(.12,1.22,10.8,a*half,.45,0,wood);
-      d.box(2.3,1.55,.12,a*w*.24,1.3,-5.55,timber);
-      for(let k=-2;k<=2;k++) d.box(.1,1.5,.12,a*w*.24+k*.4,1.32,-5.65,P.woodL);
+      for(let floor=0;floor<(two?2:1);floor++) {
+        const sill=2+floor*JPN.floorHeight;
+        d.box(2.3,2.85,.12,a*w*.24,sill,-5.55,timber);
+        for(let k=-2;k<=2;k++) d.box(.1,2.8,.12,a*w*.24+k*.4,sill+.02,-5.65,P.woodL);
+      }
     }
     // 山墙、切妻瓦顶、脊瓦与逐列瓦垄
     if(hip) {
@@ -73,45 +78,45 @@ function buildCastleTown(b,s,scene) {
         beam(d,[k,h+2.41,0],[k,h-.22,a*6.58],.09,P.roofGray,.085);
     }
     }
-    beam(top,[0,3.85,5.42],[0,3.23,7.58],w+.68,roof,.18);
-    top.box(w+.72,.15,.22,0,3.08,7.5,wood);
+    beam(top,[0,6.16,5.42],[0,5.54,7.58],w+.68,roof,.18);
+    top.box(w+.72,.15,.22,0,5.39,7.5,wood);
     // 通长格子窗、二层出格子和小阳台
     for(const side of [-1,1]) {
       const span=half-1.68, u=side*(1.49+span/2);
-      d.box(span,2.64,.18,u,.5,5.55,wood);
-      d.box(span-.28,1.72,.1,u,1.14,5.67,P.wallYellow);
-      for(let k=.21;k<span;k+=shop?.94:i%2?.27:.53) d.box(.092,2.45,.12,side*(1.49+k),.63,5.79,wood);
-      for(const y of [1,2,2.84]) d.box(span,.1,.14,u,y,5.85,wood);
-      d.box(.21,2.71,.21,side*1.42,.44,5.68,wood);
+      d.box(span,4.84,.18,u,.5,5.55,wood);
+      d.box(span-.28,3.6,.1,u,1.24,5.67,P.wallYellow);
+      for(let k=.21;k<span;k+=shop?.94:i%2?.27:.53) d.box(.092,4.57,.12,side*(1.49+k),.63,5.79,wood);
+      for(const y of [1.1,3,4.84]) d.box(span,.1,.14,u,y,5.85,wood);
+      d.box(.21,4.96,.21,side*1.42,.44,5.68,wood);
       if(two) {
         const cx=side*w*.24;
-        d.box(.19,3.2,.21,side*(half-.42),3.48,5.54,wood);
-        d.box(w*.4,2.02,.18,cx,4.23,5.55,wood);
-        d.box(w*.4-.25,1.77,.1,cx,4.36,5.67,P.wallCream);
-        for(let k=-3;k<=3;k++) d.box(.088,1.87,.1,cx+k*w*.048,4.32,5.76,wood);
-        d.box(w*.4,.085,.1,cx,5.19,5.77,wood);
+        d.box(.19,JPN.floorHeight,.21,side*(half-.42),upper,5.54,wood);
+        d.box(w*.4,3.82,.18,cx,upper+1.15,5.55,wood);
+        d.box(w*.4-.25,3.57,.1,cx,upper+1.28,5.67,P.wallCream);
+        for(let k=-3;k<=3;k++) d.box(.088,3.67,.1,cx+k*w*.048,upper+1.24,5.76,wood);
+        d.box(w*.4,.085,.1,cx,upper+3,5.77,wood);
       }
     }
     if(two && (shop?kind!==5:i%2)) {
-      d.box(w-.34,.16,.78,0,4.05,5.87,wood);
-      d.box(w-.34,.12,.14,0,4.94,6.2,cedar);
-      for(let k=-half+.3;k<half-.2;k+=.37) d.box(.085,.77,.085,k,4.19,6.2,wood);
+      d.box(w-.34,.16,.78,0,upper-.16,5.87,wood);
+      d.box(w-.34,.12,.14,0,upper+1.84,6.2,cedar);
+      for(let k=-half+.3;k<half-.2;k+=.37) d.box(.085,1.84,.085,k,upper,6.2,wood);
     }
     // 门前暖帘、家纹、提灯
-    d.box(2.8,2.75,.15,0,.44,5.54,timber);
+    d.box(2.8,4.96,.15,0,.44,5.54,timber);
     for(let k=-1;k<=1;k+=2) {
-      d.box(1.18,1.72,.12,k*.65,1.22,5.66,P.woodL);
-      for(let j=-2;j<=2;j++) d.box(.07,1.7,.1,k*.65+j*.22,1.23,5.76,wood);
-      d.box(1.31,.93,.07,k*.69,2.14,6.49,cloth);
-      d.ball(.21,k*.69,2.63,6.54,plaster,1,1,.12,1);
-      d.ball(.13,k*.69,2.63,6.56,cloth,1,1,.13,1);
-      d.cyl(.12,.12,.91,k*1.93,2.29,6.88,wood,8);
-      d.ball(.35,k*1.93,2.57,6.88,i%2?P.roofRed:P.lamp,1,1.43,1,1);
+      d.box(1.18,3.64,.12,k*.65,1.22,5.66,P.woodL);
+      for(let j=-2;j<=2;j++) d.box(.07,3.62,.1,k*.65+j*.22,1.23,5.76,wood);
+      d.box(1.31,1.1,.07,k*.69,4.23,6.49,cloth);
+      d.ball(.21,k*.69,4.77,6.54,plaster,1,1,.12,1);
+      d.ball(.13,k*.69,4.77,6.56,cloth,1,1,.13,1);
+      d.cyl(.12,.12,1.68,k*1.93,4.02,6.88,wood,8);
+      d.ball(.35,k*1.93,4.4,6.88,i%2?P.roofRed:P.lamp,1,1.43,1,1);
     }
-    d.box(3.1,.09,.09,0,3.06,6.49,P.woodL);
+    d.box(3.1,.09,.09,0,5.32,6.49,P.woodL);
     if(shop) {
-      top.box(4.98,1.28,.22,0,3.13,7.67,timber);
-      signs.add(kind,x+Math.sin(angle)*7.8,3.77,z+Math.cos(angle)*7.8,4.76,1.12,angle);
+      top.box(4.98,1.28,.22,0,5.43,7.67,timber);
+      signs.add(kind,x+Math.sin(angle)*7.8,6.07,z+Math.cos(angle)*7.8,4.76,1.12,angle);
       shopFront(kind,d,top,half,h,cloth);
       return;
     }
@@ -217,7 +222,7 @@ function buildCastleTown(b,s,scene) {
         for(let k=-1;k<=1;k++) d.box(.94,.6,.06,x+k,2.47,7.17,cloth);
     }
     if(kind===4 || kind===7) {
-      const height=kind===4?12:8;
+      const height=h+(kind===4?6.6:4.05);
       top.cyl(.52,.91,height,half-1,0,-3,kind===4?P.stoneD:clay,12);
       for(let k=0;k<3;k++) top.cyl(.64,.64,.18,half-1,height-.35-k*.73,-3,timber,12);
     } else if(kind===11) {

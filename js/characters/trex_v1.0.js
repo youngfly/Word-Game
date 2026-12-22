@@ -1,6 +1,6 @@
 // 镜湖东岸。路径按弧长采样，沿岸来回走，在两端绕弯。
 'use strict';
-function createLakeTrex(scene,grid,standingHeight) {
+function createLakeTrex(scene,grid,standingHeight,loadModel) {
   const route=new THREE.CatmullRomCurve3([
     [117,-548],[117,-596],[112,-610],[101,-615],[90,-610],[85,-596],
     [85,-556],[83,-534],[80,-510],[85,-496],[98,-490],[111,-496],[116,-510]
@@ -22,9 +22,9 @@ function createLakeTrex(scene,grid,standingHeight) {
     place();
     const range=Math.hypot(focus.x-site.x,focus.z-site.z);
     retry-=dt;
-    if(!actor && !loading && range<340 && retry<=0){
+    if(loadModel && !actor && !loading && range<340 && retry<=0){
       loading=true;
-      GameModels.load('trex_walk').then(root=>{
+      loadModel().then(root=>{
         actor=buildLakeTrex(root,standingHeight);
         scene.add(actor.body);
         update(0,focus);

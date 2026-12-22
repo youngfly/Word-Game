@@ -17,12 +17,14 @@ function buildDashuifa(b,s,scene) {
   b.box(99,.59,95,0,-.47,-2,stone);
   // 远瀛观的高台、通长露台与折角翼楼。
   b.box(75,10.6,31,0,0,-28,stone);
-  for(const [x,w,depth,z,h] of [[0,42,16,-31,14],[-28,15,21,-29,11.4],[28,15,21,-29,11.4]]) {
+  for(const [x,w,depth,z] of [[0,42,16,-31],[-28,15,21,-29],[28,15,21,-29]]) {
+    const h=2*COURT_FLOOR;
     at(x,z);
     b.box(w,h,depth,0,10.6,0,ivory);
     for(const y of [10.6,11.55,10+h,10.6+h]) b.box(w+1.31,.51,depth+1.15,0,y,0,y<13?shadow:stone);
     tiledRoof(b,11.26+h,w+3,depth+3,w*.67,1.07,x?4.96:6.72,blue,gold,.85);
     const d=b.detail(),count=x?3:7;
+    d.box(w+.62,.34,depth+.62,0,10.6+COURT_FLOOR-.17,0,stone);
     for(let j=0;j<=count;j++) {
       const u=w*(j/count-.5);
       d.cyl(.49,.64,h-.93,u,11.2,depth/2+.63,stone,16);
@@ -31,11 +33,13 @@ function buildDashuifa(b,s,scene) {
         d.xf(u+side*.45,9.57+h,depth/2+1.17));
       if(j===count) continue;
       const cx=u+w/(2*count);
-      archedWindow(d,cx,12.32,depth/2+.19,3.44,h-3.55,stone,glass);
-      for(let k=0;k<7;k++) d.box(3.48,.075,.14,cx,13.23+k*(h-5.8)/7,depth/2+.43,gold);
+      for(const level of [0,COURT_FLOOR]) {
+        archedWindow(d,cx,11.79+level,depth/2+.19,3.44,4.74,stone,glass);
+        for(let k=0;k<3;k++) d.box(3.48,.075,.14,cx,12.55+level+k*.92,depth/2+.43,gold);
+      }
     }
-    for(const sign of [-1,1]) for(let i=-1;i<=1;i++)
-      archedWindow(b.detail(0,0,0,sign*Math.PI/2),i*5.05,12.31,w/2+.12,3.27,h-3.55,stone,glass);
+    for(const sign of [-1,1]) for(let i=-1;i<=1;i++) for(const level of [0,COURT_FLOOR])
+      archedWindow(b.detail(0,0,0,sign*Math.PI/2),i*5.05,11.79+level,w/2+.12,3.27,4.74,stone,glass);
   }
   at();
   for(let i=-29;i<=29;i++) {

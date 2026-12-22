@@ -85,8 +85,25 @@ async function boot() {
     $('loadingBar').value=percent;
     $('loadingPercent').textContent=percent+'%';
     $('loadingStage').textContent=stage;
-    // 留出一帧绘制进度，再开始下一段同步计算。
-    return new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)));
+    // 后台页可能收不到动画帧。让出主线程后继续生成，前台仍留一帧显示进度。
+    return new Promise(resolve=>{
+      if(document.hidden){
+        setTimeout(resolve,0);
+        return;
+      }
+      // 在两帧之间切走标签页，或整个窗口被遮挡时，也能进入下一阶段。
+      let frame;
+      const fallback=setTimeout(()=>{
+        window.cancelAnimationFrame(frame);
+        resolve();
+      },150);
+      frame=window.requestAnimationFrame(()=>{
+        frame=window.requestAnimationFrame(()=>{
+          clearTimeout(fallback);
+          resolve();
+        });
+      });
+    });
   }
   if (!window.THREE) { loading.textContent = '未找到 js/lib/three.min.js，请检查游戏目录是否完整'; return; }
   let renderer;
@@ -201,7 +218,8 @@ async function boot() {
   let watching=false;
   const timeDial=createTimeDial(camera);
   let parkRide=null;
-  const view = createFreeLook(renderer.domElement,camera,()=>!parkRide && !timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
+  const racketGame=createRacketGame(scene,camera,$);
+  const view = createFreeLook(renderer.domElement,camera,()=>!racketGame.active && !parkRide && !timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
   const follow = view.base;
   let nearVeh = null;
   let time = 0, orbit = 0.6, region = '';
@@ -468,6 +486,16 @@ async function boot() {
     toast('已返回上客区');
   }
   function toggleVehicle() {
+    const court=state==='walk' && !vehicle && racketCourtAt(walker.pos);
+    if(court && !worldMap.visible) {
+      clearControls();
+      view.reset();
+      walker.speed=0;
+      walker.group.visible=false;
+      $('toast').classList.remove('show');
+      racketGame.start(court);
+      return;
+    }
     const station=state==='walk' && !vehicle && places.starlight.near(walker.pos);
     if(station) {
       clearControls();
@@ -479,7 +507,7 @@ async function boot() {
       walker.group.visible=false;
       places.starlight.board(station,time);
       $('hint').textContent=station.name+'　第一视角　F / Esc 返回上客区';
-      toast('已登上'+station.name+'，一圈后自动下客');
+      toast('开始体验'+station.name+'，结束后自动返回');
       return;
     }
     if(vehicle==='board') { unstrap('已收起滑雪板'); return; }
@@ -533,7 +561,7 @@ async function boot() {
   }
   renderer.domElement.addEventListener('click',leaveLaunchView);
   $('timeButton').addEventListener('click',()=>{
-    if(parkRide || timeDial.mode || watching || state==='ready' || worldMap.visible || bag.visible) return;
+    if(racketGame.active || parkRide || timeDial.mode || watching || state==='ready' || worldMap.visible || bag.visible) return;
     clearControls();
     view.release();
     timeDial.open(clockH,focusPos());
@@ -541,6 +569,28 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if(!loading.classList.contains('hidden')) return;
     if(timeDial.mode) { timeDial.keydown(e); return; }
+    if(racketGame.active) {
+      const code=e.code || (/^[fjkr]$/i.test(e.key)?'Key'+e.key.toUpperCase():controlCode(e));
+      if(e.ctrlKey || e.altKey || e.metaKey) return;
+      if(!e.repeat && (code==='KeyF' || code==='Escape' || e.key?.toLowerCase()==='f')) {
+        racketGame.leave();
+        clearControls();
+        walker.group.visible=true;
+        view.reset();
+        view.update(0,walker.pos,2);
+        $('hint').textContent=HINT.walk;
+        return;
+      }
+      const action=KEYMAP[code];
+      if(['up','down','left','right'].includes(action)) {
+        held.add(code);
+        keys[action]=true;
+      } else if(['Space','KeyJ','KeyK','KeyR'].includes(code)) {
+        if(!e.repeat) racketGame.press(code,keys);
+      } else return;
+      e.preventDefault();
+      return;
+    }
     if(parkRide) {
       if(!e.repeat && (e.code==='KeyF' || e.key?.toLowerCase()==='f' || e.code==='Escape')) leaveRide();
       return;
@@ -599,7 +649,7 @@ async function boot() {
     if (mapKey) {   // M：全岛地图（不触发开始）
       const on = worldMap.toggle();
       if (on && bag.visible) bag.toggle();                        // 地图和图鉴只能同时开一个
-      toast(on ? '点击建筑、雪坡名称或圆点传送' : '地图已关闭');
+      toast(on ? '悬停圆点查看地名，点击圆点传送' : '地图已关闭');
       return;
     }
     const airborne=state==='jump'||state==='chute'||state==='suit';
@@ -746,11 +796,18 @@ async function boot() {
       if($('hint').textContent!==HINT[state]) $('hint').textContent=HINT[state];
       return;
     }
+    const court=racketCourtAt(walker.pos);
+    if(court) {
+      if(nearVeh!==court) toast(TENNIS_COURTS.includes(court)?'按 F 开始网球单打':'按 F 开始羽毛球单打');
+      nearVeh=court;
+      $('hint').textContent=court.name+'　F 挑战电脑';
+      return;
+    }
     const station=places.starlight.near(walker.pos);
     if(station) {
-      if(nearVeh!==station) toast('按 F 乘坐'+station.name);
+      if(nearVeh!==station) toast('按 F 体验'+station.name);
       nearVeh=station;
-      $('hint').textContent='F 乘坐'+station.name+'　第一视角体验';
+      $('hint').textContent='F 体验'+station.name+'　第一视角';
       return;
     }
     const near = nearestVehicle();
@@ -942,8 +999,8 @@ async function boot() {
     const climateDt=lapse ? lapse.seconds : dt;
     climateTime+=climateDt;
     time += dt;
+    places.airportFlights(time);
     launch.update(dt,sky.night);
-    metroNight.value=sky.night;
     if(watching && !launch.active) leaveLaunchView();
     clockH = lapse ? lapse.hour : (clockH + dt * 24 / DAY_SECONDS) % 24;
     const focus = focusPos();
@@ -958,7 +1015,10 @@ async function boot() {
     blockers.jetboat.x=jetboat.pos.x; blockers.jetboat.z=jetboat.pos.z;
     blockers.heli.x = heli.pos.x; blockers.heli.z = heli.pos.z;
     blockers.horse.x = horse.pos.x; blockers.horse.z = horse.pos.z;
-    if(parkRide) {
+    if(racketGame.active) {
+      // 对打只接管角色和镜头，世界时钟、风雨和日照仍按正常帧间隔更新。
+      racketGame.update(dt,keys);
+    } else if(parkRide) {
       // 保留步行者和跟随镜头的上客位置。
     } else if(lapse) {
       // 播放期间人物和载具保持原位，跟随相机保留进入前的姿态。
@@ -998,7 +1058,7 @@ async function boot() {
     horse.sync(dt);
     if (moto.rider) moto.rider.visible = vehicle === 'moto';   // 骑手只在玩家骑车时出现
     if (horse.rider) horse.rider.visible = vehicle === 'horse';
-    if (!vehicle) walker.sync(dt,state);
+    if (!vehicle && !racketGame.active) walker.sync(dt,state);
     prop.rotation.z += dt * (vehicle === 'plane' ? 38 : 6);
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
@@ -1020,11 +1080,12 @@ async function boot() {
       parkRide.last.copy(camera.position);
       camera.getWorldDirection(parkRide.direction);
     } else if(watching) launch.watch(camera);
-    else if(!lapse) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
+    else if(!lapse && !racketGame.active) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     weather.update(dt,time,camera,climateDt,climateTime,marine);
     places.bambooLeaves.update(camera.position);
     sandstorm.update(dt,time,camera);
     sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
+    metroNight.value=sky.night;
     clouds.update(climateDt, time, sky.night);
     storm.update(dt, time, camera, sky.night);
     snow.update(dt, time, sky.night);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>探索世界</title>
+  <title>创生</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -69,6 +69,14 @@
 
     #hud { position: fixed; inset: 0; pointer-events: none; }
     #hud.launch-view > :not(#launchStatus) { display: none; }
+    #hud.badminton > :not(#courtBoard):not(#hint) { display:none; }
+    #courtBoard { position:absolute; top:3vh; left:50%; transform:translateX(-50%); padding:10px 22px;
+      background:#0b2739ed; color:#fff; text-align:center; border-radius:15px; box-shadow:0 6px 28px #00192b40;
+      font-size:clamp(13px,2vw,17px); white-space:nowrap; }
+    #courtScore { display:flex; align-items:center; justify-content:center; gap:16px; font-weight:bold; font-variant-numeric:tabular-nums; }
+    #courtScore b { font-size:1.6em; color:#ffe178; }
+    #courtStatus { color:#92f5db; margin-top:3px; }
+    #hud.badminton #hint { max-width:94vw; white-space:normal; text-align:center; }
     #map {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 16px 18px 12px;
       border-radius: 26px; text-align: center; pointer-events: auto;
@@ -284,10 +292,14 @@
 
   <div id="map" class="hidden">
     <h2>海岛全景地图</h2>
-    <p>点击地名或圆点传送，雪坡按 F 滑雪 · 红箭头为当前位置 · 按 M 关闭</p>
+    <p>悬停圆点查看地名，点击圆点传送 · 雪坡按 F 滑雪 · 红箭头为当前位置 · 按 M 关闭</p>
   </div>
 
   <div id="hud" class="hidden">
+    <div id="courtBoard" class="hidden">
+      <div id="courtScore">你 <b id="scorePlayer">0</b> <span id="courtRally"></span> <b id="scoreCPU">0</b> 电脑</div>
+      <div id="courtStatus" aria-live="polite"></div>
+    </div>
     <div class="stats">
       <div><b id="speed">0</b><span>km/h</span></div>
       <div><b id="alt">0</b><span>高度 米</span></div>
@@ -341,6 +353,7 @@
   <script src="js/buildings/simbel_v1.0.js"></script>
   <script src="js/buildings/grottoes_v1.0.js"></script>
   <script src="js/buildings/metro_v1.0.js"></script>
+  <script src="js/buildings/sports_v1.0.js"></script>
   <script src="js/buildings/metroFringe_v1.0.js"></script>
   <script src="js/buildings/nuclear_v1.0.js"></script>
   <script src="js/buildings/starlight_v1.0.js"></script>
@@ -359,6 +372,7 @@
   <script src="js/buildings/beach_v1.0.js"></script>
   <script src="js/buildings/lighthouse_v1.0.js"></script>
   <script src="js/buildings/runway_v1.0.js"></script>
+  <script src="js/buildings/northAirport_v1.0.js"></script>
   <script src="js/buildings/japanCastle_v1.0.js"></script>
   <script src="js/buildings/yardang_v1.0.js"></script>
   <script src="js/buildings/giza_v1.0.js"></script>
@@ -384,6 +398,8 @@
   <script src="js/core/time_v1.0.js"></script>
   <script src="js/core/guide_v1.0.js"></script>
   <script src="js/core/boost_v1.0.js"></script>
+  <script src="js/core/tennis_v1.0.js"></script>
+  <script src="js/core/badminton_v1.0.js"></script>
   <script src="js/core/game_v1.0.js"></script>
 </body>
 </html>
