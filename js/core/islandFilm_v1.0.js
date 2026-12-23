@@ -222,10 +222,69 @@ function createIslandFilm(renderer,camera){
       }`);
   }
   const isolate=diffuse(frame,true),spread=diffuse(bright,false);
+  const viewUp={value:new THREE.Vector3()},projection={value:new THREE.Vector2()};
+  const cameraToWorld={value:new THREE.Matrix3()};
   const grade=pass({film:{value:frame.texture},depths:{value:frame.depthTexture},
+    viewUp,projection,cameraToWorld,eye:{value:camera.position},waterLevelRoad:roadWater,
+    rain:WIND.rain,seconds:WIND.time,roadNoise:SAND.noise,
     halo:{value:halo.texture},bright:{value:bright.texture},pixel,clip,focal,night:metroNight},`
     uniform sampler2D film,depths,halo,bright;
+    uniform sampler2D roadNoise;
+    uniform vec3 viewUp,eye;
+    uniform mat3 cameraToWorld;
+    uniform vec2 projection;
     uniform vec2 pixel,clip;
+    uniform float waterLevelRoad,rain,seconds;
+    float sceneDepth(vec2 uv){
+      float depth=texture2D(depths,uv).x;
+      return clip.x*clip.y/(clip.y-depth*(clip.y-clip.x));
+    }
+    // 在已有颜色和深度缓冲中查找反射射线与街景的交点，离屏时渐变回路面材质的环境色。
+    vec3 roadMirror(vec3 base,float z,float cover){
+      vec3 origin=vec3((p*2.-1.)/projection,-1.)*z;
+      vec3 incident=normalize(origin);
+      float grazing=clamp(1.+dot(incident,viewUp),0.,1.);
+      vec3 ray=reflect(incident,viewUp);
+      vec2 pos=(eye+cameraToWorld*origin).xz;
+      vec2 slope=texture2D(roadNoise,pos*.146).gb-.5;
+      vec2 cell=pos*1.35;
+      vec3 seed=texture2D(roadNoise,(floor(cell)+.5)/256.).rgb;
+      float age=fract(seconds*1.47+seed.r);
+      vec2 offset=fract(cell)-.25-.5*seed.gb;
+      float r=length(offset);
+      float ring=sin(79.*(r-age*.26))*exp(-45.*abs(r-age*.26))*(1.-age);
+      slope+=rain*ring*offset/max(.01,r)*(1.-smoothstep(9.,32.,z));
+      ray.xy+=slope*(.018+.025*rain);
+      float span=ray.z>0.?min(125.,(z-clip.x)/ray.z):125.;
+      vec3 endPoint=origin+span*ray;
+      vec2 delta=.5+.5*projection*endPoint.xy/(-endPoint.z)-p;
+      float previous=0.;
+      for(int i=1;i<=20;i++){
+        float u=float(i)/20.;
+        float t=u*(.35+.65*u);
+        vec2 uv=p+delta*t;
+        if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))) break;
+        float rayZ=1./mix(1./z,-1./endPoint.z,t);
+        float surface=sceneDepth(uv);
+        if(rayZ>surface+.05){
+          float lo=previous,hi=t;
+          for(int j=0;j<4;j++){
+            float mid=.5*(lo+hi);
+            if(1./mix(1./z,-1./endPoint.z,mid)>sceneDepth(p+delta*mid)) hi=mid;
+            else lo=mid;
+          }
+          uv=p+delta*hi;
+          float gap=1./mix(1./z,-1./endPoint.z,hi)-sceneDepth(uv);
+          vec2 border=min(uv,1.-uv);
+          float fade=smoothstep(0.,.055,min(border.x,border.y))
+            *(1.-smoothstep(.4,2.4+.04*z,gap))*smoothstep(.002,.025,hi);
+          vec3 reflected=texture2D(film,uv).rgb;
+          return mix(base,reflected,cover*fade*(.35+.46*grazing*grazing));
+        }
+        previous=t;
+      }
+      return base;
+    }
     uniform float focal,night;
     // 透视深度在同一平面上呈线性变化。对向取样消除斜坡自身的深度梯度。
     float pairAO(vec2 offset,float center,float scale,float radius){
@@ -248,9 +307,13 @@ function createIslandFilm(renderer,camera){
       return min(.58,sum*.105)*(1.-smoothstep(115.,340.,z));
     }
     void main(){
-      vec3 src=texture2D(film,p).rgb;
+      vec4 surfaceColor=texture2D(film,p);
+      vec3 src=surfaceColor.rgb;
       float d=texture2D(depths,p).x;
       float z=clip.x*clip.y/(clip.y-d*(clip.y-clip.x));
+      // 不透明路面的 alpha 保存积水覆盖率，晴天和普通像素跳过反射采样。
+      if(waterLevelRoad>.04 && z<155. && surfaceColor.a<.99 && surfaceColor.a>.15)
+        src=roadMirror(src,z,min(1.,(1.-surfaceColor.a)*1.25));
       float ao=z<340.?contacts(d,z):0.;
       vec3 c=src*(1.-ao*vec3(.88,.81,.69));
       vec3 bloom=texture2D(bright,p).rgb*.055+texture2D(halo,p).rgb*.16;
@@ -283,6 +346,10 @@ function createIslandFilm(renderer,camera){
       }
       pixel.value.set(1/size.x,1/size.y);
       clip.value.set(view.near,view.far);
+      view.updateMatrixWorld();
+      cameraToWorld.value.setFromMatrix4(view.matrixWorld);
+      viewUp.value.set(0,1,0).transformDirection(view.matrixWorldInverse);
+      projection.value.set(view.projectionMatrix.elements[0],view.projectionMatrix.elements[5]);
       focal.value=size.y*view.projectionMatrix.elements[5]*.5;
       frame.scissorTest=warmup;
       if(warmup) frame.scissor.set(0,0,8,8);

@@ -400,17 +400,24 @@ function metroIrradiance() {
 }
 
 function metroPavement(scene,s,bake) {
-  const mat=new THREE.MeshLambertMaterial({polygonOffset:true,polygonOffsetFactor:-.003,polygonOffsetUnits:-1});
+  const mat=new THREE.MeshLambertMaterial();
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{streetBake:{value:bake.texture},streetNight:metroNight,
       streetRain:WIND.rain,streetSky:waterSky});
-    shader.vertexShader='varying vec3 street; varying vec3 roadView;\n'+shader.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\nstreet=position;roadView=mvPosition.xyz;');
+    shader.vertexShader='uniform vec3 cityOrigin; varying vec3 street; varying vec3 roadView; varying float curbSide;\n'+shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\nstreet=position-cityOrigin;roadView=mvPosition.xyz;curbSide=1.-abs(normal.y);');
     Object.assign(shader.uniforms,{cityHeights:metroEnvironment,cityOrigin:metroOrigin});
-    shader.fragmentShader=metroReflection+`uniform sampler2D streetBake;
+    Object.assign(shader.uniforms,{roadNoise:SAND.noise,waterLevelRoad:roadWater});
+    shader.fragmentShader=metroReflection+puddleShader+`uniform sampler2D streetBake;
       uniform float streetNight,streetRain;
       uniform vec3 streetSky;
       varying vec3 street,roadView;
+      varying float curbSide;
+      // 保持远处标线的像素覆盖率，不随视距把细线加粗成亮带。
+      float stripeCoverage(float offset,float radius,float pixelWidth){
+        float w=max(.012,pixelWidth);
+        return clamp((radius+.5*w-abs(offset))/w,0.,min(1.,2.*radius/w));
+      }
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 p=street.xz;
@@ -420,7 +427,12 @@ function metroPavement(scene,s,bake) {
       float grain=fract(52.982*fract(dot(floor(p*18.),vec2(.0671,.00584))))-.5;
       float nearMix=1.-smoothstep(22.,94.,dist);
       grain*=.12;
-      if(street.y>.2) {
+      vec2 footprint=fwidth(p);
+      float across=lane.x<lane.y?footprint.x:footprint.y;
+      float forward=lane.x<lane.y?footprint.y:footprint.x;
+      if(curbSide>.5) {
+        diffuseColor.rgb=vec3(.32,.34,.36);
+      } else if(street.y>.2) {
         vec2 tile=p/1.8;
         vec2 seam=abs(fract(tile+.5)-.5);
         float slab=fract(sin(dot(floor(tile),vec2(5.48,71.4)))*813.);
@@ -428,7 +440,8 @@ function metroPavement(scene,s,bake) {
         float joints=1.-smoothstep(.001,.019+min(.07,length(fwidth(tile))*.45),min(seam.x,seam.y));
         paving*=1.-.39*joints*(1.-smoothstep(32.,128.,dist));
         if(curb<9.38) paving*=.77;
-        if(abs(curb-10.35)<.21) paving=vec3(.77,.48,.11)*(.88+.12*sin(49.*(p.x+p.y))*nearMix);
+        paving=mix(paving,vec3(.77,.48,.11)*(.88+.12*sin(49.*(p.x+p.y))*nearMix),
+          stripeCoverage(curb-10.35,.21,across));
         diffuseColor.rgb=paving;
       } else {
         float wear=.91+.08*cos(curb*3.)+.27*grain*nearMix;
@@ -436,14 +449,14 @@ function metroPavement(scene,s,bake) {
         if(curb>8.36) diffuseColor.rgb*=.63;
         // 沿最近的街道轴线绘制，路口两侧单独保留过街区。
         float along=max(lane.x,lane.y);
-        float aa=clamp(dist*.00088,.012,.46);
-        float roadMark=1.-smoothstep(.05,.09+aa,abs(curb-7.4));
-        float dash=1.-smoothstep(.04,.08+aa,abs(curb-3.91));
-        if(abs(mod(along+3.,6.)-3.)<1.5) roadMark=max(roadMark,dash);
+        float roadMark=stripeCoverage(curb-7.4,.08,across);
+        float dash=stripeCoverage(curb-3.91,.07,across);
+        roadMark=max(roadMark,dash*stripeCoverage(mod(along+3.,6.)-3.,1.5,forward));
         vec3 stripe=vec3(.94,.91,.79);
-        float crosswalk=(1.-smoothstep(.32,.41+aa,abs(mod(curb+.64,1.28)-.64)))
-          *(1.-smoothstep(1.42,1.53+aa,abs(along-11.3)))*(1.-smoothstep(6.78,6.9,curb));
-        float yellow=1.-smoothstep(.05,.09+aa,abs(curb-.22));
+        float bars=stripeCoverage(mod(curb+.64,1.28)-.64,.37,across);
+        float crosswalk=mix(bars,.58,smoothstep(.48,1.28,across))
+          *stripeCoverage(along-11.3,1.48,forward)*stripeCoverage(curb,6.84,across);
+        float yellow=stripeCoverage(curb-.22,.08,across);
         float visible=1.-smoothstep(125.,580.,dist);
         if(along>14.) {
           diffuseColor.rgb=mix(diffuseColor.rgb,stripe,roadMark*visible);
@@ -457,29 +470,33 @@ function metroPavement(scene,s,bake) {
       outgoingLight*=1.-.49*max(baked.r,baked.a);
       vec3 spill=baked.g*vec3(.98,.62,.26)+baked.b*vec3(.66,.31,.12);
       outgoingLight+=spill*streetNight*(.055+.62*diffuseColor.rgb);
-      if(streetRain>.001) {
+      float pool=0.;
+      float wet=max(streetRain,waterLevelRoad);
+      if(wet>.001 && curbSide<.5) {
         vec3 viewDir=inverseTransformDirection(normalize(roadView),viewMatrix);
         float grazing=pow(1.-abs(viewDir.y),3.);
-        float ripple=.84+.09*sin(p.x*2.1+p.y*4.)+.07*sin(p.x*5.-p.y);
+        // 路拱排水，路缘和排水沟附近更容易蓄水。
+        float retention=street.y>.2 ? -.075 : .115*smoothstep(3.,8.6,curb)-.05;
+        pool=puddleCover(p+cityOrigin.xz,retention,dist);
         vec3 reflectedSky=cityReflection(street,vec3(viewDir.x,-viewDir.y,viewDir.z),streetSky,streetNight,0.);
         vec3 sheen=reflectedSky*.32*(1.-baked.r)+spill*streetNight*.38;
-        outgoingLight=outgoingLight*(1.-.23*streetRain)+sheen*streetRain*ripple*grazing;
+        outgoingLight=outgoingLight*(1.-.25*wet)+sheen*wet*grazing*.62;
+        outgoingLight=mix(outgoingLight,outgoingLight*.44+reflectedSky*.53+spill*streetNight*.16,pool);
       }
-      #include <output_fragment>`);
+      #include <output_fragment>
+      gl_FragColor.a=1.-.8*pool;`);
   };
-  const geo=new GeoBuilder();
-  function ground(x,z,y,r) {
-    panel(geo,[x-r,y,z-r],[x-r,y,z+r],[x+r,y,z+r],[x+r,y,z-r],P.white);
-  }
-  ground(0,0,.131,CITY_EDGE);
+  // 路基顶面直接绘制标线和积水，避免与相差 1 毫米的覆层争夺深度。
+  const geo=new SolidGeometry().at(s.x,s.h,s.z);
+  geo.box(CITY_EDGE*2,.32,CITY_EDGE*2,0,-.19,0,P.white);
   for(let i=-CITY_HALF;i<CITY_HALF;i++) for(let j=-CITY_HALF;j<CITY_HALF;j++) {
     const x=(i+.5)*CITY_BLOCK,z=(j+.5)*CITY_BLOCK;
-    if(!cityPlaza(s.x+x,s.z+z)) ground(x,z,.381,27);
+    if(!cityPlaza(s.x+x,s.z+z)) geo.box(54,.25,54,x,.13,z,P.white);
   }
   const mesh=geo.mesh(mat,false);
   mesh.name='镜湖新城 · 道路与步道';
-  mesh.position.set(s.x,s.h,s.z);
   scene.add(mesh);
+  return geo;
 }
 
 
@@ -764,7 +781,6 @@ function cityOuterBlocks(b,s,glass,trim,frames,bake) {
   for(let i=-CITY_HALF;i<CITY_HALF;i++) for(let j=-CITY_HALF;j<CITY_HALF;j++) {
     const x=(i+.5)*CITY_BLOCK,z=(j+.5)*CITY_BLOCK;
     if(Math.max(Math.abs(x),Math.abs(z))<216 || cityPlaza(s.x+x,s.z+z)) continue;
-    b.box(54,.25,54,x,.13,z,col(0xb2b3b0));
     const type=Math.floor(random()*colors.length),stories=Math.floor(random()*12);
     const levels=Math.max(Math.abs(i+.5),Math.abs(j+.5))===CITY_HALF-.5
       ? 4+Math.floor(stories*.52) : 5+stories;
@@ -798,20 +814,23 @@ function cityOuterBlocks(b,s,glass,trim,frames,bake) {
 }
 
 function buildMetro(b,s,scene) {
+  return finishStages(buildMetroStages(b,s,scene));
+}
+
+function* buildMetroStages(b,s,scene) {
   const kit=b.cityKit=cityCraft(scene);
   const frames=studioFrames(s,scene);
   b.metroClocks=metroClocks(scene,s);
   const signs=cityLettering(scene,s);
   const bake=metroIrradiance();
   bake.roof=metroSkyline(s);
-  metroPavement(scene,s,bake);
+  b.metroFloor=metroPavement(scene,s,bake);
   const rng=mulberry32(8116), step=CITY_BLOCK;
-  const glass=new GeoBuilder(),trim=new GeoBuilder(), asphalt=col(0x424b57);
+  const glass=new GeoBuilder(),trim=new GeoBuilder();
   const chalk=col(0xf6f1dc),steel=col(0x354052),brass=col(0xdca357),stone=col(0xd4ccb9);
   const palette=[0x40849b,0x5b7289,0xe6cfaa,0x64989f,0x974f38,0xc5d8de,0x305677].map(col);
   const lawn=col(0x72a454),walk=col(0xb2b3b0);
   b.at(s.x,s.h,s.z);
-  b.box(CITY_EDGE*2,.32,CITY_EDGE*2,0,-.19,0,asphalt);
   const tree=(x,z,k)=>{
     bake.tree(x,z);
     b.plant('round',s.x+x,s.h+.37,s.z+z,k,rng()*6);
@@ -1015,6 +1034,7 @@ function buildMetro(b,s,scene) {
       if(height>90) trim.cyl(.12,.32,12,0,height+4,0,stone,6);
     }
   }
+  yield [59.2,'搭建镜湖中心街区'];
   for(let i=-3;i<3;i++) for(let j=-3;j<3;j++) {
     const x=(i+.5)*step,z=(j+.5)*step;
     const park=Math.abs(x)<step && Math.abs(z)<step;
@@ -1095,8 +1115,10 @@ function buildMetro(b,s,scene) {
       for(const u of [-1,1]) tower(x+u*10.8,z,19,32+4*rng(),7+Math.floor(rng()*8),u<0?4:2,false);
     } else tower(x,z,30+10*rng(),29+10*rng(),17+Math.floor(rng()*25),[0,1,3,5,6][Math.floor(rng()*5)],false);
   }
+  yield [59.5,'安装住宅与商铺立面'];
   cityOuterBlocks(b,s,glass,trim,frames,bake);
   frames.finish();
+  yield [59.8,'建造镜湖地标高楼'];
   for(const t of CITY_TOWERS) buildCityLandmark(b,scene,t);
   b.at(s.x,s.h,s.z);
   b.metroClocks.update(9);

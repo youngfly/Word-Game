@@ -482,70 +482,96 @@ function buildQingxiCave(b,scene) {
 }
 
 function buildLandmarks(scene) {
+  return finishStages(buildLandmarkStages(scene));
+}
+
+function* buildLandmarkStages(scene) {
   const places = new BuildingBuilder();
   buildQingxiCave(places,scene);
   // 岩顶只参与三维碰撞，保留洞口下方的通道。
   const caves=scene.getObjectByName('石柱溪 · 暗河岩洞');
   if(caves) for(const v of caves.geometry.attributes.position.array) places.flight.p.push(v);
   buildCreekBridge(places);
+  yield [57,'建造城堡与湖畔村庄'];
   buildCastle(places, SITE.castle);
   buildTown(places, SITE.town);
   buildVillage(places, SITE.village);
   buildLakeVillage(places, SITE.lakeVillage);
+  yield [58,'组装发射台与观测站'];
   places.launch=buildLaunchPad(places,SITE.launch,scene);
   buildSpaceResearch(places,SITE.research,scene);
-  buildMetro(places,SITE.metro,scene);
+  yield [59,'铺设镜湖新城街区'];
+  yield* buildMetroStages(places,SITE.metro,scene);
+  yield [60,'铺设体育场与球馆'];
   buildSportsCenter(places,SITE.sports,scene);
+  yield [61,'修建镜湖城郊住宅'];
   buildMetroFringe(places,scene);
+  yield [62,'搭建发电站'];
   buildNuclearStation(places,SITE.nuclear,scene);
+  yield [63,'组装星梦影城游乐设施'];
   places.starlight=buildStarlight(places,SITE.starlight,scene);
+  yield [64,'修建农庄与港口'];
   buildPagoda(places, SITE.pagoda);
   buildFarm(places,SITE.farm,scene);
   buildHarbor(places, SITE.harbor);
   buildBeach(places, SITE.beach);
   buildLighthouse(places, SITE.lighthouse);
+  yield [65,'铺设跑道与航站楼'];
   buildRunway(places, SITE.runway);
   places.airportFlights=buildNorthAirport(places,SITE.northAirport,scene);
+  yield [66,'搭建日式庭园与天守阁'];
   buildJapan(places, SITE.japan, scene);
   buildCastleTown(places, SITE.japan, scene);
+  yield [67,'雕刻金字塔与沙漠神庙'];
   buildDesert(places, SITE.desert, scene);
   buildKarnak(places, SITE.karnak,scene);
   buildLuxor(places, SITE.luxor, scene);
   buildSimbel(places, SITE.simbel, scene);
+  yield [68,'雕刻石窟与古城'];
   for(const site of GROTTOES) buildGrotto(places,site,scene);
   buildRome(places, SITE.rome);
+  yield [69,'铺设中式园林与竹径'];
   buildChinaCourt(places,scene);
   buildCourtBamboo(places);
   buildChinaGarden(places, SITE.garden, scene);
+  yield [70,'搭建祈年殿与水景'];
   const qiniandian=buildQiniandian(places,SITE.qiniandian,scene);
   const waterClock = buildHaiyan(places, SITE.haiyan, scene);
   const waterworks=buildDashuifa(places,SITE.dashuifa,scene);
   plantCourtGroves(places);
+  yield [71,'修建高原与草原村落'];
   const fountain=buildMosque(places, SITE.mosque, scene);
   buildMesaTown(places, SITE.mesa);
   buildGrassVillage(places,SITE.savanna,scene);
+  yield [72,'雕刻石像与山城'];
   buildRapaNui(places,scene,SITE.moai);
   buildKukulkan(places,scene,SITE.maya);
   buildMachuPicchu(places,scene,SITE.machu);
+  yield [73,'塑造山岩与火山岛'];
   buildAlpineRocks(places,scene);
   buildIsland(places);
   const volcano = buildVolcano(places, scene);
   const mills = buildWindmills(places, SITE.windmill, scene);
+  yield [74,'合并建筑模型'];
   scene.add(places.mesh(MAT));
+  yield [75,'布置住宅与庭院绿植'];
   addVillas(places,scene);
   places.addPlants(scene);
-  // 球场单独渲染，保留与其他建筑相同的地面碰撞和铺装索引。
-  const sportsFloor=places.sportsFloor;
-  const floorStart=places.p.length/9;
-  sportsFloor.bottom.forEach((y,i)=>places.bottom[floorStart+i]=y);
-  for(const v of sportsFloor.p) places.p.push(v);
-  places.sportsFloor=null;
+  // 球场和城市道路单独渲染，仅在此并入地面碰撞和铺装索引。
+  yield [76,'整理铺装与建筑轮廓'];
+  for(const key of ['sportsFloor','metroFloor']){
+    const floor=places[key],floorStart=places.p.length/9;
+    floor.bottom.forEach((y,i)=>places.bottom[floorStart+i]=y);
+    for(const v of floor.p) places.p.push(v);
+    places[key]=null;
+  }
   // 渲染网格完成后才并入碰撞代理，避免简化外壳穿出雕塑。
   places.surfaceEnd=places.p.length;
   const first=places.p.length/9;
   places.collision.bottom.forEach((y,i)=>places.bottom[first+i]=y);
   for(const n of places.collision.p) places.p.push(n);
   places.collision=null;
+  yield [77,'装配建筑细部'];
   const buildingDetails = places.addDetails(scene);
   return { places, launch:places.launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian };
 }

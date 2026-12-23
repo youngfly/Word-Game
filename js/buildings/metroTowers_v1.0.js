@@ -45,8 +45,11 @@ function buildCityLandmark(b,scene,t) {
 
 // 在塔身原有表面绘制夜景，沿用场景雾和深度遮挡，不叠加第二层透明外壳。
 function pearlNightMaterial(){
-  const mat=MAT.clone();
+  const mat=islandFinish('paint');
+  mat.name='镜湖明珠塔';
+  const finish=mat.onBeforeCompile;
   mat.onBeforeCompile=shader=>{
+    finish(shader);
     shader.uniforms.pearlNight=metroNight;
     shader.uniforms.pearlTime=WIND.time;
     shader.vertexShader='attribute float pearlZone; varying vec4 pearlPos;\n'+shader.vertexShader.replace(
@@ -55,28 +58,26 @@ function pearlNightMaterial(){
       '#include <output_fragment>',`
       if(pearlNight>.001){
         float h=pearlPos.y, zone=pearlPos.w;
-        float phase=h*.043-pearlTime*.52;
-        float sweep=pow(.5+.5*cos(phase),8.);
-        float facing=abs(normal.z);
-        vec3 lit=vec3(.18,.38,.86)*(.42+.44*facing+.65*sweep);
+        // 白色支柱、斜撑和天线保留环境明暗，只有灯具与球面泛光额外补光。
+        vec3 lit=vec3(0.);
         if(zone>4.5){
           // 航空障碍灯
           lit=vec3(1.,.018,.012)*(.52+1.6*pow(.5+.5*cos(pearlTime*3.14),6.));
         }else if(zone>3.5){
-          lit=diffuseColor.g<.28?vec3(.65,.025,.045):vec3(.48,.64,.86);
+          lit=diffuseColor.rgb*.012;
         }else if(zone>2.5){
-          lit=vec3(1.,.68,.34)*(1.05+.24*sweep);
+          lit=vec3(.26,.15,.073);
         }else if(zone>1.5){
           // 开间分隔保留在窗带表面，避免整层成为一块白色光斑。
           float bay=floor(atan(pearlPos.x,pearlPos.z)*10.1859);
-          lit=mix(vec3(.06,.29,.54),vec3(.98,.59,.29),.5+.5*sin(17.3*bay+floor(h*.25)));
+          float floorId=floor((h+1.)/8.);
+          float room=.5+.5*sin(17.3*bay+floorId*5.7);
+          vec3 lamp=mix(vec3(1.,.55,.23),vec3(.59,.81,1.),smoothstep(.66,.87,room));
+          lit=lamp*mix(.018,.48,smoothstep(.16,.49,room));
         }else if(zone>.5){
-          vec3 rose=mix(vec3(.95,.022,.19),vec3(.58,.038,.88),.5+.5*sin(phase*.7));
-          lit=rose*(.49+.42*diffuseColor.r+.28*facing)+vec3(.42,.14,.26)*sweep;
-        }else if(h<10.){
-          lit=vec3(.95,.52,.19)*(.35+.65*diffuseColor.r);
-        }else{
-          lit*=.32+.68*diffuseColor.r;
+          vec3 faceDir=inverseTransformDirection(normal,viewMatrix);
+          float wash=.38+.62*max(0.,dot(faceDir,normalize(vec3(.5,.75,.43))));
+          lit=vec3(.14,.035,.042)*wash*(.52+.62*diffuseColor.r);
         }
         outgoingLight+=lit*smoothstep(.035,.94,pearlNight);
       }
@@ -88,7 +89,7 @@ function pearlNightMaterial(){
 function cityOrientalPearl(g,solid,flight,t) {
   const tau=2*Math.PI,white=col(0xede9df),metal=col(0xa9bac5),rim=col(0x526374);
   const glass=col(0x32536b),red=col(0xcd3049);
-  const ruby=[0xae2457,0xcb356b,0xe34e80,0xf07296,0xbc396b].map(col);
+  const ruby=[0x974957,0xad5763,0xba6471,0xc77a80,0xa44f60].map(col);
   // 未指定的顶点为塔柱、斜撑及裙房；其余分区在合批前按图元标记。
   const zones=g.pearlZones=[];
   function mark(start,zone){

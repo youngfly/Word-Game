@@ -94,7 +94,11 @@ function tenshu(b, x, y, z, ry) {
         f.box(width*.155+.54,.072,.85,k*width*.31,h*.64+.31,depth+.36,JPN.tile);
       }
       for (let k = -3; k <= 3; k++) {
-        f.box(0.38,0.42,3.12,k*width/6.4,h-0.44,depth+1.4,ROOF_D);
+        const u=k*width/6.4;
+        f.box(.38,.42,3.12,u,h-.44,depth+1.4,ROOF_D);
+        f.box(.72,.24,1.14,u,h-.84,depth+.44,JPN.wood);
+        f.box(1.05,.2,1.72,u,h-.63,depth+.68,ROOF_D);
+        f.ball(.131,u,h-.24,depth+2.99,JPN.gold,1,1,.41,0);
       }
       if (i%2) continue;
       // 破风山墙与屋顶相接
@@ -120,6 +124,15 @@ function tenshu(b, x, y, z, ry) {
   for (let i = 0; i < 4; i++) {
     const f = b.detail(0,yy,0,i*Math.PI/2);
     const width = i%2 ? 12 : 14, depth = i%2 ? 7 : 6;
+    // 顶层回廊背后的连窗，窗下设黑漆裙板和金色压条。
+    const face=depth-.5;
+    for(const side of [-1,1]){
+      const cx=side*width*.259;
+      f.box(width*.34,2.4,.16,cx,3.16,face+.03,P.dark);
+      for(let j=-3;j<=3;j++)
+        f.box(.082,2.36,.18,cx+j*width*.044,3.18,face+.14,JPN.wood);
+      f.box(width*.36,.12,.38,cx,5.54,face+.2,JPN.gold);
+    }
     f.box(width,0.18,0.14,0,3.58,depth+0.68,JPN.gold);
     for(const h of [2.44,3.11,5.84]) f.box(width+.12,.14,.28,0,h,depth+.69,JPN.edge);
     for(let j=-5;j<=5;j++){
@@ -270,7 +283,17 @@ function buildJapan(b, s, scene) {
     for(let k=0;k<7;k++) beam(side,point(-1,k/7),point(1,k/7),.15,k?col(0x876841):P.woodD,.116);
     side.box(2*half,.44,.31,0,eave-.4,front-.12,col(0x765132));
   }
+  for(const a of [-1,1]){
+    const side=b.detail(0,0,0,a*Math.PI/2);
+    gardenScreen(side,0,1.97,5.5,4.9,3.34,P.woodD,P.wallCream,8);
+    for(const u of [-3.74,3.74]) side.box(.25,6.84,.34,u,.61,5.51,JPN.wood);
+    for(let k=-5;k<=5;k++) side.box(.13,.21,2.5,k*.9,eave-.45,6.52,P.woodD);
+  }
+  const rear=b.detail(0,0,0,Math.PI);
+  for(const x of [-3.44,0,3.44]) gardenScreen(rear,x,2.03,4,2.64,3.1,JPN.wood,P.wallCream);
   const shoji=b.detail();
+  for(let k=-11;k<=11;k++)
+    shoji.box(.575,.047,1.42,k*.6,.6,4.76,k%3?JPN.wood:P.woodD);
   for(const k of [-1,1]){
     shoji.box(7.56,.33,.4,0,eave+4.38,k*1.3,JPN.wood);
     for(let j=-3;j<=3;j++) beam(shoji,[j,eave+4.18,k*1.71],[j,eave+4.99,-k*.54],.19,P.woodD);

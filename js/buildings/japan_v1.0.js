@@ -138,6 +138,60 @@ function stoneFoxes(b,x,y,z) {
   }
 }
 
+// 檐下从亮到暗的墙面，顶部收在梁后。明暗直接写入顶点，不增加阴影贴图。
+function japanBay(g,x,y,z,w,h,tint,shade=.32) {
+  const lo=tint.clone().multiplyScalar(.92),hi=tint.clone().multiplyScalar(shade);
+  const a=[x-w/2,y,z],b=[x+w/2,y,z],c=[x+w/2,y+h,z],d=[x-w/2,y+h,z];
+  const start=g.c.length;
+  panel(g,a,b,c,d,tint);
+  for(const [i,v] of [lo,lo,hi,lo,hi,hi].entries()) v.toArray(g.c,start+3*i);
+}
+
+// 一排独立起伏的筒瓦和下凹板瓦。瓦口的半圆封头在街面仰视时可见。
+function japanCanopy(g,cx,y,z,width,depth,drop,tile) {
+  const n=Math.ceil(width/.46),step=width/n;
+  const lip=tile.clone().multiplyScalar(1.38),shadow=tile.clone().multiplyScalar(.44);
+  const edge=cx-width/2;
+  beam(g,[cx,y-.13,z],[cx,y-drop-.13,z+depth],width,P.dark,.22);
+  for(let j=0;j<n;j++){
+    const x=edge+step*(j+.5),r=step*.5;
+    const point=(u,t)=>[x+r*u,y-t*drop+.105*(1-Math.abs(u)),z+t*depth];
+    for(const side of [-1,1]){
+      panel(g,point(0,0),point(side,0),point(side,1),point(0,1),side<0?lip:tile);
+      g.tri(point(side,1),point(0,1),[x,y-drop-.14,z+depth],shadow);
+    }
+    for(let k=0;k<5;k++){
+      const p=i=>[x+.118*Math.cos(i*Math.PI*.4),y-drop+.116*Math.sin(i*Math.PI*.4),z+depth+.018];
+      g.tri([x,y-drop,z+depth+.018],p(k),p(k+1),k<2?lip:tile);
+    }
+  }
+  for(let t=.4;t<depth;t+=.42)
+    g.box(width,.036,.065,cx,y-drop*t/depth+.054,z+t,shadow);
+  g.box(width+.09,.16,.17,cx,y-drop-.29,z+depth-.09,P.woodD);
+}
+
+// 障子以墙面外沿为基准，纸格退进木框，窗台、雨庇和挑撑向外出挑。
+function gardenScreen(g,x,y,z,w,h,wood,paper,slats=5) {
+  const shade=wood.clone().multiplyScalar(.48);
+  g.box(w+.32,h+.26,.18,x,y-.13,z+.07,shade);
+  japanBay(g,x,y,z+.23,w,h,paper,.5);
+  for(let k=0;k<=slats;k++)
+    g.box(k===0||k===slats ? .14 : .067,h+.14,.12,x+w*(k/slats-.5),y-.07,z+.27,wood);
+  for(let k=0;k<=4;k++)
+    g.box(w+.18,k%2 ? .055 : .105,.14,x,y+k*h/4-.04,z+.28,wood);
+  g.box(w+.55,.17,.64,x,y-.26,z+.27,wood);
+  g.box(w+.72,.14,.97,x,y+h+.22,z+.44,JPN.edge);
+  for(const side of [-1,1]){
+    g.box(.24,h+.48,.38,x+side*(w/2+.17),y-.2,z+.22,P.woodD);
+    g.box(.29,.11,.44,x+side*(w/2+.17),y+.21,z+.23,JPN.edge);
+  }
+  for(const a of [-1,1]){
+    const u=x+a*w*.4;
+    beam(g,[u,y-.69,z+.06],[u,y-.26,z+.47],.13,wood);
+    g.box(.15,.13,.8,u,y+h+.1,z+.39,wood);
+  }
+}
+
 // 神社的拜殿、拜铃、注连绳和纸垂，朝向参拜者。
 function shrine(b,x,y,z,angle=0) {
   b.at(x,y,z,angle);
@@ -155,8 +209,21 @@ function shrine(b,x,y,z,angle=0) {
   b.box(17,0.7,12.4,0,eave-1.18,0,JPN.lacquer);
   tiledRoof(b,eave,21,17,12,0.54,5,JPN.edge,JPN.wood,1.11,true);
   b.box(14,0.65,0.8,0,eave+4.91,0,JPN.gold);
-  const f=b.detail();
   const black=col(0x241f28), cream=col(0xf4dec0);
+  // 回廊侧窗和背殿的漆木立柱、镀金柱箍。
+  for(const side of [-1,1]){
+    const flank=b.detail(0,0,-1.3,side*Math.PI/2);
+    gardenScreen(flank,0,2.56,6.3,4.36,3.3,black,cream,8);
+    japanCanopy(flank,0,6.46,6.28,6.12,1.64,.46,JPN.tile);
+    for(const u of [-3.32,3.32]){
+      flank.box(.38,5.8,.46,u,1.13,6.31,JPN.lacquer);
+      for(const y of [1.22,6.27]) flank.box(.44,.21,.51,u,y,6.34,JPN.gold);
+    }
+  }
+  const rear=b.detail(0,0,0,Math.PI);
+  japanCanopy(rear,0,6.47,5.04,12.86,2.11,.49,JPN.tile);
+  for(const u of [-3.72,0,3.72]) gardenScreen(rear,u,2.52,5.05,2.75,3.21,black,cream);
+  const f=b.detail();
   for(let i=-14;i<=14;i++){
     const x=i*.7,lift=1.11*(x/10.5)**4;
     beam(f,[x*.8,eave-.94,5.18],[x,eave-.45+lift,8.31],.19,JPN.lacquer,.22);

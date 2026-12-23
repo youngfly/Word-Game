@@ -21,6 +21,10 @@ function touchesTriangle(x,z,r,p,i) {
 }
 
 function buildObstacleGrid(places, trees=[], extras=[]) {
+  return finishStages(buildObstacleStages(places,trees,extras));
+}
+
+function* buildObstacleStages(places, trees=[], extras=[]) {
   const cells=new Map(), size=5, key=(ix,iz)=>ix+iz*8192;
   const tile=v=>Math.floor(v/size);
   const p=places.p, upper=places.roofPoints||[], discs=trees.concat(extras);
@@ -34,8 +38,12 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
       index.get(k).push(id);
     }
   }
+  const batchSize=9*Math.max(1,Math.ceil(p.length/36));
   for(const points of [p,upper]) {
+    if(points===upper) yield [86,'检查屋顶与飞行通道'];
     for(let i=0;i<points.length;i+=9) {
+      if(points===p && i && i%batchSize===0)
+        yield [82+i/batchSize,'检查道路与建筑边界（'+(1+i/batchSize)+'/4）'];
       const x=points[i],u=points[i+3],v=points[i+6];
       const z=points[i+2],a=points[i+5],b=points[i+8];
       const x0=Math.min(x,u,v), z0=Math.min(z,a,b), x1=Math.max(x,u,v), z1=Math.max(z,a,b);

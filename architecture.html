@@ -180,6 +180,7 @@ const views = [
   ['karst','青溪入海口 · 翠屿湾',SEA_KARST.x-KARST.water.x,23,SEA_KARST.z-KARST.water.z,842,-1.42,.31],
   ['japan','天守阁',0,27,-42,112,0.33,0.16],
   ['japan','城下町 · 松风茶屋',23,4.5,184,20,-.14,.09],
+  ['japan','城下町 · 樱花街夜景',75,5,200,60,-1.54,.1],
   ['japan','城下町 · 杉玉酒藏',-54,4.6,183,19,.22,.14],
   ['japan','城下町 · 城下番所',-35,4,215,19,3.02,.13],
   ['japan','城下町 · 樱川钱汤',201,5,218,24,3.38,.18],
@@ -391,9 +392,9 @@ function draw() {
       scene.fog.far=radius+3700;
     }
     const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
-    const pearlNightView=views[select.selectedIndex][1]==='东方明珠塔 · 夜景灯光';
-    metroNight.value=pearlNightView?1:0;
-    previewSkyLight.intensity=pearlNightView?.08:.55;
+    const nightView=['东方明珠塔 · 夜景灯光','城下町 · 樱花街夜景'].includes(views[select.selectedIndex][1]);
+    metroNight.value=nightView?1:0;
+    previewSkyLight.intensity=nightView?.08:.55;
     const t=ms*0.001;
     if(key==='volcano'){
       volcano.update(t,Math.min(.1,t-lastStormFrame));
@@ -402,7 +403,7 @@ function draw() {
     const animateWind=(key==='metro' && distance<160) || (key==='desert' && views[select.selectedIndex][1].includes('绿洲')) || (key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
     jetboat.rider.visible=key==='jetboat';
     jetboat.sync(0,animateWind?t:0);
-    WIND.time.value=blowing||animateWind||pearlNightView?t:0;
+    WIND.time.value=blowing||animateWind||nightView?t:0;
     if(blowing) WIND.vector.value.set(7.2+0.9*Math.sin(t),2.4+Math.sin(t*0.61));
     else WIND.vector.value.set(0,0);
     sandstorm.update(Math.min(0.1,t-lastStormFrame),t,camera);
@@ -417,7 +418,7 @@ function draw() {
     applySandFog(scene.fog,1);
     if(blowing) scene.background.copy(scene.fog.color);
     sun.intensity=0.75*(1-SAND.haze*0.53);
-    if(pearlNightView){
+    if(nightView){
       sun.intensity=.045;
       scene.background.setHex(0x080d24);
       scene.fog.color.setHex(0x131e3b);
@@ -447,7 +448,7 @@ function draw() {
     const flowing=key==='wuling' || key==='terraces' || key==='spill' || key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[select.selectedIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
-    if (flowing || blowing || animateWind || pearlNightView || launch.active || key==='mosque' || key==='starlight' || key==='nuclear' || key==='northAirport') draw();
+    if (flowing || blowing || animateWind || nightView || launch.active || key==='mosque' || key==='starlight' || key==='nuclear' || key==='northAirport') draw();
   });
 }
 let airportViewStart=0,windFrame=0;

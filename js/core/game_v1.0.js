@@ -81,8 +81,13 @@ function createFreeLook(canvas, camera, enabled) {
 async function boot() {
   const $ = (id) => document.getElementById(id);
   const loading = $('loading');
-  function progress(percent,stage) {
+  // 生成阶段使用原有节点编号，给首次材质上传和五个预绘视角留出进度。
+  function progress(step,stage) {
+    const percent=Math.round((step<=92 ? step*70/92 : 70+(step-92)*30/8)*10)/10;
     $('loadingBar').value=percent;
+    $('loadingFill').style.transform='scaleX('+(percent/100)+')';
+    for(const item of loading.querySelectorAll('[data-phase]'))
+      item.classList.toggle('reached',step>=Number(item.dataset.phase));
     $('loadingPercent').textContent=percent+'%';
     $('loadingStage').textContent=stage;
     // 后台页可能收不到动画帧。让出主线程后继续生成，前台仍留一帧显示进度。
@@ -100,10 +105,10 @@ async function boot() {
         resolve();
       },150);
       frame=window.requestAnimationFrame(()=>{
-        frame=window.requestAnimationFrame(()=>{
-          clearTimeout(fallback);
-          resolve();
-        });
+        // 帧回调之后再开始计算，先让浏览器绘制本次进度。
+        const resume=()=>{clearTimeout(fallback);resolve();};
+        if(window.scheduler?.yield) window.scheduler.yield().then(resume);
+        else frame=window.requestAnimationFrame(resume);
       });
     });
   }
@@ -144,23 +149,28 @@ async function boot() {
   const terrain=await runStages(buildTerrainStages(scene));
   await progress(36,'铺设河湖与海洋');
   const water = buildWater(scene);
+  await progress(37,'填充镜湖与翡翠湖');
   const lakes = buildLakes(scene);
+  await progress(38,'连接河道与入海口');
   const river = buildRiver(scene);
   await progress(39,'生成天空与天气');
   const skyStart=scene.children.length;
   const sky = buildSky(scene);
+  await progress(40,'生成雨雪与雷暴');
   const snow = buildSnow(scene);
   const storm = buildStorm(scene);
   const weather = buildWeather(scene);
+  await progress(41,'模拟海风与沙尘');
   const marine = buildMarineWeather(scene,storm.thunder);
   const sandstorm = buildSandstorm(scene);
   await progress(42,'种植森林与草地');
   const atmosphere=scene.children.slice(skyStart);
-  const trees = buildTrees(scene,terrain);
+  const trees = await runStages(buildTreeStages(scene,terrain));
+  await progress(55,'铺开云层');
   const clouds = buildClouds(scene);
   await progress(56,'搭建城镇与地标');
   const firstBuilding=scene.children.length;
-  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian } = buildLandmarks(scene);
+  const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian } = await runStages(buildLandmarkStages(scene));
   await progress(78,'生成全岛建筑光影');
   installIslandLighting(places,scene.children.slice(firstBuilding),terrain.material);
   await progress(80,'布置灯光与载具');
@@ -169,6 +179,7 @@ async function boot() {
   const glow = GLOW.mesh(glowMat, false);
   glow.visible = false;
   scene.add(glow);
+  await progress(81,'布置船只与小飞机');
   const boats = buildBoats(scene);
   const lakeBoat = buildLakeBoat(scene);
   const { group, prop } = buildPlane(scene);
@@ -190,7 +201,9 @@ async function boot() {
     heli: { x: rw.x + 40, z: rw.z + 60, r: 6 },
     horse: { x: rw.x + 22, z: rw.z + 22, r: 2.2 },
   };
-  const grid = buildObstacleGrid(places, trees.obstacles);
+  await progress(82,'检查道路与建筑边界（1/4）');
+  const grid = await runStages(buildObstacleStages(places, trees.obstacles));
+  await progress(87,'组装可驾驶载具');
   const car = createCar(scene, grid, { x: rw.x + 26, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);
   const moto = createMoto(scene, grid, { x: rw.x + 36, z: rw.z + 40, yaw: Math.PI }, [blockers.plane, blockers.car, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);
   const ship = createShip(scene, grid, { x: dockX, z: dockZ, yaw: hb.ang }, [blockers.jetboat]);
@@ -206,14 +219,16 @@ async function boot() {
     blockers[id].active = false;
     craft.group.visible = false;
   }
-  await progress(88,'创建角色与地图');
+  await progress(88,'创建角色与服装');
   // 镜湖新城西侧住宅街，沿街望向城区。
   const home = { x: SITE.metro.x - 485, z: SITE.metro.z + 12, yaw: 0.42 };
   const walker = createWalker(scene, grid, home, Object.values(blockers));
+  await progress(89,'绘制全岛地图');
   const worldMap=createWorldMap(grid,$('map'),$('mini'),travel);
+  await progress(90,'准备滑雪与雪崩效果');
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
-  await progress(96,'准备图鉴与操控');
+  await progress(91,'准备图鉴与操控');
   let vehicle = null;   // null 步行 / plane 小飞机 / car 小汽车 / moto 摩托车 / ship 轮船 / jetboat 摩托快艇 / heli 直升机 / horse 马
   const vehicles={board,moto,ship,jetboat,horse,car};
   const boostView=createBoostView(camera);
@@ -1153,6 +1168,7 @@ async function boot() {
   follow.position.copy(camera.position);
   follow.quaternion.copy(camera.quaternion);
   // 在加载页预绘主街和园林，避免进入新区时集中上传细部网格。
+  await progress(92,'准备环境反射与后期光影');
   const islandFilm=createIslandFilm(renderer,camera);
   // 小裁剪区保留正常的视锥和着色器，原相机、位置、时间与天气保持不变。
   if(renderer.setScissorTest) {
@@ -1164,9 +1180,8 @@ async function boot() {
       renderer.setScissor(0,0,8,8);
       renderer.setScissorTest(true);
       glow.visible=true;
-      for(const [stage,site,x,z] of [[97,city,0,360],[98,city,-360,0],
-          [99,SITE.garden,0,245],[99,SITE.japan,0,195],[99,SITE.japan,-56,-165]]) {
-        await progress(stage,'预加载'+site.name);
+      for(const [stage,site,x,z,label] of [[93,city,0,360,'镜湖南街'],[97,city,-360,0,'镜湖西街'],
+          [98,SITE.garden,0,245,'中式园林'],[98.8,SITE.japan,0,195,'日式庭园'],[99.4,SITE.japan,-56,-165,'天守阁']]) {
         probe.position.set(site.x+x,site.h+(site===city?96:58),site.z+z);
         probe.lookAt(site.x,site.h+(site===city?80:18),site.z);
         // 祈年殿和近景树木按视距切换，预热时也要选到实际使用的模型。
@@ -1174,17 +1189,42 @@ async function boot() {
           qiniandian.update(probe.position);
           trees.update(probe.position,grid);
         }
-        islandFilm.begin(probe,true);
-        renderer.render(scene,probe);
-        islandFilm.finish();
+        if(stage===93) {
+          // 首次预绘需要上传全岛网格。仅切分可绘制对象，保留每批相同的灯光和父子关系。
+          const batches=Array.from({length:8},()=>[]);
+          let i=0;
+          scene.traverseVisible(obj=>{
+            if(obj.geometry && obj.material && obj.layers.test(probe.layers))
+              batches[i++%batches.length].push([obj,obj.layers.mask]);
+          });
+          try {
+            for(const batch of batches) for(const [obj] of batch) obj.layers.mask=0;
+            for(const [n,batch] of batches.entries()){
+              await progress(stage+n*.5,'预绘镜湖南街（'+(n+1)+'/8）');
+              for(const [obj,mask] of batch) obj.layers.mask=mask;
+              islandFilm.begin(probe,true);
+              renderer.render(scene,probe);
+              islandFilm.finish();
+              for(const [obj] of batch) obj.layers.mask=0;
+            }
+          } finally {
+            for(const batch of batches) for(const [obj,mask] of batch) obj.layers.mask=mask;
+          }
+        } else {
+          await progress(stage,'预加载'+label);
+          islandFilm.begin(probe,true);
+          renderer.render(scene,probe);
+          islandFilm.finish();
+        }
       }
     } finally {
       renderer.setScissor(rect);
       renderer.setScissorTest(scissor);
       glow.visible=visible;
-      qiniandian.update(follow.position);
-      trees.update(camera.position,grid);
     }
+    await progress(99.8,'呈现镜湖住宅街');
+    update(0);
+    renderWorld();
   }
   await progress(100,'世界已就绪');
   loading.classList.add('hidden');
@@ -1203,6 +1243,10 @@ async function boot() {
     else if (bag.visible) { /* 图鉴打开：暂停 */ }
     else update(dt);
     if (!watching && (worldMap.visible || bag.visible)) view.update(dt,focusPos(),0);
+    renderWorld();
+  });
+
+  function renderWorld() {
     for (const mesh of buildingDetails) {
       const bounds = mesh.geometry.boundingSphere;
       mesh.visible = camera.position.distanceTo(bounds.center) < bounds.radius + 650;
@@ -1213,7 +1257,7 @@ async function boot() {
     renderer.render(scene, camera);
     islandFilm.finish();
     boostView.draw(renderer);
-  });
+  }
 }
 
 // 先让“正在生成世界”显示出来，再开始搭建

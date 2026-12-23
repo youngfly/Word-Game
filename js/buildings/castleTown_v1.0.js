@@ -1,7 +1,103 @@
 /* 云端漫游 v1.0 · 天守阁城下町 */
 'use strict';
 
+// 合批绘制背光窗纸、提灯和门前投光，不给每户单独添加场景光源。
+function townWindowLights(scene,s) {
+  const pos=[],uv=[],params=[],rng=mulberry32(93257);
+  function home(x,z,angle,i,shop,w,two,upper) {
+    const sn=Math.sin(angle),cs=Math.cos(angle);
+    const power=shop ? .91+.09*rng() : i%5===1 ? .12 : .54+.34*rng();
+    const start=(shop ? .02 : .12)+rng()*.36,warm=rng();
+    function vertex(u,y,v,a,b,kind,gain) {
+      pos.push(x+cs*u+sn*v,y,z+cs*v-sn*u);
+      uv.push(a,b);
+      params.push(kind,gain,start,warm);
+    }
+    function pane(u,y,v,width,height,gain,kind=0) {
+      for(const [a,b] of [[-1,0],[1,0],[1,1],[-1,0],[1,1],[-1,1]])
+        vertex(u+a*width/2,y+b*height,v,a,b,kind,gain);
+    }
+    for(const side of [-1,1]){
+      const span=w/2-1.68;
+      // 窗纸前、格栅后，保留木框及阳台的遮挡。
+      pane(side*(1.49+span/2),1.24,5.727,span-.28,3.6,power);
+      pane(side*.65,1.22,5.727,1.18,3.64,power*.82);
+      if(two) pane(side*w*.24,upper+1.28,5.726,w*.4-.25,3.57,rng()<.32?0:.42+.42*rng());
+      const lamp=shop?1:.42+power*.44;
+      pane(side*1.93,3.02,7.26,2.76,2.76,lamp,2);
+      const bulb=new GeoBuilder();
+      bulb.ball(.365,side*1.93,4.4,6.88,P.white,1,1.43,1,1);
+      for(let j=0;j<bulb.p.length;j+=3)
+        vertex(bulb.p[j],bulb.p[j+1],bulb.p[j+2],0,(bulb.p[j+1]-3.87)/1.06,3,lamp);
+    }
+    // 光斑分段贴合木台、门前空地、砂石路和石板街的不同高度。
+    const street=i<20?Math.abs(z-200):i<26?z-200:Math.abs(x)-180;
+    function patch(from,to,y) {
+      for(const [a,v] of [[-1,from],[1,from],[1,to],[-1,from],[1,to],[-1,to]])
+        vertex(a*(w*.51+(v-5.7)*.32),y,v,a,(v-5.7)/15,1,.12+power*.88);
+    }
+    patch(5.7,7.07,.458);
+    patch(7.07,street-10.5,.024);
+    patch(street-10.5,street-5.5,.078);
+    patch(street-5.5,20.7,.148);
+  }
+  function finish(){
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    geo.setAttribute('lightData',new THREE.Float32BufferAttribute(params,4));
+    const mat=new THREE.ShaderMaterial({
+      uniforms:{night:metroNight,wet:WIND.rain},
+      transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
+      vertexShader:`
+        attribute vec4 lightData;
+        uniform float night;
+        varying vec2 coord;
+        varying vec3 lamp;
+        void main(){
+          vec4 eye=modelViewMatrix*vec4(position,1.);
+          float fade=1.-smoothstep(240.,690.,length(eye.xyz));
+          float on=smoothstep(lightData.z,lightData.z+.51,night);
+          coord=uv;
+          lamp=vec3(lightData.x,lightData.y*on*fade,lightData.w);
+          gl_Position=on*fade>0. ? projectionMatrix*eye : vec4(2.,2.,2.,1.);
+        }`,
+      fragmentShader:`
+        uniform float wet;
+        varying vec2 coord;
+        varying vec3 lamp;
+        void main(){
+          float x=coord.x,y=coord.y;
+          vec3 tint=mix(vec3(1.,.36,.075),vec3(1.,.72,.31),lamp.z);
+          float light=lamp.y;
+          if(lamp.x<.5){
+            light*=.96-.27*x*x-.36*(y-.5)*(y-.5);
+          }else if(lamp.x<1.5){
+            float lattice=smoothstep(.48,.98,cos(43.*x));
+            float glow=(1.-smoothstep(.42,1.,abs(x)))*(1.-smoothstep(.03,1.,y));
+            float shine=exp(-90.*pow(abs(abs(x)-.28),2.));
+            light*=glow*(.39-.16*lattice*(1.-y)+wet*.22*shine);
+          }else if(lamp.x<2.5){
+            light*=.42*pow(max(0.,1.-length(vec2(x,2.*y-1.))),2.);
+          }else{
+            tint=vec3(1.,.29,.038);
+            light*=.94-.1*cos(y*50.);
+          }
+          gl_FragColor=vec4(tint,light);
+          #include <encodings_fragment>
+        }`
+    });
+    mat.forceSinglePass=true;
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.position.set(s.x,s.h,s.z);
+    mesh.name='城下町 · 町屋窗灯与街面投光';
+    scene.add(mesh);
+  }
+  return {home,finish};
+}
+
 function buildCastleTown(b,s,scene) {
+  const lights=townWindowLights(scene,s);
   const timber=col(0x513329), cedar=col(0x874c32), plaster=col(0xfff3da);
   const tiles=[0x404959,0x515d69,0x3d5158,0x53505a].map(col);
   const curtains=[0x294d73,0xa83f36,0x437569,0x784866,0xbc793c].map(col);
@@ -13,6 +109,65 @@ function buildCastleTown(b,s,scene) {
     ['竹 林 书 店','#473435'],['夕 照 鱼 铺','#204861'],['城 下 番 所','#252c3b']
   ];
   const signs=streetLettering(scene,s,shops,'城下町 · 木匾');
+  const noren=new GeoBuilder();
+  const folds=[];
+  function curtain(x,z,angle,side,cloth,i) {
+    // 以挂杆为轴，褶皱和染色纹样共用网格，摆动时家纹不会脱离布面。
+    noren.at(s.x+x,s.h,s.z+z,angle);
+    const phase=i*2.13+side;
+    const point=(u,t)=>[side*.69+u,5.32-t*1.13,
+      6.52+(.041+.022*t)*Math.sin(14*u+phase)+.025*t*Math.cos(7*u)];
+    for(let j=0;j<12;j++) for(let k=0;k<5;k++){
+      const u=(j/12-.5)*1.3,v=u+1.3/12,t=k/5;
+      panel(noren,point(u,t),point(v,t),point(v,t+.2),point(u,t+.2),cloth);
+      folds.push(u,t,angle,phase,v,t,angle,phase,v,t+.2,angle,phase,
+        u,t,angle,phase,v,t+.2,angle,phase,u,t+.2,angle,phase);
+    }
+  }
+  const iron=col(0x32363a),brass=col(0xc79b55),paper=col(0xe6ce9f);
+  // 顺着两种切妻的坡面铺筒瓦，脊端收口，檐底露出椽头。
+  function pitchedTiles(g,front,w,h,rise,roof,wood){
+    const extent=front?w/2+1:6.58,half=front?6.7:w/2+1;
+    const low=h-(front?rise/(w/2):.39),high=h+rise;
+    const count=Math.ceil(half/.65);
+    for(const sign of [-1,1]){
+      const point=(u,t)=>{
+        const along=half*u,out=sign*extent*(1-t),y=lerp(low,high,t)+.18;
+        return front?[out,y,along]:[along,y,out];
+      };
+      roofCourses(g,point,count,roof,P.roofGray);
+      for(let j=0;j<count;j++){
+        const u=(2*j+1)/count-1;
+        const p=point(u,0),q=point(u,.19);
+        p[1]-=.51;q[1]-=.46;
+        beam(g,p,q,.16,wood,.2);
+      }
+      const cap=front?[0,high+.22,sign*(half+.12)]:[sign*(half+.13),high+.26,0];
+      g.ball(.32,...cap,P.roofGray,1,1.32,1,0);
+      for(const side of [-1,1]){
+        const p=point(side,0),q=point(side,1);
+        p[1]-=.12;q[1]-=.12;
+        beam(g,p,q,.24,wood,.37);
+        p[1]+=.24;q[1]+=.24;
+        beam(g,p,q,.28,roof,.13);
+      }
+    }
+  }
+  // 用窄面片拼护墙板和石脚，避免每块木板都生成六面实体。
+  function siding(g,w,z,wood,seed){
+    const count=Math.ceil(w/.48);
+    const tones=[.68,.81,.93,1.08].map(k=>wood.clone().multiplyScalar(k));
+    for(let n=0;n<count;n++){
+      const l=w*(n/count-.5),r=l+w/count-.018;
+      panel(g,[l,.55,z],[r,.55,z],[r,1.76,z],[l,1.76,z],tones[(seed+n*3+(n%3))%4]);
+    }
+    g.box(w,.12,.19,0,1.76,z,wood);
+    const blocks=Math.ceil(w/1.35);
+    for(let n=0;n<blocks;n++){
+      const l=w*(n/blocks-.5),r=l+w/blocks-.045;
+      panel(g,[l,0,z+.17],[r,0,z+.17],[r,.37,z+.17],[l,.37,z+.17],n%3?P.stone:P.stoneD);
+    }
+  }
   // 每组五栋从南桥向外排列，河街按由北到南的顺序布置。
   const lots=[
     2,8,null,7,null, 0,1,6,null,3,
@@ -27,6 +182,7 @@ function buildCastleTown(b,s,scene) {
     const two=shop?[3,5,6,9].includes(kind):i%3!==0;
     const w=[13,14,11,15,12][i%5], half=w/2;
     const upper=.42+JPN.floorHeight;
+    lights.home(x,z,angle,i,shop,w,two,upper);
     const h=upper+(two?JPN.floorHeight:0);
     const hip=shop?[0,3,11].includes(kind):i%4===0;
     const front=shop?[4,7,8].includes(kind):i%4===1;
@@ -34,7 +190,7 @@ function buildCastleTown(b,s,scene) {
     const cloth=shop?col(parseInt(shops[kind][1].slice(1),16)):curtains[(i+Math.floor(i/5))%5];
     const wood=i%3?timber:cedar, wall=kind===8?P.wallWhite:kind===3||kind===7?P.woodL:[plaster,P.wallWhite,col(0xdeb488),col(0xcac6ac)][i%4];
     b.at(s.x+x,s.h,s.z+z,angle);
-    const top=b.overhead(), d=b.detail();
+    const top=b.overhead();
     b.box(w+.5,.6,11.4,0,-.18,0,curb);
     b.box(w,h-.42,11,0,.42,0,wall);
     b.box(w,.44,1.65,0,0,6.25,P.wood);
@@ -43,17 +199,32 @@ function buildCastleTown(b,s,scene) {
     if(two) b.box(w+.16,.3,11.16,0,upper-.3,0,wood);
     for(const a of [-1,1]) {
       for(const side of [-1,1]) b.box(.26,h,.26,a*(half-.1),0,side*5.48,wood);
-      for(const v of [-2.6,0,2.6]) d.box(.15,h-.45,.19,a*half,.45,v,wood);
-      d.box(.12,1.22,10.8,a*half,.45,0,wood);
-      for(let floor=0;floor<(two?2:1);floor++) {
-        const sill=2+floor*JPN.floorHeight;
-        d.box(2.3,2.85,.12,a*w*.24,sill,-5.55,timber);
-        for(let k=-2;k<=2;k++) d.box(.1,2.8,.12,a*w*.24+k*.4,sill+.02,-5.65,P.woodL);
+      const flank=b.detail(0,0,0,a*Math.PI/2);
+      siding(flank,11,half+.09,wood,i);
+      for(const u of [-5.25,-1.76,1.76,5.25])
+        flank.box(.21,h-.45,.23,u,.45,half+.08,wood);
+      for(let j=0;j<(two?2:1);j++){
+        const y=j*JPN.floorHeight;
+        const u=((i+j)%3-1)*3.5;
+        gardenScreen(flank,u,2.52+y,half,2.41,2.32,wood,paper,4);
+        flank.box(10.7,.18,.23,0,5.86+y,half+.08,wood);
+        if(j || shop) gardenScreen(flank,u===0?3.5:-u,2.52+y,half,2.41,2.32,wood,paper,4);
       }
     }
+    const back=b.detail(0,0,0,Math.PI);
+    siding(back,w,5.59,wood,i);
+    for(const a of [-1,1]){
+      for(let j=0;j<(two?2:1);j++)
+        gardenScreen(back,a*w*.26,2.49+j*JPN.floorHeight,5.5,w*.27,2.63,wood,paper,6);
+      back.box(.21,h-.5,.24,a*1.25,.5,5.57,wood);
+    }
+    back.box(2.32,4.55,.18,0,.44,5.55,wood);
+    for(let k=-3;k<=3;k++) back.box(.25,4.39,.12,k*.31,.52,5.67,k%2?cedar:wood);
+    back.box(.15,.57,.16,.79,2.24,5.77,iron);
+    const d=b.detail();
     // 山墙、切妻瓦顶、脊瓦与逐列瓦垄
     if(hip) {
-      tiledRoof(b,h,w+2.2,13.4,w*.52,.52,kind===3?3.4:2.8,roof,P.roofGray,.48);
+      tiledRoof(b,h,w+2.2,13.4,w*.52,.52,kind===3?3.4:2.8,roof,P.roofGray,.48,true);
     } else if(front) {
       const rise=kind===8?3.8:3.05;
       top.gable(w,rise,11,0,h,0,wall);
@@ -63,10 +234,10 @@ function buildCastleTown(b,s,scene) {
         // 梁沿斜坡放置，宽度沿屋脊展开。
         beam(top,[0,h+rise,0],[end,h-rise/half,0],13.4,roof,.32);
         beam(top,[0,h+rise,6.73],[end,h-rise/half,6.73],.24,wood,.4);
-        for(let j=-6;j<=6;j++) beam(d,[0,h+rise+.17,j],[end,h-rise/half+.17,j],.12,P.roofGray);
         for(let j=1;j<=3;j++) d.box(.16,rise*(1-j/4),.16,a*j*half/4,h,5.54,wood);
       }
       top.box(.24,rise,.22,0,h,5.54,wood);
+      pitchedTiles(d,true,w,h,rise,roof,wood);
     } else {
     top.gable(11,2.2,w,0,h,0,wall,Math.PI/2);
     top.box(w+2.45,.36,.48,0,h+2.31,0,roof);
@@ -74,12 +245,24 @@ function buildCastleTown(b,s,scene) {
       beam(top,[0,h+2.24,0],[0,h-.39,a*6.58],w+2,roof,.32);
       top.box(w+2.12,.23,.21,0,h-.59,a*6.54,wood);
       d.box(.2,2.1,.18,a*half,h,0,wood);
-      for(let k=-half-.8;k<=half+.8;k+=.61)
-        beam(d,[k,h+2.41,0],[k,h-.22,a*6.58],.09,P.roofGray,.085);
     }
+    pitchedTiles(d,false,w,h,2.24,roof,wood);
     }
     beam(top,[0,6.16,5.42],[0,5.54,7.58],w+.68,roof,.18);
     top.box(w+.72,.15,.22,0,5.39,7.5,wood);
+    // 瓦雨庇、出挑木托、铜皮雨槽与檐角落水管。
+    for(let u=-half;u<=half;u+=.56)
+      beam(d,[u,6.29,5.45],[u,5.67,7.58],.105,P.roofGray,.1);
+    for(const u of [-half+.35,-2.65,2.65,half-.35]){
+      beam(d,[u,4.98,5.9],[u,5.45,7.39],.17,wood,.22);
+      d.box(.27,.23,.32,u,5.21,7.37,cedar);
+    }
+    const pipe=(i%2?1:-1)*(half+.17);
+    d.box(w+.5,.16,.21,0,5.42,7.65,iron);
+    d.cyl(.115,.115,4.75,pipe,.2,5.96,iron,7);
+    beam(d,[pipe,4.89,5.96],[pipe,5.48,7.65],.19,iron);
+    for(const y of [.8,3.95]) d.box(.3,.12,.51,pipe,y,5.81,brass);
+    for(let k=0;k<5;k++) d.box(w-.1,.035,.29,0,.44,5.68+k*.31,k%2?wood:cedar);
     // 通长格子窗、二层出格子和小阳台
     for(const side of [-1,1]) {
       const span=half-1.68, u=side*(1.49+span/2);
@@ -107,11 +290,12 @@ function buildCastleTown(b,s,scene) {
     for(let k=-1;k<=1;k+=2) {
       d.box(1.18,3.64,.12,k*.65,1.22,5.66,P.woodL);
       for(let j=-2;j<=2;j++) d.box(.07,3.62,.1,k*.65+j*.22,1.23,5.76,wood);
-      d.box(1.31,1.1,.07,k*.69,4.23,6.49,cloth);
-      d.ball(.21,k*.69,4.77,6.54,plaster,1,1,.12,1);
-      d.ball(.13,k*.69,4.77,6.56,cloth,1,1,.13,1);
+      curtain(x,z,angle,k,cloth,i);
       d.cyl(.12,.12,1.68,k*1.93,4.02,6.88,wood,8);
       d.ball(.35,k*1.93,4.4,6.88,i%2?P.roofRed:P.lamp,1,1.43,1,1);
+      for(const y of [3.86,4.84]) d.cyl(.21,.21,.11,k*1.93,y,6.88,iron,8);
+      d.cyl(.045,.087,.26,k*1.93,3.62,6.88,brass,6);
+      d.box(.1,.54,.11,k*.17,2.42,5.86,brass);
     }
     d.box(3.1,.09,.09,0,5.32,6.49,P.woodL);
     if(shop) {
@@ -302,5 +486,31 @@ function buildCastleTown(b,s,scene) {
       stoneLantern(b,s.x-6+side*17,s.h,s.z+200+row*8);
     }
   }
+  lights.finish();
+  const dye=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  dye.onBeforeCompile=shader=>{
+    shader.uniforms.townTime=WIND.time;
+    shader.uniforms.townWind=WIND.vector;
+    shader.vertexShader='attribute vec4 fold; varying vec2 clothUV; uniform float townTime; uniform vec2 townWind;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        clothUV=fold.xy;
+        vec2 facing=vec2(sin(fold.z),cos(fold.z));
+        float breeze=sin(townTime*2.7+fold.w+fold.x*1.5)+.46*sin(townTime*4.1+fold.x*5.);
+        float swing=fold.y*fold.y*(.048*breeze+.21*clamp(dot(facing,townWind)*.18,-1.,1.));
+        transformed.xz+=facing*swing;
+        transformed.y+=swing*swing*.44;`);
+    shader.fragmentShader='varying vec2 clothUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+      `#include <color_fragment>
+        vec2 p=vec2(clothUV.x,(clothUV.y-.5)*1.13);
+        float seal=abs(length(p)-.205);
+        float petals=abs(length(p)-.091-.031*cos(5.*atan(p.y,p.x+.00001)));
+        float border=abs(abs(p.y)-.468);
+        float ink=1.-smoothstep(.014,.029,min(border,min(seal,petals)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.96,.85,.59),ink);`);
+  };
+  const drapes=noren.mesh(dye,false);
+  drapes.geometry.setAttribute('fold',new THREE.Float32BufferAttribute(folds,4));
+  drapes.name='城下町 · 家纹暖帘';
+  scene.add(drapes);
   signs.finish();
 }

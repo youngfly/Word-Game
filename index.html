@@ -21,13 +21,32 @@
       --bar-width: min(480px, 84vw);
       font-size: clamp(25px, 3.4vw, 34px); font-weight: 600; letter-spacing: 3px; color: #996d48;
     }
-    #loadingBar {
-      appearance: none; border: 0; width: var(--bar-width); height: clamp(14px, 1.7vw, 18px);
-      margin: 26px 0 14px; border-radius: 10px; overflow: hidden; background: #efdbc3;
+    #loadingBar { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    .load-track {
+      width: var(--bar-width); height: 14px; margin: 14px 0;
+      border-radius: 12px; overflow: hidden; background: #efdbc3;
     }
-    #loadingBar::-webkit-progress-bar { background: #efdbc3; }
-    #loadingBar::-webkit-progress-value { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
-    #loadingBar::-moz-progress-bar { background: linear-gradient(90deg,#ffb65c,#f2703f); border-radius: 10px; }
+    #loadingFill {
+      height: 100%; transform-origin: left; transform: scaleX(0); overflow: hidden;
+      background: linear-gradient(90deg,#ffb65c,#ed6230); border-radius: inherit;
+      transition: transform .16s ease-out;
+    }
+    #loadingFill::after {
+      content: ""; display: block; height: 100%;
+      background: linear-gradient(110deg,transparent 30%,#fff7 50%,transparent 70%);
+      animation: load-glint 1.8s infinite;
+    }
+    @keyframes load-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    .load-phases {
+      display:flex; justify-content:space-between; width:var(--bar-width);
+      margin-top:30px; font-size:clamp(12px,2vw,15px); letter-spacing:1px; color:#98795f;
+    }
+    .load-phases .reached { color:#b6451e; }
+    #loadingBar[value="100"] + .load-track #loadingFill { transition:none; }
+    @media (prefers-reduced-motion: reduce) {
+      #loadingFill { transition:none; }
+      #loadingFill::after { animation:none; display:none; }
+    }
     #loading small {
       display: flex; justify-content: space-between; gap: 12px; width: var(--bar-width);
       color: #896345; font-size: clamp(16px, 2vw, 20px); font-weight: 500; letter-spacing: 1px; font-variant-numeric: tabular-nums;
@@ -247,7 +266,13 @@
 <body>
   <div id="loading">
     <label for="loadingBar">正在生成世界…</label>
+    <div class="load-phases" aria-hidden="true">
+      <span data-phase="0" class="reached">地形</span><span data-phase="25">地表</span>
+      <span data-phase="42">植被</span><span data-phase="56">建筑</span>
+      <span data-phase="80">交互</span><span data-phase="92">光影</span>
+    </div>
     <progress id="loadingBar" max="100" value="0"></progress>
+    <div class="load-track" aria-hidden="true"><div id="loadingFill"></div></div>
     <small><span id="loadingStage" role="status">读取游戏脚本</span><span id="loadingPercent">0%</span></small>
   </div>
 

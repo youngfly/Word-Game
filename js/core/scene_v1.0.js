@@ -646,12 +646,16 @@ function* buildTerrainStages(scene) {
   scene.add(mesh);
   yield [34,'细化山脊与岩层'];
   buildPeakSurface(scene,peakLand,mesh.material,'青溪峰林 · 溶蚀山脊');
+  yield [34.2,'塑造五彩池与瀑布河谷'];
   buildPeakSurface(scene,terraces,mesh.material,'五彩池 · 钙华滩');
   buildPeakSurface(scene,rainbowGrid,mesh.material,'五彩大瀑布 · 河谷');
+  yield [34.4,'雕刻武陵砂岩石柱'];
   buildPeakSurface(scene,wulingGrid,mesh.material,'武陵峰林 · 砂岩石柱');
+  yield [34.6,'塑造海蚀孤峰与冰蚀岩壁'];
   buildPeakSurface(scene,peakBay,mesh.material,'翠屿湾 · 海蚀孤峰');
   buildPeakSurface(scene,fjordGrid,mesh.material,'云霁峡湾 · 冰蚀岩壁');
   const basalt=volcanicMaterial(mesh.material);
+  yield [34.8,'铺设火山玄武岩'];
   volcanicTiles.forEach((tile,i)=>buildPeakSurface(scene,tile,basalt,'火山岛 · 地形 '+i));
   yield [35,'铺设道路'];
   buildRoads(scene);
@@ -690,6 +694,21 @@ function pavementIndex(scene){
   pavementByScene.set(scene,index);
   return index;
 }
+
+// 共用道路积水量。噪声固定在世界坐标，水位变化时水洼沿同一条岸线涨落。
+const roadWater={value:0};
+const puddleShader=`
+  uniform sampler2D roadNoise;
+  uniform float waterLevelRoad;
+  float puddleCover(vec2 worldXZ,float retention,float distanceToEye){
+    vec2 uv=worldXZ*vec2(.034,.042);
+    vec2 low=texture2D(roadNoise,uv).gb;
+    float basin=dot(low,vec2(.55,.29))+.16*texture2D(roadNoise,uv.yx*4.7).g;
+    float level=.17+.325*waterLevelRoad+retention;
+    return (1.-smoothstep(level-.018,level+.018,basin))
+      *smoothstep(.04,.35,waterLevelRoad)*(1.-smoothstep(60.,155.,distanceToEye));
+  }
+`;
 
 function buildRoads(scene) {
   const b = new GeoBuilder();
@@ -853,12 +872,33 @@ function buildRoads(scene) {
     pavingShader(shader);
     shader.uniforms.gravelMap=SAND.noise;
     shader.uniforms.roadRain=WIND.rain;
-    shader.fragmentShader='uniform sampler2D gravelMap; uniform float roadRain;\n'+
+    Object.assign(shader.uniforms,{roadNoise:SAND.noise,waterLevelRoad:roadWater,roadSky:waterSky,
+      cityHeights:metroEnvironment,cityOrigin:metroOrigin,roadNight:metroNight});
+    shader.vertexShader='attribute float roadBed; varying vec2 roadInfo;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>','#include <project_vertex>\nroadInfo=vec2(roadBed,position.y);');
+    shader.fragmentShader=metroReflection+puddleShader+
+      'uniform sampler2D gravelMap; uniform float roadRain,roadNight; uniform vec3 roadSky; varying vec2 roadInfo;\n'+
       shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         vec3 aggregate=texture2D(gravelMap,tilePos.xy*.107).rgb-.5;
         float stains=texture2D(gravelMap,tilePos.xy*.018).g-.5;
         float wear=aggregate.r*.34+aggregate.g*.42+stains*.57;
-        diffuseColor.rgb*=1.+wear*mix(1.,.32,tilePos.z)-roadRain*(.22-.15*stains);`);
+        diffuseColor.rgb*=1.+wear*mix(1.,.32,tilePos.z)-max(roadRain,waterLevelRoad)*(.22-.15*stains);`)
+      .replace('#include <output_fragment>',`
+        float pool=0.;
+        if(waterLevelRoad>.04 && roadInfo.x>.5 && length(vViewPosition)<155.){
+          vec3 upFace=inverseTransformDirection(normal,viewMatrix);
+          float flatness=smoothstep(.98,.999,abs(upFace.y));
+          pool=puddleCover(tilePos.xy,-.022,length(vViewPosition))*flatness;
+          if(pool>.001){
+            vec3 ray=reflect(inverseTransformDirection(-normalize(vViewPosition),viewMatrix),vec3(0.,1.,0.));
+            vec3 local=vec3(tilePos.x,roadInfo.y,tilePos.y)-cityOrigin;
+            vec3 env=roadSky;
+            if(max(abs(local.x),abs(local.z))<820.) env=cityReflection(local,ray,roadSky,roadNight,0.);
+            outgoingLight=mix(outgoingLight,outgoingLight*.34+env*.49,pool);
+          }
+        }
+        #include <output_fragment>
+        gl_FragColor.a=1.-.8*pool;`);
   };
   mat.polygonOffset=true; mat.polygonOffsetFactor=-1; mat.polygonOffsetUnits=-1;
   const roads=b.mesh(mat,false);
@@ -868,6 +908,10 @@ function buildRoads(scene) {
   const marks=new Float32Array(b.p.length/3);
   for(const [start,end] of stoneRanges) marks.fill(1,start,end);
   roads.geometry.setAttribute('stonePaving',new THREE.BufferAttribute(marks,1));
+  // 田垄和作物与道路合批，不参与路面积水。
+  const bed=new Float32Array(marks.length).fill(1);
+  bed.fill(0,endPaths/3,startRoads/3);
+  roads.geometry.setAttribute('roadBed',new THREE.BufferAttribute(bed,1));
   roads.name='道路与参道';
   scene.add(roads);
 }
@@ -2605,6 +2649,10 @@ function buildWeather(scene, random=Math.random) {
         }
         const span=Math.min(climateDt,remaining);
         wet=lerp(wet,target,1-Math.exp(-span*0.43));
+        const rain=Math.max(wet,marine?.rain||0);
+        const level=Math.min(1,rain*1.19);
+        const rate=level>roadWater.value ? .32 : .055;
+        roadWater.value=lerp(roadWater.value,level,1-Math.exp(-span*rate));
         remaining-=span;
         climateDt-=span;
       }
@@ -3387,9 +3435,14 @@ function wulingPine(simple) {
 }
 
 function buildTrees(scene,terrain) {
+  return finishStages(buildTreeStages(scene,terrain));
+}
+
+function* buildTreeStages(scene,terrain) {
   const rng = mulberry32(20261208);
   const pines = [], rounds = [], palms = [], jungles = [], bushes = [];
   let tries = 0;
+  const forestBatch=Math.ceil(11600*WORLD_SCALE**2/5);
   while (pines.length + rounds.length < 11600*WORLD_SCALE**2 && tries++ < 320000*WORLD_SCALE**2) {
     const x = (rng() * 2 - 1) * 2790*WORLD_SCALE, z = (rng() * 2 - 1) * 2790*WORLD_SCALE;
     const h = getHeight(x, z);
@@ -3401,8 +3454,12 @@ function buildTrees(scene,terrain) {
     if (rng() > smoothstep(0.33,0.74,forestDensity(x,z))*0.94 + 0.018) continue;
     const item = { x, y: h - 0.3, z, s: 0.75 + rng() * 0.65, ry: rng() * 6.283, tint: 0.82 + rng() * 0.25 };
     (h>46 || (x<0 && z<420*WORLD_SCALE && rng()<0.86) ? pines : rounds).push(item);
+    const count=pines.length+rounds.length;
+    if(count%forestBatch===0 && count<5*forestBatch)
+      yield [42+count/forestBatch,'种植山林与阔叶林（'+(1+count/forestBatch)+'/5）'];
   }
   tries = 0;
+  yield [47,'种植海岸棕榈'];
   while (palms.length < 380*WORLD_SCALE**2 && tries++ < 110000*WORLD_SCALE**2) {
     const x = (rng() * 2 - 1) * 2790*WORLD_SCALE, z = (rng() * 2 - 1) * 2790*WORLD_SCALE;
     const h = getHeight(x, z);
@@ -3451,6 +3508,7 @@ function buildTrees(scene,terrain) {
   }
   // 热带雨林：高大乔木 + 灌木，密度远高于普通森林
   tries = 0;
+  yield [48,'布置热带雨林'];
   while (jungles.length < 1900*WORLD_SCALE**2 && tries++ < 88000*WORLD_SCALE**2) {
     const a = rng() * 6.283, d = Math.sqrt(rng()) * JUNGLE.r * 1.15;
     const x = JUNGLE.x + Math.sin(a) * d, z = JUNGLE.z + Math.cos(a) * d;
@@ -3464,6 +3522,7 @@ function buildTrees(scene,terrain) {
       if (bh > 3 && riverDist(bx, bz) > RIVER_HW + 8) bushes.push({ x: bx, y: bh - 0.3, z: bz, s: 0.9 + rng() * 1.1, ry: rng() * 6.283, tint: 0.85 + rng() * 0.25 });
     }
   }
+  yield [49,'种植草原金合欢'];
   const acacias=[];
   for (let i=0;i<1350*WORLD_SCALE**2;i++) {
     const x=SAVANNA.x+(rng()*2-1)*SAVANNA.rx, z=SAVANNA.z+(rng()*2-1)*SAVANNA.rz;
@@ -3482,6 +3541,7 @@ function buildTrees(scene,terrain) {
   const broadSilhouette = new GeoBuilder().ball(3.9,0,5.7,0,P.leaf,1,1,1,0).geometry();
   const canopy = new GeoBuilder().ball(7.8,0,11,0,col(0x2f7d3a),1,0.63,1,0).geometry();
   scatter(scene,geos.acacia,mat,acacias,lod,geos.acacia);
+  yield [50,'划分林带与树种'];
   // 保留原来的碰撞点和随机序列，依水系、区域及海拔分群。
   const stands={birch:[],cherry:[],willow:[],cypress:[],pine:[],round:[]};
   for(const list of [pines,rounds]) for(const it of list) {
@@ -3518,6 +3578,7 @@ function buildTrees(scene,terrain) {
     (bank?stands.willow:stands.round).push(tree);
     rounds.push(tree);
   }
+  yield [51,'点缀岩壁与山谷植被'];
   // 海蚀崖脚留出裸岩，灌木沿岩缝向上聚集，峰顶覆盖较密。
   for(const [cx,cz,rx,rz,top] of SEA_KARST.peaks) {
     for(let i=0;i<220;i++) {
@@ -3570,6 +3631,7 @@ function buildTrees(scene,terrain) {
   scatter(scene,scrub,mat,shrubs,lod,scrub);
   const blossom=new GeoBuilder().ball(4,0,5.6,0,col(0xf6b6bd),1,0.72,1,0).geometry();
   const spire=new GeoBuilder().cone(2.1,13,0,1,0,col(0x225c44),6).geometry();
+  yield [52,'生成远近树冠'];
   for(const [species,items] of Object.entries(stands)) {
     const far={pine:pineSilhouette,cherry:blossom,cypress:spire}[species] || broadSilhouette;
     scatter(scene,geos[species],mat,items,lod,far);
@@ -3583,7 +3645,9 @@ function buildTrees(scene,terrain) {
 
   const grassMat=windBend(mat.clone(),true);
   grassMat.side=THREE.DoubleSide;
+  yield [53,'铺设草地与野花'];
   const updateGrass=buildMeadow(scene,terrain,grassMat);
+  yield [54,'记录植物观察点'];
   // 只保留每类的一个观察点，优先选择便于步行接近的平缓地面。
   const plantSamples={};
   for(const [kind,items] of Object.entries({...stands,palm:palms,jungle:jungles,bush:bushes,acacia:acacias})) {
