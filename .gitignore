@@ -9,6 +9,9 @@ blender/
 # 本地测试脚本
 /tests/
 
+# 根目录的场景审查截图（before/after 对比图），只留本地
+/*.png
+
 # macOS 系统垃圾文件
 .DS_Store
 ._*

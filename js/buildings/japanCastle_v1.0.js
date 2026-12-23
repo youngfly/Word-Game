@@ -214,11 +214,16 @@ function teaGardenDoors(scene,b,frame){
     frame.box(10.68,.12,.48,0,y,4.19,JPN.wood);
     for(const z of [4.11,4.245]) frame.box(10.39,.027,.037,0,y+.117,z,JPN.edge);
   }
-  const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:64});
+  scene.add(glass.mesh(gardenGlassMaterial(1),false));
+}
+
+// 町屋已有独立的逐户窗灯，夜色中只保留暗淡的玻璃底色。
+function gardenGlassMaterial(lampGain){
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:64,side:THREE.DoubleSide});
   mat.customProgramCacheKey=()=>'tea-garden-glass';
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{gardenNoise:SAND.noise,gardenSky:waterSky,gardenNight:metroNight});
-    shader.fragmentShader='uniform sampler2D gardenNoise;uniform vec3 gardenSky;uniform float gardenNight;\n'+
+    Object.assign(shader.uniforms,{gardenNoise:SAND.noise,gardenSky:waterSky,gardenNight:metroNight,gardenLamp:{value:lampGain}});
+    shader.fragmentShader='uniform sampler2D gardenNoise;uniform vec3 gardenSky;uniform float gardenNight,gardenLamp;\n'+
       shader.fragmentShader.replace('#include <output_fragment>',`
         vec3 eye=normalize(vViewPosition);
         vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
@@ -227,10 +232,10 @@ function teaGardenDoors(scene,b,frame){
         vec3 leaf=mix(vec3(.018,.048,.033),vec3(.41,.54,.16),smoothstep(.31,.73,hedge));
         float openSky=smoothstep(.12,.35,ray.y+hedge*.43-.22);
         vec3 garden=mix(leaf,gardenSky,openSky)*(.43+.47*pow(1.-abs(dot(eye,normal)),2.));
-        outgoingLight=diffuseColor.rgb*mix(garden,vec3(.79,.41,.135),gardenNight)+outgoingLight*.08;
+        outgoingLight=diffuseColor.rgb*mix(garden,vec3(.79,.41,.135)*gardenLamp,gardenNight)+outgoingLight*.08;
         #include <output_fragment>`);
   };
-  scene.add(glass.mesh(mat,false));
+  return mat;
 }
 
 function buildJapan(b, s, scene) {

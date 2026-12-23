@@ -98,7 +98,8 @@ function townWindowLights(scene,s) {
 
 function buildCastleTown(b,s,scene) {
   const lights=townWindowLights(scene,s);
-  const timber=col(0x513329), cedar=col(0x874c32), plaster=col(0xfff3da);
+  const timber=col(0x422e25), cedar=col(0x693e2b), plaster=col(0xfff3da);
+  const windows=new GeoBuilder();
   const tiles=[0x404959,0x515d69,0x3d5158,0x53505a].map(col);
   const curtains=[0x294d73,0xa83f36,0x437569,0x784866,0xbc793c].map(col);
   const gravel=col(0xd9c5a4), curb=col(0xa69d8c);
@@ -322,6 +323,7 @@ function buildCastleTown(b,s,scene) {
     const cloth=shop?col(parseInt(shops[kind][1].slice(1),16)):curtains[(i+Math.floor(i/5))%5];
     const wood=[timber,P.woodD,cedar,JPN.wood][i%4], wall=kind===8?P.wallWhite:kind===3||kind===7?P.woodL:[plaster,P.wallWhite,col(0xdeb488),col(0xcac6ac)][i%4];
     const gallery=kind===3 || kind===0 || (!shop && i%3===1);
+    if(gallery) windows.at(s.x+x,s.h,s.z+z,angle);
     const louver=two && !gallery && (i%2===0 || kind===6);
     b.at(s.x+x,s.h,s.z+z,angle);
     const top=b.overhead();
@@ -406,11 +408,11 @@ function buildCastleTown(b,s,scene) {
     for(const side of [-1,1]) {
       const span=half-1.68, u=side*(1.49+span/2);
       d.box(span,4.84,.18,u,.5,5.55,wood);
-      if(gallery) d.box(span-.28,3.6,.1,u,1.24,5.67,P.glass);
+      if(gallery) japanBay(windows,u,1.24,5.72,span-.28,3.6,P.white,.42);
       else japanBay(d,u,1.24,5.711,span-.28,3.6,shop?paper:P.wallCream,.38);
       if(gallery){
         slidingBay(d,u,.62,span-.22,4.17,wood);
-        japanBay(d,u,.72,5.744,span-.3,.49,P.glass);
+        japanBay(windows,u,.72,5.72,span-.3,.49,P.white,.83);
       }else{
         const group=shop?3:4;
         const bars=Math.round((span-.26)/.24/group)*group+1;
@@ -434,7 +436,7 @@ function buildCastleTown(b,s,scene) {
         const cx=side*w*.24;
         d.box(.19,JPN.floorHeight,.21,side*(half-.42),upper,5.54,wood);
         d.box(w*.4,3.82,.18,cx,upper+1.15,5.55,wood);
-        if(gallery) d.box(w*.4-.25,3.57,.1,cx,upper+1.28,5.67,P.glass);
+        if(gallery) japanBay(windows,cx,upper+1.28,5.72,w*.4-.25,3.57,P.white,.36);
         else japanBay(d,cx,upper+1.28,5.711,w*.4-.25,3.57,louver?P.woodD:P.wallCream);
         const width=w*.4;
         if(louver){
@@ -674,6 +676,9 @@ function buildCastleTown(b,s,scene) {
     }
   }
   lights.finish();
+  const glazing=windows.mesh(gardenGlassMaterial(.035),false);
+  glazing.name='城下町 · 推拉窗庭影';
+  scene.add(glazing);
   const dye=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
   dye.onBeforeCompile=shader=>{
     shader.uniforms.townTime=WIND.time;
