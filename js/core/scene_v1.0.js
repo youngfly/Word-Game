@@ -236,7 +236,7 @@ function terrainColor(x, z, h, slope) {
     const dm = desertMask(x, z);
     if (dm > 0) {
       const dune = fbm(x * 0.018 + 9, z * 0.018 + 4, 2);
-      c = mix(c, mix([0.97, 0.85, 0.57], [0.87, 0.70, 0.42], dune), dm);
+      c = mix(c, mix([1, .813, .53], [.88, .592, .319], dune), dm);
     }
     // 热带雨林：更浓更深的绿
     const jm = jungleMask(x, z)*smoothstep(2,8,hr);
@@ -556,7 +556,7 @@ function* buildTerrainStages(scene) {
         float relief=.002*grit.r+.006*fleck.g;
         float moisture=clamp(groundRain*(.76-groundPatch.g)+vSand*(1.-smoothstep(.4,2.6,vRock.y)),0.,1.)*(1.-vCover.z);
         // 海岸潮带保留湿润反光，沙纹随距离平滑淡出。
-        relief+=vSand*(.003*fleck.r+.014*sin(dot(vRock.xz,vec2(6.32,4.74))+groundPatch.g*18.+fleck.g*3.));
+        relief+=sandRelief;
         // 钙华上的沉积带沿等高线生长，近看有多孔颗粒，远处淡出。
         if(abs(vRock.x-1280.)<345. && abs(vRock.z+2410.)<230.) {
           float lime=clamp(1.-dot(vCover,vec3(1.)),0.,1.);
@@ -3053,10 +3053,10 @@ function treeGeos() {
     round.ball(1.65, 2.1*x, 4.6 + i*0.46, 2.1*z, i === 2 ? P.leafL : col(0x478e46), 1, 0.88, 1, 0);
     pine.cone(1.25, 3.6, x*1.95, 1.65+i*0.45, z*1.95, i === 1 ? P.pineL : P.pine, 5, a);
   }
-  const birch=new CrownBuilder(), cherry=new CrownBuilder(), willow=new CrownBuilder(), cypress=new CrownBuilder();
+  const birch=new CrownBuilder(), mapleBase=new CrownBuilder(), willow=new CrownBuilder(), cypress=new CrownBuilder();
   const ivory=col(0xdfd8c2), leaf=col(0x80ad43), pink=col(0xf9b7bf), cedar=col(0x225c44);
   birch.cyl(0.13,0.39,9.5,0,0,0,ivory,8);
-  cherry.cyl(0.32,0.58,3.2,0,0,0,bark,7);
+  mapleBase.cyl(0.32,0.58,3.2,0,0,0,bark,7);
   willow.cyl(0.4,0.71,4.7,0,0,0,P.trunk,7);
   cypress.cyl(0.18,0.48,6,0,0,0,P.trunk,6);
   for(let i=0;i<9;i++) {
@@ -3067,12 +3067,12 @@ function treeGeos() {
     beam(birch,[0,y,0],[x*r,y+1.7,z*r],0.125,ivory);
     birch.ball(1.54,x*r,y+1.98,z*r,i%3?leaf:col(0xadca59),1,1.21,1,0);
     cypress.ball(1.64-i*0.105,x*0.27,3.1+i*1.21,z*0.27,i%2?cedar:P.pine,1,1.6+i*0.13,1,0);
-    // 分叉的老樱，内侧深粉，枝梢浅粉。
+    // 红枫的分枝和冠层，下方统一调整秋叶颜色。
     const h=4.4+i*0.35, w=3.4-i*0.24;
-    beam(cherry,[0,2.2,0],[x*w,h,z*w],0.37,bark);
-    beam(cherry,[x*w*0.7,h-0.86,z*w*0.7],[x*w-z,h+0.45,z*w+x],0.17,bark);
-    cherry.ball(2.18,x*w,h,z*w,i%2?pink:col(0xea909c),1,0.66,1,1);
-    cherry.ball(1.24,x*w-z,h+0.95,z*w+x,col(0xffd9d4),1,0.78,1,0);
+    beam(mapleBase,[0,2.2,0],[x*w,h,z*w],0.37,bark);
+    beam(mapleBase,[x*w*0.7,h-0.86,z*w*0.7],[x*w-z,h+0.45,z*w+x],0.17,bark);
+    mapleBase.ball(2.18,x*w,h,z*w,i%2?pink:col(0xea909c),1,0.66,1,1);
+    mapleBase.ball(1.24,x*w-z,h+0.95,z*w+x,col(0xffd9d4),1,0.78,1,0);
     beam(willow,[0,3.4,0],[x*2.8,6.4,z*2.8],0.29,bark);
     willow.ball(2.48,x*2.42,6.68+i%3*0.49,z*2.42,i%2?leaf:P.leaf,1,0.74,1,0);
     for(let k=0;k<3;k++) {
@@ -3084,7 +3084,7 @@ function treeGeos() {
     beam(pine,[0,3.2+i*0.43,0],[x*r*1.37,2.6+i*0.44,z*r*1.37],0.16,P.trunk);
     pine.cone(0.51*r,2.24,x*r*1.19,2.2+i*0.44,z*r*1.19,i%2?P.pine:P.pineL,5,a);
     round.ball(0.96,x*2.65,5.54+i%4*0.66,z*2.65,i%3?P.leaf:P.leafL,1,1,1,0);
-    if(i%2===0) for(const g of [round,pine,jungle,acacia,cherry,willow]) {
+    if(i%2===0) for(const g of [round,pine,jungle,acacia,mapleBase,willow]) {
       beam(g,[0,1.07,0],[1.34*x,0.1,1.34*z],0.35,P.trunk);
     }
   }
@@ -3120,12 +3120,12 @@ function treeGeos() {
       panel(bamboo,base,mid(1),tip,mid(-1),color);
     }
   }
-  const maple=cherry.geometry(), colors=maple.attributes.color;
+  const maple=mapleBase.geometry(), colors=maple.attributes.color;
   for(let i=0;i<colors.count;i++) if(colors.getX(i)>.25)
     colors.setXYZ(i,.92*colors.getX(i),.064+colors.getY(i)*.22,.023);
   const cane=bamboo.geometry();
   cane.setAttribute('leafFlex',new THREE.Float32BufferAttribute(flex,2));
-  return { bamboo:cane,maple,birch:birch.geometry(),cherry:cherry.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
+  return { bamboo:cane,maple,birch:birch.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
 }
 
 function palmTree(b, x, y, z, ry, h, distant=false) {
@@ -3629,11 +3629,11 @@ function* buildTreeStages(scene,terrain) {
   scatter(scene,wulingPine(false),mat,cliffPines,lod,wulingPine(true),310);
   const scrub=new GeoBuilder().ball(4.6,0,0,0,col(0x336c35),1,.83,1,0).geometry();
   scatter(scene,scrub,mat,shrubs,lod,scrub);
-  const blossom=new GeoBuilder().ball(4,0,5.6,0,col(0xf6b6bd),1,0.72,1,0).geometry();
   const spire=new GeoBuilder().cone(2.1,13,0,1,0,col(0x225c44),6).geometry();
   yield [52,'生成远近树冠'];
   for(const [species,items] of Object.entries(stands)) {
-    const far={pine:pineSilhouette,cherry:blossom,cypress:spire}[species] || broadSilhouette;
+    if(species==='cherry'){plantSakura(scene,species,items);continue;}
+    const far={pine:pineSilhouette,cypress:spire}[species] || broadSilhouette;
     scatter(scene,geos[species],mat,items,lod,far);
   }
   scatter(scene,geos.jungle,mat,jungles,lod,canopy);
@@ -3649,6 +3649,7 @@ function* buildTreeStages(scene,terrain) {
   const updateGrass=buildMeadow(scene,terrain,grassMat);
   yield [54,'记录植物观察点'];
   // 只保留每类的一个观察点，优先选择便于步行接近的平缓地面。
+  const lastTreeView=new THREE.Vector3();
   const plantSamples={};
   for(const [kind,items] of Object.entries({...stands,palm:palms,jungle:jungles,bush:bushes,acacia:acacias})) {
     plantSamples[kind]=items.find(p=>getSlope(p.x,p.z)<.12) || items[0];
@@ -3658,6 +3659,7 @@ function* buildTreeStages(scene,terrain) {
     geos,
     // 图鉴远程取景只切换树冠细节，不生成玩家脚下的草地。
     previewTrees(position) {
+      updateSakura(scene,position);
       const changed=[];
       for (const {mesh,near,far,sph} of lod) {
         const d=position.distanceTo(sph.center)-sph.radius;
@@ -3666,9 +3668,11 @@ function* buildTreeStages(scene,terrain) {
         mesh.visible=true;
         mesh.geometry=far && d>430?far:near;
       }
-      return ()=>{for(const [mesh,visible,geometry] of changed) Object.assign(mesh,{visible,geometry});};
+      return ()=>{updateSakura(scene,lastTreeView);for(const [mesh,visible,geometry] of changed) Object.assign(mesh,{visible,geometry});};
     },
     update(position,grid) {
+      lastTreeView.copy(position);
+      updateSakura(scene,position);
       updateGrass(position,grid);
       for (const {mesh,near,far,sph} of lod) {
         const d = position.distanceTo(sph.center)-sph.radius;

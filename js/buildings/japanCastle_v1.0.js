@@ -69,6 +69,7 @@ function tenshu(b, x, y, z, ry) {
     for (let i = 0; i < 4; i++) {
       const f = b.detail(0,yy,0,i*Math.PI/2);
       const width = i%2 ? d : w, depth = (i%2 ? w : d)/2;
+      japanBay(f,0,1.28,depth+.012,width-.39,h-2.21,WALL,.56);
       f.box(width+0.56,0.32,0.48,0,0.15,depth,ROOF_D);
       // 腰板、狭间、出桁和成排椽木。沿用本层标高，挑檐端头随屋角上翘。
       f.box(width+.39,.83,.31,0,.44,depth,JPN.wood);
@@ -90,6 +91,11 @@ function tenshu(b, x, y, z, ry) {
       for (let k = -1; k <= 1; k++) {
         if (!k && !i && yy < 10) continue;
         casement(f,k*width*0.31,h*0.32,depth,width*0.155,h*0.32,ROOF_D,4,false);
+        for(const side of [-1,1]){
+          const u=k*width*.31+side*(width*.0775+.12);
+          f.box(.15,h*.32+.22,.29,u,h*.32-.08,depth+.13,JPN.wood);
+          beam(f,[u,h*.64-.34,depth+.13],[u,h*.64+.16,depth+.67],.12,ROOF_D);
+        }
         f.box(width*.155+.54,.18,.82,k*width*.31,h*.64+.14,depth+.35,ROOF_D);
         f.box(width*.155+.54,.072,.85,k*width*.31,h*.64+.31,depth+.36,JPN.tile);
       }
@@ -292,6 +298,22 @@ function buildJapan(b, s, scene) {
   const rear=b.detail(0,0,0,Math.PI);
   for(const x of [-3.44,0,3.44]) gardenScreen(rear,x,2.03,4,2.64,3.1,JPN.wood,P.wallCream);
   const shoji=b.detail();
+  // 庭院侧通长缘廊。上段细木栏间，下方推拉门通往茶席。
+  for(let n=-4;n<=4;n++){
+    const x=n*1.15;
+    japanBay(shoji,x,5.14,4.04,1.11,1.27,P.wallCream);
+    for(let k=-2;k<=2;k++) shoji.box(.054,1.31,.12,x+k*.221,5.13,4.16,P.woodD);
+  }
+  for(const y of [5.02,6.39]) shoji.box(10.86,.14,.29,0,y,4.16,JPN.wood);
+  for(const side of [-1,1]){
+    shoji.box(.23,6.6,.26,side*2.12,.6,4.19,P.woodD);
+    beam(shoji,[side*6,5.89,5.13],[side*4.83,7.1,5.13],.17,P.woodD);
+    for(let i=0;i<5;i++){
+      shoji.box(1.43,.072,1.48,side*6.23,.61,i*1.5-3,P.woodD);
+      shoji.box(.31,.56,.32,side*6.68,.03,i*1.5-3,P.stoneD);
+    }
+    for(let i=0;i<3;i++) shoji.box(.58,5.45,.15,side*(5.17-i*.53),.72,-4.13,P.wood);
+  }
   for(let k=-11;k<=11;k++)
     shoji.box(.575,.047,1.42,k*.6,.6,4.76,k%3?JPN.wood:P.woodD);
   for(const k of [-1,1]){

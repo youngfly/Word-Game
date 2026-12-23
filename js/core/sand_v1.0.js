@@ -28,7 +28,67 @@ function sandTexture() {
   return tex;
 }
 
+// 只在脚下维护一张局部压痕图。红色是压实深度，绿色是鞋边挤起的沙。
+function sandTracks(){
+  const size=512,span=24,scale=size/span;
+  const data=new Uint8Array(size*size*4),map=new THREE.DataTexture(data,size,size);
+  map.minFilter=map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  const bounds=new THREE.Vector3(0,0,1/span),prints=[],ankle=new THREE.Vector3();
+  let phase,elapsed=0,dirty=false;
+  function stamp(p){
+    const cx=(p.x-bounds.x)*scale,cy=(p.z-bounds.y)*scale;
+    const fade=1-smoothstep(1,55,p.age);
+    for(let j=Math.max(0,Math.floor(cy)-9);j<=Math.min(size-1,cy+9);j++){
+      for(let i=Math.max(0,Math.floor(cx)-9);i<=Math.min(size-1,cx+9);i++){
+        const dx=(i+.5-cx)/scale,dz=(j+.5-cy)/scale;
+        const u=(dx*p.c-dz*p.s)*p.side,v=dx*p.s+dz*p.c;
+        const toe=Math.hypot((u+.01)/.19,(v-.105)/.197);
+        const heel=Math.hypot((u-.014)/.152,(v+.174)/.121);
+        const d=Math.min(toe,heel,Math.hypot((u-.05)/.084,(v+.058)/.134));
+        if(d>1.38) continue;
+        const tread=.86+.14*Math.cos(85*(v+.44*Math.abs(u)));
+        const k=4*(j*size+i);
+        data[k]=Math.max(data[k],255*fade*tread*(1-smoothstep(.72,1.06,d)));
+        data[k+1]=Math.max(data[k+1],215*fade*(1-smoothstep(.02,.28,Math.abs(d-1.1))));
+      }
+    }
+  }
+  function update(dt,w,walking){
+    const wind=WIND.vector.value.length();
+    const erosion=dt*(1+.09*wind*wind+2*WIND.rain.value);
+    for(const p of prints) p.age+=erosion;
+    while(prints.length && prints[0].age>=55){prints.shift();dirty=true;}
+    // 步态相位越过半周期时，前脚从摆动转入支撑。倒走时交换左右脚。
+    const current=walking?Math.floor(w.phase/Math.PI):undefined;
+    if(walking && phase!==undefined && current!==phase && Math.abs(w.speed)>.12){
+      const side=current%2===0?1:-1;
+      const model=figureModels.get(w.group);
+      (side>0?model.legR:model.legL).ankle.getWorldPosition(ankle);
+      const c=Math.cos(w.yaw),s=Math.sin(w.yaw),x=ankle.x+.062*s,z=ankle.z+.062*c;
+      const h=getHeight(x,z);
+      if(sandCover(x,z,h)>.48 && Math.abs(w.pos.y-getHeight(w.pos.x,w.pos.z))<.12 &&
+          !nearRoad(x,z,5) && simbelSkirt(x,z)<.1){
+        prints.push({x,z,c,s,side,age:0});
+        if(prints.length>96) prints.shift();
+        dirty=true;
+      }
+    }
+    phase=current;
+    elapsed+=erosion;
+    if(!dirty && (!prints.length || elapsed<1)) return;
+    dirty=false;
+    elapsed=0;
+    data.fill(0);
+    bounds.set(Math.round(w.pos.x)-span/2,Math.round(w.pos.z)-span/2,1/span);
+    for(const p of prints) if(Math.abs(p.x-w.pos.x)<13 && Math.abs(p.z-w.pos.z)<13) stamp(p);
+    map.needsUpdate=true;
+  }
+  return {map,bounds,update};
+}
+
 const SAND={
+  tracks:sandTracks(), migration:{value:new THREE.Vector2()},
   noise:{value:sandTexture()}, drift:{value:new THREE.Vector2()}, lift:{value:0},
   haze:0, color:new THREE.Color()
 };
@@ -39,29 +99,43 @@ function sandCover(x,z,h) {
 }
 
 function shadeSand(shader) {
+  Object.assign(shader.uniforms,{sandMotion:SAND.migration,soleMap:{value:SAND.tracks.map},soleArea:{value:SAND.tracks.bounds}});
   Object.assign(shader.uniforms,{sandMap:SAND.noise,sandDrift:SAND.drift,sandLift:SAND.lift});
   shader.vertexShader='attribute float sand; varying float vSand;\n'+
     shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       vSand = sand;`);
   shader.fragmentShader=`uniform sampler2D sandMap;
     uniform vec2 sandDrift;
+    uniform vec2 sandMotion;
+    uniform sampler2D soleMap;
+    uniform vec3 soleArea;
     uniform float sandLift;
     varying float vSand;
   `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec2 pSand = vRock.xz;
     float footprint = length(fwidth(pSand));
+    float sandRelief=0.;
     if (vSand > 0.001 && footprint < 2.0) {
       // 固定在世界坐标的细沙与弯曲脊线。斜视或远处逐渐滤掉小于像素的细节。
       vec2 q = mat2(0.8,-0.6,0.6,0.8)*pSand;
       vec3 patchNoise = texture2D(sandMap,q*0.009).rgb;
       float bend = texture2D(sandMap,q*vec2(0.051,0.032)).g-0.5;
-      float phase = 7.9*q.x + 12.0*bend + 23.0*patchNoise.g + 0.55*sin(q.y*2.1);
-      float ridge = sin(phase) + 0.47*sin(2.0*phase+0.6);
-      float heightTone = 0.235*ridge*(0.36+0.64*patchNoise.b)*(1.0-smoothstep(0.055,0.32,footprint));
-      float grain = texture2D(sandMap,pSand*0.295).r-0.5;
+      vec2 drift=mat2(.8,-.6,.6,.8)*sandMotion*smoothstep(5.,10.,vRock.y);
+      vec2 mobile=q-drift;
+      float curl=texture2D(sandMap,mobile*vec2(.023,.041)).g-.5;
+      float phase=17.6*mobile.x+10.*bend+17.*patchNoise.g+6.*curl+1.2*sin(mobile.y*1.7+patchNoise.b*8.);
+      float fine=1.-smoothstep(.028,.15,footprint);
+      float strength=fine*smoothstep(.13,.79,patchNoise.b+.45*curl);
+      float ridge=sin(phase+.53*sin(phase+.6));
+      float grain = texture2D(sandMap,pSand*.69).r-.5;
       float grit = texture2D(sandMap,q*0.098).r-0.5;
-      float flecks = 0.66*grain+0.31*grit-0.23*smoothstep(0.32,0.48,-grit);
-      float shade = heightTone + flecks + 0.31*(patchNoise.g-0.5)+0.12*bend;
+      vec2 uvSole=(pSand-soleArea.xy)*soleArea.z;
+      vec2 sole=vec2(0.);
+      if(max(abs(uvSole.x-.5),abs(uvSole.y-.5))<.499) sole=texture2D(soleMap,uvSole).rg;
+      strength*=1.-sole.r;
+      float flecks=.54*grain+.19*grit+.16*smoothstep(.33,.47,grain);
+      sandRelief=vSand*(strength*.009*ridge+.002*grain+.001*grit+.009*sole.g-.032*sole.r);
+      float shade=.13*ridge*strength+flecks+.22*(patchNoise.g-.5)+.08*bend-.51*sole.r+.19*sole.g;
       // 雅丹谷地的深色砾带与浅色积沙顺岩垄延伸，边缘过渡到原沙漠。
       vec2 delta=pSand-vec2(${YARDANG.x.toFixed(1)},${YARDANG.z.toFixed(1)});
       if(dot(delta,delta)<310000.) {
@@ -208,6 +282,7 @@ function buildSandstorm(scene) {
     group,
     update(dt,t,camera) {
       const p=camera.position, wind=WIND.vector.value, speed=wind.length();
+      SAND.migration.value.addScaledVector(wind,dt*.006*smoothstep(.4,4.,speed)*(1-smoothstep(.01,.26,WIND.rain.value)));
       const ground=getHeight(p.x,p.z);
       const active=smoothstep(0.08,0.85,sandCover(p.x,p.z,ground))*
         (1-smoothstep(16,98,p.y-ground))*(1-smoothstep(0.01,0.12,WIND.rain.value));

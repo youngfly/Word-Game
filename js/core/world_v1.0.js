@@ -427,8 +427,13 @@ function baseHeight(x, z) {
   if (steppe) h += steppe*(91+17*Math.sin(u/142)+12*Math.cos(v/98));
   const dry = duneMask(x,z); // 平台外沿的覆沙只改变地表，避免沙丘把近海垫成陆地。
   if (dry) {
-    const ripple = Math.sin(v*0.051+u*0.026+3.5*vnoise(u*0.004,v*0.003));
-    h += dry*smoothstep(0,10,h)*(7+14*Math.pow((ripple+1)*0.5,2.25));
+    // 顺主风向起伏，横向弯曲的脊线连接缓迎风坡和较陡的背风坡。
+    const along=.8*u+.6*v,across=.8*v-.6*u;
+    const bend=fbm(along*.003,across*.008,3);
+    const phase=along*.051+5.8*bend+1.15*Math.sin(.024*across+along*.006);
+    const crest=.5+.5*Math.sin(phase-.42*Math.sin(phase));
+    const amplitude=10+15*vnoise(across*.007,along*.006);
+    h+=dry*smoothstep(0,10,h)*(6+amplitude*Math.pow(crest,1.65));
   }
   const savanna = zoneWeight(SAVANNA,x,z);
   if (savanna) h += savanna*(8+16*vnoise(u*0.003,v*0.003));

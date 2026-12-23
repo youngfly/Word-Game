@@ -1111,6 +1111,7 @@ async function boot() {
     if (moto.rider) moto.rider.visible = vehicle === 'moto';   // 骑手只在玩家骑车时出现
     if (horse.rider) horse.rider.visible = vehicle === 'horse';
     if (!vehicle && !racketGame.active) walker.sync(dt,state);
+    SAND.tracks.update(dt,walker,state==='walk' && !vehicle && !racketGame.active && walker.group.visible);
     prop.rotation.z += dt * (vehicle === 'plane' ? 38 : 6);
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
@@ -1137,7 +1138,6 @@ async function boot() {
     else if(!lapse && !racketGame.active) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     weather.update(dt,time,camera,climateDt,climateTime,marine);
     places.bambooLeaves.update(camera.position);
-    places.updateBlossoms(camera.position);
     sandstorm.update(dt,time,camera);
     sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     metroNight.value=sky.night;

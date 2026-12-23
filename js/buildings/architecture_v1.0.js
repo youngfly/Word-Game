@@ -54,34 +54,23 @@ class BuildingBuilder extends SolidGeometry {
   }
   addPlants(scene) {
     const geos=treeGeos(), palm=new GeoBuilder();
-    const blossomBatches=[];
     palmTree(palm,0,0,0,0,8);
     geos.palm=palm.geometry();
     geos.datePalm=datePalmGeometry();
     geos.sugi=sugiGeometry();
     geos.willow=gardenWillow();
-    geos.sakuraPink=sakuraGeometry(false);
-    geos.sakuraWhite=sakuraGeometry(true);
     const mat=windBend(new THREE.MeshLambertMaterial({vertexColors:true}));
     for(const [name,items] of this.plants) {
+      this.plantSamples[name]??=items[0];
+      if(sakuraKinds.has(name)){plantSakura(scene,name,items);continue;}
       const isBamboo=name==="bamboo";
       const batches=[];
       if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items,batches);
       const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
         (name==='datePalm' || name==='palm')?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
-      const blossom=name==='sakuraPink'||name==='sakuraWhite';
-      const far=isBamboo?distantBamboo():blossom?sakuraGeometry(name==='sakuraWhite',true):null;
-      scatter(scene,geos[name],material,items,batches,far,isBamboo?64:800);
-      if(blossom) blossomBatches.push(...batches);
-      this.plantSamples[name]??=items[0];
+      scatter(scene,geos[name],material,items,batches,isBamboo?distantBamboo():null,isBamboo?64:800);
     }
     this.plants.clear();
-    this.updateBlossoms=position=>{
-      for(const {mesh,near,far,sph} of blossomBatches){
-        const range=sph.radius+(mesh.geometry===near?520:460);
-        mesh.geometry=position.distanceToSquared(sph.center)<range*range?near:far;
-      }
-    };
   }
   // 通道上方的结构保留全距离显示，不投影到二维障碍网格。
   localBuilder(builder,x,y,z,angle) {

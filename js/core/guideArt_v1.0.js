@@ -102,7 +102,6 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
   function plant(kind){
     if(trees.geos[kind]) return trees.geos[kind];
     if(kind==='sugi') return sugiGeometry();
-    if(kind==='sakuraWhite'||kind==='sakuraPink') return sakuraGeometry(kind==='sakuraWhite');
     if(kind==='datePalm') return datePalmGeometry();
     if(kind==='palm'){
       const b=new GeoBuilder();
@@ -139,6 +138,12 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
   function draw({entry,category},canvas){
     const ctx=canvas.getContext('2d');
     if(entry.kind){
+      if(sakuraKinds.has(entry.kind)){
+        const tree=sakuraSpecimen(entry.kind);
+        try {studio(tree,category,ctx);}
+        finally {for(const part of tree.children) part.material.dispose();}
+        return;
+      }
       const geo=plant(entry.kind);
       if(!geo) return guideIllustration(ctx,entry);
       try {studio(new THREE.Mesh(geo,MAT),category,ctx);}

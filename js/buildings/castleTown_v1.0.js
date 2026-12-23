@@ -168,6 +168,40 @@ function buildCastleTown(b,s,scene) {
       panel(g,[l,0,z+.17],[r,0,z+.17],[r,.37,z+.17],[l,.37,z+.17],n%3?P.stone:P.stoneD);
     }
   }
+  // 朝街的小破风穿入主坡，木格气窗收在两条白色博风板之间。
+  function crossGable(g,x,base,span,wood,tile){
+    const rise=span*.72;
+    g.gable(2*span,rise,5.6,x,base,3.94,P.wallCream);
+    g.box(2*span+.28,.66,1.4,x,base-.53,6.12,wood);
+    for(const a of [-1,1]){
+      const e=x+a*(span+.36);
+      beam(g,[x,base+rise+.22,4.26],[e,base-.06,4.26],6.06,tile,.26);
+      for(let j=0;j<12;j++){
+        const v=1.38+j*.52;
+        beam(g,[x,base+rise+.38,v],[e,base+.1,v],.105,P.roofGray,.09);
+      }
+      beam(g,[x,base+rise+.18,7.32],[e,base-.13,7.32],.22,wood,.32);
+      beam(g,[x,base+rise+.21,7.46],[e,base-.1,7.46],.08,P.wallCream,.09);
+      g.box(.22,.61,.9,x+a*span*.8,base-.38,6.76,wood);
+    }
+    g.box(.35,.24,6.32,x,base+rise+.28,4.24,tile);
+    g.box(span,.84,.13,x,base+.26,6.8,P.dark);
+    for(let k=-4;k<=4;k++) g.box(.09,.88,.15,x+k*span/9,base+.25,6.92,P.woodD);
+    g.ball(.23,x,base+rise+.24,7.44,iron,1,1,.5,1);
+  }
+
+  // 京町屋的虫笼窗、出格子与犬矢来。木条用折面合批，侧面也能看见厚度。
+  function lattice(g,x,y,z,w,h,count,wood,tilt=0){
+    const dark=wood.clone().multiplyScalar(.47),r=Math.min(.071,w/count*.21);
+    for(let k=0;k<count;k++){
+      const u=x+w*((k+.5)/count-.5);
+      const a=[u-r,y,z+tilt],p=[u+r,y,z+tilt],q=[u+r,y+h,z],b=[u-r,y+h,z];
+      panel(g,a,p,q,b,k%4?wood:P.woodD);
+      panel(g,p,[u+r,y,z+tilt-.12],[u+r,y+h,z-.12],q,dark);
+      panel(g,a,[u-r,y,z+tilt-.12],[u-r,y+h,z-.12],b,dark);
+    }
+    for(const t of [0,1]) g.box(w+.14,.12,.19,x,y+t*h-.06,z+(1-t)*tilt-.06,wood);
+  }
   // 每组五栋从南桥向外排列，河街按由北到南的顺序布置。
   const lots=[
     2,8,null,7,null, 0,1,6,null,3,
@@ -188,7 +222,9 @@ function buildCastleTown(b,s,scene) {
     const front=shop?[4,7,8].includes(kind):i%4===1;
     const roof=kind===0?col(0x656344):kind===7?col(0x874b3a):tiles[i%4];
     const cloth=shop?col(parseInt(shops[kind][1].slice(1),16)):curtains[(i+Math.floor(i/5))%5];
-    const wood=i%3?timber:cedar, wall=kind===8?P.wallWhite:kind===3||kind===7?P.woodL:[plaster,P.wallWhite,col(0xdeb488),col(0xcac6ac)][i%4];
+    const wood=[timber,P.woodD,cedar,JPN.wood][i%4], wall=kind===8?P.wallWhite:kind===3||kind===7?P.woodL:[plaster,P.wallWhite,col(0xdeb488),col(0xcac6ac)][i%4];
+    const gallery=kind===3 || kind===0 || (!shop && i%3===1);
+    const louver=two && !gallery && (i%2===0 || kind===6);
     b.at(s.x+x,s.h,s.z+z,angle);
     const top=b.overhead();
     b.box(w+.5,.6,11.4,0,-.18,0,curb);
@@ -200,6 +236,9 @@ function buildCastleTown(b,s,scene) {
     for(const a of [-1,1]) {
       for(const side of [-1,1]) b.box(.26,h,.26,a*(half-.1),0,side*5.48,wood);
       const flank=b.detail(0,0,0,a*Math.PI/2);
+      for(let j=0;j<(two?2:1);j++)
+        japanBay(flank,0,.65+j*JPN.floorHeight,half+.015,10.76,6.47,wall);
+      if(two) japanCanopy(flank,0,6.48,half-.04,11.32,1.31,.49,roof);
       siding(flank,11,half+.09,wood,i);
       for(const u of [-5.25,-1.76,1.76,5.25])
         flank.box(.21,h-.45,.23,u,.45,half+.08,wood);
@@ -212,6 +251,9 @@ function buildCastleTown(b,s,scene) {
       }
     }
     const back=b.detail(0,0,0,Math.PI);
+    for(let j=0;j<(two?2:1);j++)
+      japanBay(back,0,.62+j*JPN.floorHeight,5.514,w-.26,6.49,wall);
+    japanCanopy(back,0,6.12,5.48,w+.64,1.66,.47,roof);
     siding(back,w,5.59,wood,i);
     for(const a of [-1,1]){
       for(let j=0;j<(two?2:1);j++)
@@ -248,11 +290,13 @@ function buildCastleTown(b,s,scene) {
     }
     pitchedTiles(d,false,w,h,2.24,roof,wood);
     }
-    beam(top,[0,6.16,5.42],[0,5.54,7.58],w+.68,roof,.18);
-    top.box(w+.72,.15,.22,0,5.39,7.5,wood);
+    if(!front && (two || kind===0 || kind===11))
+      crossGable(d,(i%3-1)*w*.13,h+.04,Math.min(3.8,w*.27),wood,roof);
+    japanBay(d,0,5.61,5.515,w-.3,h-5.92,wall);
+    japanCanopy(d,0,6.34,5.42,w+.74,2.16,.62,roof);
     // 瓦雨庇、出挑木托、铜皮雨槽与檐角落水管。
-    for(let u=-half;u<=half;u+=.56)
-      beam(d,[u,6.29,5.45],[u,5.67,7.58],.105,P.roofGray,.1);
+    for(let u=-half;u<=half;u+=.66)
+      beam(d,[u,6.03,5.51],[u,5.39,7.55],.14,wood,.17);
     for(const u of [-half+.35,-2.65,2.65,half-.35]){
       beam(d,[u,4.98,5.9],[u,5.45,7.39],.17,wood,.22);
       d.box(.27,.23,.32,u,5.21,7.37,cedar);
@@ -267,20 +311,31 @@ function buildCastleTown(b,s,scene) {
     for(const side of [-1,1]) {
       const span=half-1.68, u=side*(1.49+span/2);
       d.box(span,4.84,.18,u,.5,5.55,wood);
-      d.box(span-.28,3.6,.1,u,1.24,5.67,P.wallYellow);
-      for(let k=.21;k<span;k+=shop?.94:i%2?.27:.53) d.box(.092,4.57,.12,side*(1.49+k),.63,5.79,wood);
-      for(const y of [1.1,3,4.84]) d.box(span,.1,.14,u,y,5.85,wood);
+      if(gallery) d.box(span-.28,3.6,.1,u,1.24,5.67,P.glass);
+      else japanBay(d,u,1.24,5.711,span-.28,3.6,shop?paper:P.wallCream,.38);
+      lattice(d,u,.7,5.86,span-.12,3.53,Math.ceil(span/(gallery ? .93 : shop ? .48 : .28)),wood);
+      lattice(d,u,4.34,5.87,span-.12,.81,Math.ceil(span/.23),wood);
+      for(const y of [1.1,3]) d.box(span,.1,.14,u,y,5.89,wood);
+      if(!shop && !gallery){
+        lattice(d,u,.09,7.05,span-.15,1.02,Math.ceil(span/.3),P.woodD,.61);
+        for(const k of [-1,1]) beam(d,[u+k*(span/2-.12),.1,7.64],[u+k*(span/2-.12),1.1,7.04],.15,wood);
+      }
       d.box(.21,4.96,.21,side*1.42,.44,5.68,wood);
       if(two) {
         const cx=side*w*.24;
         d.box(.19,JPN.floorHeight,.21,side*(half-.42),upper,5.54,wood);
         d.box(w*.4,3.82,.18,cx,upper+1.15,5.55,wood);
-        d.box(w*.4-.25,3.57,.1,cx,upper+1.28,5.67,P.wallCream);
-        for(let k=-3;k<=3;k++) d.box(.088,3.67,.1,cx+k*w*.048,upper+1.24,5.76,wood);
-        d.box(w*.4,.085,.1,cx,upper+3,5.77,wood);
+        if(gallery) d.box(w*.4-.25,3.57,.1,cx,upper+1.28,5.67,P.glass);
+        else japanBay(d,cx,upper+1.28,5.711,w*.4-.25,3.57,louver?P.woodD:P.wallCream);
+        lattice(d,cx,upper+1.24,5.94,w*.4-.18,3.67,louver?15:gallery?4:8,louver?wall:wood);
+        if(!louver) d.box(w*.4,.11,.22,cx,upper+3,5.89,wood);
+        if(gallery || louver){
+          d.box(w*.4+.39,.22,1.13,cx,upper+.99,6.04,wood);
+          for(const k of [-1,1]) d.box(.16,3.87,.65,cx+k*w*.2,upper+1.15,5.82,wood);
+        }
       }
     }
-    if(two && (shop?kind!==5:i%2)) {
+    if(two && !louver && (gallery || (shop?kind!==5:i%2))) {
       d.box(w-.34,.16,.78,0,upper-.16,5.87,wood);
       d.box(w-.34,.12,.14,0,upper+1.84,6.2,cedar);
       for(let k=-half+.3;k<half-.2;k+=.37) d.box(.085,1.84,.085,k,upper,6.2,wood);
@@ -302,6 +357,20 @@ function buildCastleTown(b,s,scene) {
       top.box(4.98,1.28,.22,0,5.43,7.67,timber);
       signs.add(kind,x+Math.sin(angle)*7.8,6.07,z+Math.cos(angle)*7.8,4.76,1.12,angle);
       shopFront(kind,d,top,half,h,cloth);
+      return;
+    }
+    if(gallery){
+      // 缘侧架在束石上，靠门处留出台阶；檐柱后是两扇叠放的木雨户。
+      for(const side of [-1,1]){
+        const u=side*(half-.4);
+        d.box(.24,5.08,.24,u,.45,7.1,P.woodD);
+        for(let j=0;j<3;j++) d.box(half-1.46,.11,.27,side*(half/2+.73),.35,7.2+j*.29,j===1?cedar:P.woodD);
+        for(const k of [1.86,half-.46]) d.box(.42,.36,.41,side*k,.01,7.43,P.stoneD);
+        for(let k=0;k<2;k++){
+          d.box(.53,4.46,.11,u-side*k*.48,.57,5.99+.13*k,k?P.wood:wood);
+          for(const y of [.72,2.7,4.84]) d.box(.57,.095,.16,u-side*k*.48,y,6.08+.13*k,timber);
+        }
+      }
       return;
     }
     for(const side of [-1,1]) {

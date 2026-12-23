@@ -8,6 +8,7 @@ function sakuraPetalTexture() {
   const rng=mulberry32(20643), tau=2*Math.PI, flowers=[];
   // UV 原点在下方，枝条的切口朝向卡片底边。
   function paint(x,y,r,g,b) {
+    if(x<0 || x>=size || y<0 || y>=size) return;
     const i=(y*size+x)*4;
     pixels[i]=r; pixels[i+1]=g; pixels[i+2]=b; pixels[i+3]=255;
   }
@@ -96,6 +97,7 @@ function sakuraPetalTexture() {
   }
   const tex=new THREE.DataTexture(new Uint8Array(pixels.buffer),size,size,THREE.RGBAFormat);
   tex.generateMipmaps=true;
+  tex.anisotropy=4;
   tex.minFilter=THREE.LinearMipmapLinearFilter;
   tex.magFilter=THREE.LinearFilter;
   tex.needsUpdate=true;

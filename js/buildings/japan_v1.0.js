@@ -457,47 +457,6 @@ function sugiGeometry() {
   return g.geometry();
 }
 
-function sakuraGeometry(white,distant=false) {
-  const rng=mulberry32(white?221:786),g=new GeoBuilder(), bark=col(0x49302c);
-  const petals=(white?[0xfffdf9,0xfff4ed,0xf4dfed,0xefced6]:[0xffcedc,0xffa9c6,0xf582ae,0xdc6492]).map(col);
-  g.cyl(0.36,0.65,2.84,0,0,0,bark,9);
-  g.ball(2.57,0.19,7.49,-0.1,petals[1],1.13,0.76,1,1);
-  for(let k=0;k<11;k++) g.ball(1.23,1.85*Math.sin(k*2.4),8.2+0.48*Math.sin(k),1.85*Math.cos(k*2.4),petals[k%3],1,0.9,1,1);
-  if(distant) {
-    // 从城内远眺时保留主枝和花冠轮廓，不逐片绘制花瓣。
-    for(let i=0;i<9;i++) {
-      const a=i*2.4,x=Math.sin(a)*3.4,z=Math.cos(a)*3.4,y=6.6+(i%3)*.71;
-      beam(g,[0,1.84,0],[x,y,z],.38,bark);
-      g.ball(2.35,x,y,z,petals[i%3+1],1,.64,1,0);
-    }
-    return g.geometry();
-  }
-  for(let i=0;i<9;i++) {
-    const a=i*2.4, x=Math.sin(a),z=Math.cos(a),r=2.7+rng()*1.4;
-    const h=5.9+rng()*1.4+(i%3)*0.71;
-    const fork=[x*r*0.42,h*0.56,z*r*0.42];
-    beam(g,[0,1.84,0],fork,0.51,bark);
-    beam(g,[0,0.69,0],[x*1.51,0.01,z*1.51],0.36,bark);
-    for(const side of [-1,1]) {
-      const u=x*r+side*z*1.06,v=z*r-side*x*1.06,y=h+side*0.52;
-      beam(g,fork,[u,y-0.48,v],0.22,bark);
-      beam(g,[(fork[0]+u)/2,(fork[1]+y-0.48)/2,(fork[2]+v)/2],[u*1.18,y-0.51,v*1.18],0.12,bark);
-      g.ball(1.78,u,y,v,petals[i%3+1],1.12,0.61,1,1);
-      for(let j=0;j<11;j++) {
-        const t=j*2.4,d=rng()*1.7,w=0.51+0.53*rng();
-        g.ball(w,u+Math.cos(t)*d,y+0.61+0.47*Math.sin(t*5)-0.24*d,v+Math.sin(t)*d,
-          petals[Math.floor(rng()*3)],1,0.77,1,0);
-      }
-      for(let j=0;j<44;j++) {
-        const t=j*2.4,w=rng()*2-1,l=Math.sqrt(1-w*w);
-        const px=u+2*l*Math.cos(t),pz=v+1.88*l*Math.sin(t),py=y+w*1.25;
-        g.tri([px-0.19,py,pz],[px+0.09,py+0.17,pz+0.12],[px+0.14,py-0.13,pz-0.18],petals[j%3]);
-      }
-    }
-  }
-  return g.geometry();
-}
-
 // 薄片带凹口和中脊。每株树的花瓣从自己的树冠起落，复用全岛风场与时间。
 function fallingBlossoms(scene,trees,s) {
   const rng=mulberry32(5456), geometry=new THREE.InstancedBufferGeometry();
@@ -539,7 +498,7 @@ function fallingBlossoms(scene,trees,s) {
       v.yz=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*v.yz;
       v.xy=mat2(cos(spin*0.7),sin(spin*0.7),-sin(spin*0.7),cos(spin*0.7))*v.xy;
       v=mix(position.xzy,v,air);
-      float size=(0.074+seed.z*0.112)*smoothstep(0.0,0.045,age)*(1.0-smoothstep(0.93,1.0,age));
+      float size=(0.032+seed.z*0.061)*smoothstep(0.0,0.045,age)*(1.0-smoothstep(0.93,1.0,age));
       vec3 transformed=origin.xyz+drift+v*size;
       float height=transformed.y;
       if(height<origin.y+0.05) transformed.y=origin.y+0.006*seed.w;

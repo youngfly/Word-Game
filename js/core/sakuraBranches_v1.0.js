@@ -14,7 +14,7 @@ function sakuraBranches(seed,lod=0) {
     colors.push(v.c.r,v.c.g,v.c.b);
   }
   // 相邻截面沿切线运输同一根参考轴，弯头不扭折。木质纹路与枝条的随机数独立。
-  function branch(path,radii,sides,stride=1){
+  function branch(path,radii,sides,stride=1,scar=false){
     if(!sides) return;
     const phase=grain()*tau, base=brown.clone().lerp(plum,grain()*.84);
     let axis,previous;
@@ -39,8 +39,16 @@ function sakuraBranches(seed,lod=0) {
         vertex(previous[j]);vertex(previous[k]);vertex(ring[k]);
         vertex(previous[j]);vertex(ring[k]);vertex(ring[j]);
       }
+      if(i===last){
+        if(lod===0 && (scar || radii[i]>.06)){
+          const center={p:path[i].clone().addScaledVector(tangent,scar?-.023:0),n:tangent,c:scar?light:base};
+          for(let j=0;j<sides;j++){
+            vertex(center);vertex(ring[j]);vertex(ring[(j+1)%sides]);
+          }
+        }
+        break;
+      }
       previous=ring;
-      if(i===last) break;
     }
   }
   const trunk=[vec(0,-.24,0),vec(0,.13,0),vec(.04,.36,-.04),vec(.13,.71,-.09),
@@ -59,7 +67,7 @@ function sakuraBranches(seed,lod=0) {
     const h=range(3.33,3.93), radius=range(1.2,1.84);
     const stem=[trunk[5+i],polar(a-.1,.42,2.35+i*.13),polar(a+.1,.72,2.86+i*.08),
       polar(a+.16,radius*.78,h-.37),polar(a,radius,h)];
-    branch(stem,[.33,.31,.25,.22,.16],[10,6,4][lod],lod===2?2:1);
+    branch(stem,[.30,.27,.22,.18,.14],[10,6,4][lod],lod===2?2:1);
     for(let j=0;j<4;j++){
       const high=j===3;
       const az=a+[-.52,.49,.04,.29][j]+range(-.15,.15);
@@ -73,7 +81,7 @@ function sakuraBranches(seed,lod=0) {
         arm.push(start.clone().lerp(end,t).add(d));
       }
       arm.push(end);
-      branch(arm,[.196,.172,.146,.106,.089,.068,.041],[7,5,3][lod],[1,2,3][lod]);
+      branch(arm,[.151,.139,.113,.086,.073,.054,.036],[7,5,3][lod],[1,2,3][lod]);
       for(let k=0;k<3;k++){
         const root=arm[2+k*2], ang=az+[-.79,.86,0][k]+range(-.32,.32);
         const rise=high?range(.58,1.14):k===2&&j<2?range(-.53,.59):range(.55,1.43);
@@ -98,6 +106,18 @@ function sakuraBranches(seed,lod=0) {
           }
         }
       }
+    }
+  }
+  // 老枝修剪后留下隆起的愈伤环和略微凹陷的断口。只在近处放样。
+  if(lod===0){
+    for(let i=0;i<4;i++){
+      const a=rotation+i*2.39;
+      const base=trunk[3+i],size=[.11,.16,.087,.12][i];
+      const direction=polar(a,1,.28+grain()*.57).normalize();
+      const knot=d=>base.clone().addScaledVector(direction,d);
+      const reach=.65+grain()*.13;
+      branch([base,knot(reach*.78),knot(reach),knot(reach+.018),knot(reach+.019)],
+        [size*1.6,size*1.27,size,size*.82,size*.66],10,1,true);
     }
   }
   const geometry=new THREE.BufferGeometry();
