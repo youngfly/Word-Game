@@ -282,6 +282,24 @@ function hallElevation(y) {
   return 1.6+2*COURT_FLOOR+(y-17.3);
 }
 
+// 彩画枋心与如意云头，沿局部 +Z 绘制。两侧卷草由折线勾边。
+function gardenBeamArt(g,x,y,z,w,h){
+  const blue=col(0x194553),jade=col(0x27897e),gold=col(0xe6b862),red=col(0xb43529);
+  const at=(u,v)=>[x+u*w,y+v*h,z+.098];
+  g.box(w,h,.14,x,y-h/2,z,blue);
+  for(const side of [-1,1]){
+    g.box(w,.065,.18,x,y+side*(h/2-.075)-.03,z,gold);
+    const line=[[.073,0],[.16,.24],[.31,.24],[.385,0],[.445,.18],[.49,.18]];
+    for(const k of [-1,1]) for(let i=1;i<line.length;i++){
+      const p=line[i-1],q=line[i];
+      beam(g,at(side*p[0],k*p[1]),at(side*q[0],k*q[1]),.05,i%2?gold:jade,.056);
+    }
+    panel(g,at(.36*side,0),at(.28*side,.14),at(.15*side,0),at(.28*side,-.14),jade);
+  }
+  g.box(.46*h,.46*h,.12,x,y-.23*h,z+.09,gold);
+  g.ball(h*.18,x,y,z+.153,red,1,1,.46,1);
+}
+
 function gardenHall(b,s,scene) {
   const jade=col(0x21716c), ink=col(0x183f47), gold=col(0xe4af57),red=col(0x9d3727);
 
@@ -300,13 +318,34 @@ function gardenHall(b,s,scene) {
   }
   for(const sign of [-1,1]) {
     const f=b.detail(0,0,0,sign===1?0:Math.PI);
+    // 重檐腰部的槛墙、金线和上层檐下托木。
+    for(const y of [15.17,16.81]) {
+      f.box(26.4,.22,.41,0,y,4.61,ink);
+      f.box(26.53,.055,.46,0,y+.16,4.62,gold);
+    }
+    for(let j=-3;j<=3;j++){
+      const x=j*3.54;
+      f.box(.34,1.87,.58,x+1.75,15.19,4.59,red);
+      for(const k of [-1,1]) beam(f,[x,16.09,4.91],[x+k*.83,17.08,6.89],.2,jade);
+    }
+    for(const k of [-1,1]){
+      // 吻兽沿正脊向外卷起，脊端以金色勾出轮廓。
+      for(let j=0;j<5;j++){
+        const x=k*(7.18+j*.26),y=22.66+j*.24+j*j*.04;
+        f.ball(.53-j*.051,x,y,.05,ink,1.38,1.14,1.1,1);
+        f.ball(.12,x,y+.16,.54-j*.044,gold,1,1,.7,0);
+      }
+      for(let j=0;j<4;j++){
+        const t=.045+.055*j;
+        const x=k*(16.5-9.5*t),z=8-7.2*t;
+        const y=17.3+5*t*(.48+.52*t)+1.65*(1-t)**2;
+        f.cyl(.17,.24,.46,x,y+.06,z,ink,7);
+        f.ball(.18,x,y+.59,z,j?jade:gold,1,1.19,1,1);
+      }
+    }
     for(let i=-3;i<=3;i++) {
       const x=i*4.4;
-      f.box(3.57,.48,.28,x,9.18,11.02,ink);
-      for(const k of [-1,1]) {
-        beam(f,[x,9.24,11.19],[x+k*.78,9.57,11.19],.063,gold);
-        beam(f,[x+k*.78,9.57,11.19],[x+k*1.59,9.24,11.19],.063,gold);
-      }
+      if(i) gardenBeamArt(f,x,9.32,11.22,3.42,.86);
       if(!i) continue;
       for(const k of [-1,1]) {
         f.box(.065,1.33,.06,x+1.42*k,2.21,8.64,gold);
@@ -320,6 +359,14 @@ function gardenHall(b,s,scene) {
     }
     for(let i=0;i<8;i++) {
       const x=i*4.4-15.4;
+      for(let n=0;n<3;n++){
+        const reach=.52+.35*n;
+        f.box(reach*2+.26,.19,.71,x,9.41+n*.32,11.37+.37*n,n===1?red:jade);
+        for(const side of [-1,1]){
+          f.box(.31,.33,.48,x+side*reach,9.5+n*.32,11.49+.37*n,ink);
+          f.box(.32,.094,.51,x+side*reach,9.63+n*.32,11.49+.37*n,gold);
+        }
+      }
       for(const y of [2.18,2.4,8.74,8.97]) f.cyl(.59,.59,.086,x,y,10.6,gold,16);
       for(const k of [-1,1]) {
         beam(f,[x,8.54,10.63],[x+k*1.55,9.97,10.63],.33,jade);
@@ -611,7 +658,7 @@ function buildChinaCourt(b,scene) {
     }
     b.overhead().box(17,1.86,5.6,0,9.14,0,teal);
     b.overhead().box(17.6,.22,5.92,0,9.05,0,P.gold);
-    tiledRoof(b,11,21,11,14,1,3.4,roof,dark,1.23);
+    tiledRoof(b,11,21,11,14,1,3.4,roof,dark,1.23,true);
     b.overhead().box(15,.5,1,0,14.4,0,dark);
     for(const side of [-1,1]) {
       const f=b.detail(0,0,0,side===1?0:Math.PI);
@@ -728,9 +775,9 @@ function buildChinaGarden(b, s, scene) {
   b.box(32, 9, 16, 0, 1.6, 0, RED);
   for (let i = 0; i < 8; i++) b.cyl(0.55, 0.55, 9, -15.4 + i * 4.4, 1.6, 10.6, RED_D, 8);
   b.box(5, 6.5, 0.5, 0, 1.6, 8.1, P.woodD);
-  tiledRoof(b,10.6,42,26,30,12,4.5,ROOF,ROOF_D,1.86);
+  tiledRoof(b,10.6,42,26,30,12,4.5,ROOF,ROOF_D,1.86,true);
   b.box(26,2.2,9,0,15.1,0,RED);
-  tiledRoof(b,17.3,33,16,14,1.6,5,ROOF,ROOF_D,1.65);
+  tiledRoof(b,17.3,33,16,14,1.6,5,ROOF,ROOF_D,1.65,true);
   b.box(15,0.9,1.2,0,22.3,0,ROOF_D);
   for (const s of [-1,1]) {
     beam(b,[7.2*s,22.64,0],[8.24*s,24,0],0.86,ROOF_D,0.74);
@@ -795,6 +842,17 @@ function buildChinaGarden(b, s, scene) {
     const a=(i+.5)*Math.PI/3, f=b.detail(0,0,0,a);
     f.box(4.92,.32,.34,0,6.49,4.34,col(0x287369));
     f.box(4.97,.076,.39,0,6.42,4.34,P.gold);
+    gardenBeamArt(f,0,6.51,4.6,4.36,.62);
+    for(let j=-5;j<=5;j++){
+      const x=j*.65;
+      f.box(.135,.15,1.49,x,7.13,6.03,RED_D);
+      f.add(new THREE.CylinderGeometry(.17,.18,.24,8),ROOF_D,f.xf(x,7.38,6.78,0,Math.PI/2));
+    }
+    for(const k of [-1,1]){
+      f.box(1.18,.22,1.13,k*2.49,6.49,4.36,col(0x176660));
+      f.box(1.38,.13,1.24,k*2.49,6.71,4.36,P.gold);
+      beam(f,[k*2.5,6.78,4.33],[k*3.85,7.3,6.67],.27,RED_D);
+    }
     for(const k of [-1,1]) {
       beam(f,[k*2.48,5.38,4.34],[k*1.27,6.48,4.34],.21,RED_D);
       f.cyl(.54,.62,.41,k*2.5,1,4.33,P.stoneD,10);
@@ -838,6 +896,19 @@ function buildChinaGarden(b, s, scene) {
   }
 
 
+  for(const sign of [-1,1]){
+    const f=b.detail(0,0,0,sign*Math.PI/2);
+    for(let j=0;j<8;j++){
+      const x=j*7-24.5;
+      gardenBeamArt(f,x,4.4,2.86,6.42,.51);
+      for(const k of j===0?[-1,1]:[1]){
+        f.box(.87,.21,.91,x+k*3.5,4.27,2.74,RED_D);
+        f.box(1.23,.12,1.29,x+k*3.5,4.57,2.79,col(0x21685b));
+      }
+      for(let i=-4;i<=4;i++) f.box(.15,.13,1.54,x+i*.72,4.67,3.2,RED_D);
+    }
+    for(const y of [1.02,1.47]) f.box(61,.08,.13,0,y,2.7,col(0xe0aa56));
+  }
   finishGallery();
   gardenPond(b,s,scene,beds);
   buildCourtPools(b,s,scene,beds);
@@ -881,6 +952,30 @@ function buildChinaGarden(b, s, scene) {
 
   const gate=b.detail();
   for(const sign of [-1,1]) {
+    const ink=col(0x37494c),pale=col(0xb7b5a7);
+    // 双层圈券、分缝青砖裙墙、漏窗挑檐，保持圆洞净空。
+    gate.add(new THREE.TorusGeometry(4.61,.082,6,64),ink,gate.xf(0,4.46,sign*.79));
+    for(const k of [-1,1]){
+      if(sign>0) gate.box(19.45,.13,1.82,k*14.25,.87,0,ink);
+      for(let j=0;j<3;j++) for(let i=0;i<13;i++){
+        const x=k*(5.21+i*1.48+(j%2)*.32);
+        gate.box(1.435,.229,.082,x,.08+j*.254,sign*.84,(j+i)%3?ROOF:col(0x727d83));
+      }
+      if(sign>0) for(const x of [10*k,18*k]){
+        gate.box(4.76,.21,2.08,x,6.53,0,ink);
+        gate.box(4.49,.16,1.91,x,6.74,0,pale);
+        gate.box(4.46,.22,1.94,x,2.74,0,ink);
+        for(const j of [-1,1]) gate.box(.12,3.55,1.66,x+1.98*j,2.98,0,pale);
+        for(let j=-5;j<=5;j++) gate.box(.15,.12,2.19,x+j*.41,6.91,0,ROOF_D);
+      }
+      for(const x of [6.2,14,22]){
+        gate.box(.51,8.26,.23,x*k,1,sign*.71,col(0xe1dac9));
+        gate.box(.84,.29,.58,x*k,8.51,sign*.75,ink);
+      }
+    }
+    gate.box(49,.21,.29,0,8.87,sign*.85,ink);
+    for(let i=-24;i<=24;i++)
+      gate.add(new THREE.CylinderGeometry(.145,.16,.28,8),ink,gate.xf(i,9.17,sign*1.61,0,Math.PI/2));
     for(let j=0;j<48;j++) {
       const p=t=>[Math.cos(t)*4.32,4.46+Math.sin(t)*4.32,sign*.912];
       beam(gate,p(j*Math.PI/24),p((j+.96)*Math.PI/24),.17,j%3?P.stoneD:P.stoneL,.19);

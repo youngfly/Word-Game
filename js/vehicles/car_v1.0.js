@@ -118,6 +118,24 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
 
   // 桥、廊道和栈桥以模型坐标登记。桥下仍是水面，船只单独检查。
   const decks=places.decks||[], ponds=places.ponds||[];
+  const stairs=decks.filter(d=>d.steps);
+  // 局部 u 从梯脚向上。踏步前缘含石板外伸量，重叠处取上一级。
+  function tread(d,u){
+    const run=2*d.hw/d.steps;
+    const level=clamp(Math.floor((u+d.hw+d.lip)/run)+1,1,d.steps);
+    return d.y+d.slope*(level*run-d.hw);
+  }
+  function stairTop(x,z,r=0){
+    let y=-Infinity;
+    for(const d of stairs){
+      const dx=x-d.x,dz=z-d.z;
+      if(Math.abs(dx)>d.range+r || Math.abs(dz)>d.range+r) continue;
+      const u=dx*d.c-dz*d.s,v=dx*d.s+dz*d.c;
+      if(Math.abs(v)<=d.hl && Math.abs(u)<=d.hw+d.lip+r)
+        y=Math.max(y,tread(d,u+r));
+    }
+    return y;
+  }
   function deckAt(x,z,margin=0) {
     let y=-Infinity;
     for(const d of decks) {
@@ -128,7 +146,11 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
         continue;
       }
       const u=dx*d.c-dz*d.s, v=dx*d.s+dz*d.c;
-      if(Math.abs(u)<=d.hw+margin && Math.abs(v)<=d.hl+margin) y=Math.max(y,d.y+d.slope*u);
+      if(Math.abs(u)<=d.hw+margin+(d.lip||0) && Math.abs(v)<=d.hl+margin){
+        // 放大后的金字塔单级接近 0.8 米，移动和镜头仍沿连续坡面，脚部单独贴阶。
+        const walkSteps=d.steps && 2*d.hw*d.slope/d.steps<=.5;
+        y=Math.max(y,walkSteps?tread(d,u):d.y+d.slope*u);
+      }
     }
     return y;
   }
@@ -182,12 +204,12 @@ function buildObstacleGrid(places, trees=[], extras=[]) {
     const y=baseGround(x,z);
     return top(x,z,0.5,y+1.28,ground(x,z,y)+3.45,true)>-Infinity;
   }
-  return {solid,buildingAt,top,onRoof,advanceAir,ground,deckAt,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
+  return {solid,buildingAt,top,onRoof,advanceAir,ground,deckAt,stairTop,dry,slope,clearPad,cells:cells.size,triangles:p.length/9};
 }
 
 // ---------- 车轮（轴沿 X，原点在轮心）：轮胎 + 胎侧 + 轮辋 + 五根辐条 + 轮毂盖 ----------
 function wheelGeometry(r, w) {
-  const wb = new GeoBuilder().at(0, 0, 0, 0);
+  const wb = new CurvedBuilder().at(0, 0, 0, 0);
   wb.add(new THREE.CylinderGeometry(r, r, w, 18), P.black, wb.xf(0, 0, 0, 0, 0, Math.PI / 2));                        // 轮胎
   wb.add(new THREE.CylinderGeometry(r * 0.94, r * 0.94, w + 0.04, 18), col(0x34343a), wb.xf(0, 0, 0, 0, 0, Math.PI / 2));   // 胎侧
   wb.add(new THREE.CylinderGeometry(r * 0.64, r * 0.64, w + 0.08, 14), col(0xd9d4c8), wb.xf(0, 0, 0, 0, 0, Math.PI / 2));   // 轮辋
@@ -247,7 +269,7 @@ function buildCarModel(scene) {
   group.rotation.order = 'YXZ';
   const BODY = col(0xf26a4b), BODY_D = col(0xd9502f), BODY_L = col(0xf98a6b), ROOF = col(0xfff3d6), GLASS = col(0x8fd6f2), GLASS_D = col(0x5fb4d8);
   const BUMPER = col(0x4a4d57), TAIL = col(0xd9482b), GRILLE = col(0x2a2c32), CHROME = col(0xd9d4c8), DARK = col(0x3a3a40);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0, 0);
   b.bevel(4.2, 1.5, 8.2, 0, 1.0, 0, BODY);                              // 车身
   b.bevel(4.4, 0.5, 8.4, 0, 0.8, 0, BODY_D);                            // 裙边
   b.box(4.26, 0.25, 8.3, 0, 1.9, 0, BODY_L);                          // 腰线
@@ -294,12 +316,12 @@ function buildCarModel(scene) {
   for (const x of [-0.74, 0.74]) b.box(0.13, 0.56, 2.82, x, 4.18, -0.5, P.woodD);
   b.cyl(0.03, 0.03, 0.9, 0, 4.0, -2.2, DARK, 5);                      // 天线
   b.ball(0.08, 0, 4.95, -2.2, DARK, 1, 1, 1, 0);
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(PAINT_MAT));
   const lights = addHeadlights(group, [[-1.4, 1.9, 4.26, 0.95, 0.65], [1.4, 1.9, 4.26, 0.95, 0.65]], 22, 34, 19);
   const wheelGeo = wheelGeometry(1.0, 0.9);
   const wheels = [];
   for (const [wx, wz] of [[-2.1, 2.6], [2.1, 2.6], [-2.1, -2.6], [2.1, -2.6]]) {
-    const w = new THREE.Mesh(wheelGeo, MAT);
+    const w = new THREE.Mesh(wheelGeo, PAINT_MAT);
     w.castShadow = true;
     w.position.set(wx, 1.0, wz);
     w.rotation.order = 'YXZ';
@@ -317,7 +339,7 @@ function buildMotoModel(scene) {
   group.rotation.order = 'YXZ';
   const BODY = col(0x3fa7d6), BODY_D = col(0x2a7fb0), SEAT = col(0x4a3b32), METAL = col(0xd9d4c8), METAL_D = col(0x9c968a);
   const DARK = col(0x3a3a40), TAIL = col(0xd9482b), CHROME = col(0xe8e2d4);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0, 0);
   b.box(0.45, 0.75, 1.7, 0, 0.5, 0, DARK);                            // 发动机
   for (let i = 0; i < 4; i++) b.box(0.56, 0.07, 1.5, 0, 0.62 + i * 0.16, 0, METAL_D);   // 散热片
   b.box(0.52, 0.32, 0.55, 0, 0.42, 0.72, METAL_D);                    // 曲轴箱
@@ -353,13 +375,13 @@ function buildMotoModel(scene) {
   b.add(new THREE.CylinderGeometry(0.15,0.15,0.04,16),0x161925,b.xf(0.4,0.75,-2.09,0,Math.PI/2));
   b.add(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), METAL, b.xf(0.3, 1.0, -1.35, 0.25, 0, 0));           // 后避震
   b.box(0.5, 0.15, 0.9, 0, 0.75, -0.3, METAL_D);                      // 链罩
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(PAINT_MAT));
   const rider = buildRider(group, 'moto');
   const lights = addHeadlights(group, [[0, 1.6, 1.6, 0.42, 0.42]], 16, 28, 15);
   const wheelGeo = wheelGeometry(0.62, 0.34);
   const wheels = [];
   for (const wz of [1.45, -1.35]) {                                   // 前轮、后轮
-    const w = new THREE.Mesh(wheelGeo, MAT);
+    const w = new THREE.Mesh(wheelGeo, PAINT_MAT);
     w.castShadow = true;
     w.position.set(0, 0.62, wz);
     w.rotation.order = 'YXZ';
@@ -374,6 +396,7 @@ function buildMotoModel(scene) {
 // 停放的汽车、摩托、马和船按实际朝向占地，避免用车长充当车宽。
 function parkedOverlap(blockers,x,z,r) {
   for(const b of blockers) {
+    if (b.active === false) continue;
     const dx=x-b.x, dz=z-b.z;
     if(!b.dims) {
       if(dx*dx+dz*dz<(b.r+r)**2) return true;

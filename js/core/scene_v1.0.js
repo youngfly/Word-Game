@@ -105,7 +105,89 @@ class GeoBuilder {
 // 夜间发光集合：窗户、路灯等除了正常着色外，还在这里登记一份，天黑后会亮起来
 const GLOW = new GeoBuilder();
 
-const MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+// 小型运动部件保留球面、圆柱等原始法线。三角面和无自带法线的组件仍用几何法线。
+class CurvedBuilder extends GeoBuilder {
+  constructor(){super();this.normals=[];}
+  add(geo,tint,matrix){
+    const shape=geo.index?geo.toNonIndexed():geo;
+    const offset=this.p.length;
+    super.add(shape,tint,matrix);
+    if(shape.attributes.normal){
+      this.normals.length=offset;
+      for(const n of shape.attributes.normal.array) this.normals.push(n);
+    }
+    return this;
+  }
+  geometry(){
+    const g=super.geometry();
+    const n=g.attributes.normal.array;
+    this.normals.forEach((value,i)=>n[i]=value);
+    return g;
+  }
+}
+
+// 合批后没有统一 UV，用局部坐标投影，运动中的纹理跟随模型。
+// 在顶点阶段识别共用调色板，避免为每个门窗、金属包边拆分绘制调用。
+function islandFinish(kind){
+  const paint=kind==='paint', cloth=kind==='cloth';
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
+    roughness:paint ? .34 : cloth ? .94 : .83,metalness:paint ? .12 : 0});
+  mat.name='island-'+kind;
+  mat.customProgramCacheKey=()=>mat.name;
+  mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{finishNoise:SAND.noise,finishRain:WIND.rain,
+      finishSky:poolTop,finishHorizon:poolHorizon,finishSun:waterLight,finishGlass:{value:P.glass},
+      finishGold:{value:P.gold},finishWood:{value:P.wood},finishDarkWood:{value:P.woodD},
+      finishLightWood:{value:P.woodL},finishWallWood:{value:P.wallWood}});
+    const varying='varying vec3 finishPos, finishFlags;\n';
+    shader.vertexShader=varying+`
+      uniform vec3 finishGlass,finishGold,finishWood,finishDarkWood,finishLightWood,finishWallWood;
+      float matchesTint(vec3 tint){vec3 d=color.rgb-tint;return 1.-step(.00001,dot(d,d));}
+    `+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      finishPos=position;
+      finishFlags=vec3(matchesTint(finishGlass),matchesTint(finishGold),
+        max(max(matchesTint(finishWood),matchesTint(finishDarkWood)),max(matchesTint(finishLightWood),matchesTint(finishWallWood))));`);
+    shader.fragmentShader=varying+`
+      uniform sampler2D finishNoise;
+      uniform float finishRain;
+      uniform vec3 finishSky,finishHorizon,finishSun;
+    `+shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      vec3 fn=abs(cross(dFdx(finishPos),dFdy(finishPos)));
+      vec2 st=fn.y>max(fn.x,fn.z)?finishPos.xz:vec2(fn.x>fn.z?finishPos.z:finishPos.x,finishPos.y);
+      float glazing=finishFlags.x, gilding=finishFlags.y, timber=finishFlags.z;
+      float porous=1.-max(glazing,gilding);
+      vec3 grain=texture2D(finishNoise,st*${cloth?'4.0':paint?'1.5':'0.34'}).rgb-.5;
+      vec3 strata=texture2D(finishNoise,st*mix(vec2(.047),vec2(.62,.055),timber)+grain.g*.027).rgb-.5;
+      float nearDetail=1.-smoothstep(24.,180.,length(vViewPosition));
+      float wetness=finishRain*(.35+.65*max(0.,inverseTransformDirection(normal,viewMatrix).y));
+      float pores=grain.r*.065+grain.g*.13+strata.g*.32+timber*strata.b*.42;
+      diffuseColor.rgb*=1.+porous*(pores*nearDetail*${paint?'.12':cloth?'.32':'1.'}-.14*wetness);
+      normal=normalize(normal+vec3(grain.gb,strata.g)*porous*nearDetail*${paint?'.02':cloth?'.045':'.075'});
+      roughnessFactor=mix(roughnessFactor,.22,gilding);
+      roughnessFactor=mix(roughnessFactor,.15,glazing);
+      metalnessFactor=mix(metalnessFactor,.65,gilding);
+      ${paint?'roughnessFactor=mix(.79,roughnessFactor,smoothstep(.025,.12,max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b)));':''}
+      roughnessFactor=clamp(roughnessFactor-.29*wetness+.08*grain.g*nearDetail,.14,1.);
+    `).replace('#include <output_fragment>',`
+      vec3 sight=normalize(vViewPosition);
+      vec3 reflected=inverseTransformDirection(reflect(-sight,normal),viewMatrix);
+      vec3 skyColor=mix(finishHorizon,finishSky,smoothstep(.02,.83,reflected.y));
+      skyColor*=mix(.16,1.,smoothstep(-.18,.08,reflected.y));
+      float edge=1.-saturate(dot(normal,sight));
+      float gloss=1.-roughnessFactor;
+      float highlight=gloss*gloss*(.09+.5*edge*edge)+.26*glazing;
+      outgoingLight=mix(outgoingLight,skyColor*mix(vec3(1.),diffuseColor.rgb,gilding),highlight);
+      // 背光面保留天空的冷色，向光轮廓拾取地平线的暖光。
+      float sunward=smoothstep(-.18,.68,dot(inverseTransformDirection(normal,viewMatrix),finishSun));
+      float clearAir=1.-.74*finishRain;
+      vec3 bounce=mix(vec3(.83,.93,1.12),vec3(1.08,1.015,.94),sunward);
+      outgoingLight*=mix(vec3(1.),bounce,clearAir);
+      outgoingLight+=finishHorizon*edge*edge*edge*clearAir*sunward*(.045+.15*gloss);
+      #include <output_fragment>`);
+  };
+  return mat;
+}
+const MAT=islandFinish('masonry'), PAINT_MAT=islandFinish('paint'), SOFT_MAT=islandFinish('cloth');
 
 // ---------- 地形 ----------
 const DEEP_SEA_COLOR = [0.10, 0.33, 0.50];
@@ -387,11 +469,17 @@ function buildPeakSurface(scene,patch,material,name) {
 }
 
 function buildTerrain(scene) {
+  return finishStages(buildTerrainStages(scene));
+}
+
+function* buildTerrainStages(scene) {
   const seabedColor=DEEP_SEA_COLOR.map(lin);
   const pos = new Float32Array(N1 * N1 * 3), colr = new Float32Array(N1 * N1 * 3);
   const cover=new Uint8Array(N1*N1*3);
   const sandstone = new Uint8Array(N1 * N1), sand = new Uint8Array(N1 * N1);
+  const batchSize=Math.ceil(N1/8);
   for (let iz = 0; iz < N1; iz++) {
+    if(iz%batchSize===0) yield [25+iz/batchSize,`铺设地表材质（${1+iz/batchSize}/8）`];
     for (let ix = 0; ix < N1; ix++) {
       const i = iz * N1 + ix, x = -HALF + ix * CELL, z = -HALF + iz * CELL, h = H[i];
       pos[i * 3] = x; pos[i * 3 + 1] = h; pos[i * 3 + 2] = z;
@@ -419,6 +507,7 @@ function buildTerrain(scene) {
       colr[i * 3] = lin(c[0]); colr[i * 3 + 1] = lin(c[1]); colr[i * 3 + 2] = lin(c[2]);
     }
   }
+  yield [33,'构建地形网格'];
   const idx = new Uint32Array(SEG * SEG * 6);
   let k = 0;
   for (let iz = 0; iz < SEG; iz++) {
@@ -443,7 +532,7 @@ function buildTerrain(scene) {
   g.setAttribute('sandstone', new THREE.BufferAttribute(sandstone,1,true));
   g.setIndex(new THREE.BufferAttribute(idx.slice(0,k), 1));
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.91 }));
   const grassMap=meadowTexture();
   // 在片元上按海拔生成连续岩层，避免陡壁上相邻顶点跨过数层岩石。
   mesh.material.onBeforeCompile = shader => {
@@ -451,35 +540,55 @@ function buildTerrain(scene) {
       shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vRock = vec4(position, sandstone); vCover=cover;`);
     shader.uniforms.grassMap={value:grassMap};
-    shader.fragmentShader = 'uniform sampler2D grassMap; varying vec3 vCover; varying vec4 vRock;\n' +
+    shader.uniforms.groundRain=WIND.rain;
+    shader.fragmentShader = 'uniform float groundRain; uniform sampler2D grassMap; varying vec3 vCover; varying vec4 vRock;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         // 同一套多尺度噪声，按高度与材质分开采样。远处由 mipmap 消除细纹闪烁。
+        // 在材质分支外求导，避免岩石遮罩边缘的相邻像素走不同分支而产生黑线。
+        vec3 slopeN=cross(dFdx(vRock.xyz),dFdy(vRock.xyz));
+        slopeN=abs(slopeN)/max(length(slopeN),1.e-9);
         vec2 field=vRock.xz+vRock.y*vec2(0.42,-0.27);
-        vec3 groundPatch=texture2D(sandMap,field*.013).rgb-.5;
+        vec2 driftUV=texture2D(sandMap,field*.00083).gb-.5;
+        vec3 groundPatch=texture2D(sandMap,field*.013+driftUV*.28).rgb-.5;
         vec3 fleck=texture2D(sandMap,field*.112).rgb-.5;
         float nearTex=1.-smoothstep(.05,.64,length(fwidth(field)));
         vec3 grit=texture2D(sandMap,field*.371).rgb-.5;
+        float relief=.002*grit.r+.006*fleck.g;
+        float moisture=clamp(groundRain*(.76-groundPatch.g)+vSand*(1.-smoothstep(.4,2.6,vRock.y)),0.,1.)*(1.-vCover.z);
+        // 海岸潮带保留湿润反光，沙纹随距离平滑淡出。
+        relief+=vSand*(.003*fleck.r+.014*sin(dot(vRock.xz,vec2(6.32,4.74))+groundPatch.g*18.+fleck.g*3.));
         // 钙华上的沉积带沿等高线生长，近看有多孔颗粒，远处淡出。
         if(abs(vRock.x-1280.)<345. && abs(vRock.z+2410.)<230.) {
           float lime=clamp(1.-dot(vCover,vec3(1.)),0.,1.);
           float layer=vRock.y*14.+groundPatch.g*6.+fleck.r*1.6;
           float rings=.5+.5*sin(layer+.44*sin(layer*2.2));
           float pores=smoothstep(.15,.38,grit.g+.34*fleck.b);
+          relief+=lime*(.012*rings-.006*pores);
           diffuseColor.rgb*=1.+lime*(.19*groundPatch.r+nearTex*(.24*rings-.12-.28*pores+.17*grit.r));
         }
         if(vCover.x>.001) {
-          vec2 tuftUV=field+groundPatch.gb*1.6;
+          vec2 tuftUV=field+groundPatch.gb*1.6+driftUV*12.;
           float shortGrass=texture2D(grassMap,tuftUV/14.).r-.5;
           float meadow=texture2D(grassMap,vec2(tuftUV.x+tuftUV.y,tuftUV.y-tuftUV.x)/127.).r-.5;
           float mottling=groundPatch.g*.84+fleck.g*.72+grit.g*.23+
             shortGrass*.86+meadow*mix(.24,1.05,smoothstep(20.,100.,distance(vRock.xyz,cameraPosition)));
           diffuseColor.rgb*=1.+vCover.x*(mottling+groundPatch.b*vec3(.42,.26,.13));
+          float straw=smoothstep(.13,.42,groundPatch.b*.6+fleck.g+shortGrass*.24);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.215,.065)*(1.+shortGrass),vCover.x*straw*.34);
+          relief+=vCover.x*(.033*shortGrass+.017*fleck.g+.009*grit.g);
         }
         if(vCover.y>.001) {
-          vec2 rockUV=vec2(vRock.x*.74+vRock.z*.81,vRock.y+.21*vRock.x-.15*vRock.z);
-          vec3 fault=texture2D(sandMap,rockUV*vec2(.033,.116)+groundPatch.gb*.07).rgb;
+          // 三向投影，避免岩壁与纹理方向平行时纹理被拉成长条。
+          vec3 weights=slopeN;
+          weights*=weights; weights*=weights;
+          weights/=max(.001,dot(weights,vec3(1.)));
+          vec3 rockPos=vRock.xyz*vec3(.033,.116,.033)+groundPatch.gbr*.07;
+          vec3 fault=texture2D(sandMap,rockPos.zy).rgb*weights.x
+                    +texture2D(sandMap,rockPos.xz).rgb*weights.y
+                    +texture2D(sandMap,rockPos.xy).rgb*weights.z;
           float seam=1.-smoothstep(.0,.084,abs(fault.b-.47+fleck.g*.18));
-          float ledge=sin(rockUV.y*2.9+9.*fault.g+groundPatch.g*11.);
+          float ledge=sin((vRock.y+.21*vRock.x-.15*vRock.z)*2.9+9.*fault.g+groundPatch.g*11.);
+          relief+=vCover.y*(.036*ledge+.08*fault.g-.049*seam+.009*grit.g);
           diffuseColor.rgb*=1.+vCover.y*(.86*groundPatch.g+.81*fleck.g+.53*grit.r+.14*ledge*nearTex-.39*seam);
         }
         if(vCover.z>.001) {
@@ -487,12 +596,13 @@ function buildTerrain(scene) {
           float ridge=sin(17.*snowUV.x+33.*snowUV.y+groundPatch.b*7.+fleck.g*1.6);
           float facets=texture2D(sandMap,field*.145).r;
           float drift=groundPatch.g*.32+fleck.g*.19+.065*ridge*nearTex+.29*(facets-.5);
+          relief+=vCover.z*(.018*ridge+.004*facets+.026*fleck.g);
           float glint=smoothstep(.85,.99,facets+.11*sin(dot(cameraPosition,vec3(.22,.07,.12))+91.*grit.g));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.832,.91,1.)*(.97+drift)+glint*.38,vCover.z);
           if(vRock.z < -4120. && abs(vRock.x+560.)<2200.) {
             // 冰舌上游覆雪、下游露蓝冰，陡壁上沿高度显露压实的冰层。
             float north=smoothstep(4120.,5200.,-vRock.z);
-            float cliff=1.-smoothstep(.52,.95,abs(normalize(cross(dFdx(vRock.xyz),dFdy(vRock.xyz))).y));
+            float cliff=1.-smoothstep(.52,.95,slopeN.y);
             float layer=vRock.y*.55+1.6*sin(vRock.x*.041)+sin(vRock.z*.066)+groundPatch.r*2.;
             float band=.5+.5*sin(layer);
             float fissure=abs(sin(vRock.z*.092+vRock.x*.021+groundPatch.b*2.9+sin(vRock.x*.035)));
@@ -519,18 +629,31 @@ function buildTerrain(scene) {
             diffuseColor.rgb*=1.+vRock.w*(.29*(joints.g-.5)-.36*crack-.14*shale);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.047,.109,.052),wet*.56*vRock.w);
           }
-        }`);
+        }
+        diffuseColor.rgb*=1.-moisture*vec3(.32,.27,.22);
+        diffuseColor.rgb=max(diffuseColor.rgb,vec3(.002));`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        // 从世界尺度的微地形高度求视空间梯度，不要求地形网格提供 UV 或切线。
+        vec3 dx=-dFdx(vViewPosition),dy=-dFdy(vViewPosition);
+        vec3 tx=cross(dy,normal),ty=cross(normal,dx);
+        float det=dot(dx,tx);
+        vec3 grad=(tx*dFdx(relief)+ty*dFdy(relief))*sign(det)/max(abs(det),1.e-8);
+        normal=normalize(normal-nearTex*grad*inversesqrt(1.+dot(grad,grad)*2.));
+        roughnessFactor=clamp(.93-.12*vCover.y-.21*vCover.z+.1*fleck.g-.42*moisture,.32,1.);`);
     shadeSand(shader);
   };
   mesh.receiveShadow = true;
   scene.add(mesh);
+  yield [34,'细化山脊与岩层'];
   buildPeakSurface(scene,peakLand,mesh.material,'青溪峰林 · 溶蚀山脊');
   buildPeakSurface(scene,terraces,mesh.material,'五彩池 · 钙华滩');
+  buildPeakSurface(scene,rainbowGrid,mesh.material,'五彩大瀑布 · 河谷');
   buildPeakSurface(scene,wulingGrid,mesh.material,'武陵峰林 · 砂岩石柱');
   buildPeakSurface(scene,peakBay,mesh.material,'翠屿湾 · 海蚀孤峰');
   buildPeakSurface(scene,fjordGrid,mesh.material,'云霁峡湾 · 冰蚀岩壁');
   const basalt=volcanicMaterial(mesh.material);
   volcanicTiles.forEach((tile,i)=>buildPeakSurface(scene,tile,basalt,'火山岛 · 地形 '+i));
+  yield [35,'铺设道路'];
   buildRoads(scene);
   return mesh;
 }
@@ -725,6 +848,18 @@ function buildRoads(scene) {
     if(court) stoneRanges.push([first,b.p.length/3]);
   }
   const mat = courtStoneMaterial();
+  const pavingShader=mat.onBeforeCompile;
+  mat.onBeforeCompile=shader=>{
+    pavingShader(shader);
+    shader.uniforms.gravelMap=SAND.noise;
+    shader.uniforms.roadRain=WIND.rain;
+    shader.fragmentShader='uniform sampler2D gravelMap; uniform float roadRain;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec3 aggregate=texture2D(gravelMap,tilePos.xy*.107).rgb-.5;
+        float stains=texture2D(gravelMap,tilePos.xy*.018).g-.5;
+        float wear=aggregate.r*.34+aggregate.g*.42+stains*.57;
+        diffuseColor.rgb*=1.+wear*mix(1.,.32,tilePos.z)-roadRain*(.22-.15*stains);`);
+  };
   mat.polygonOffset=true; mat.polygonOffsetFactor=-1; mat.polygonOffsetUnits=-1;
   const roads=b.mesh(mat,false);
   const pavement=pavementIndex(scene),vertices=roads.geometry.attributes.position.array;
@@ -758,20 +893,54 @@ function bedTexture() {
   waterBed.needsUpdate=true;
   return waterBed;
 }
-function surfaceLight(shader, strength, river=false, moat=false) {
+// 共用无缝水纹贴图。RG 存细浪坡度，B 存焦散网，A 存浪花密度；远景用 mip 抑制闪烁。
+let waveDetailMap;
+function waveDetailTexture() {
+  if(waveDetailMap) return waveDetailMap;
+  const n=256, cells=16, rand=mulberry32(45309);
+  const seeds=Array.from({length:cells*cells},()=>[.12+.76*rand(),.12+.76*rand()]);
+  const data=new Uint8Array(n*n*4);
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+    const x=i*cells/n,y=j*cells/n;
+    let first=9,second=9;
+    for(let v=Math.floor(y)-1;v<=Math.floor(y)+1;v++) for(let u=Math.floor(x)-1;u<=Math.floor(x)+1;u++){
+      const p=seeds[((v+cells)%cells)*cells+(u+cells)%cells];
+      const d=(u+p[0]-x)**2+(v+p[1]-y)**2;
+      if(d<first){ second=first; first=d; }
+      else if(d<second) second=d;
+    }
+    const k=(j*n+i)*4,a=i*Math.PI*2/n,b=j*Math.PI*2/n;
+    const warp=2*Math.sin(4*a+3*b)+Math.sin(3*a-6*b);
+    const short=Math.cos(25*a+11*b+warp),cross=Math.sin(13*a-21*b-warp);
+    data[k]=128+80*short+43*cross;
+    data[k+1]=128+38*short-82*cross;
+    data[k+2]=255*Math.exp(-11*(Math.sqrt(second)-Math.sqrt(first)));
+    data[k+3]=255*Math.min(1,first*2.4);
+  }
+  const t=waveDetailMap=new THREE.DataTexture(data,n,n);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.generateMipmaps=true;
+  t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.magFilter=THREE.LinearFilter;
+  t.needsUpdate=true;
+  return t;
+}
+function surfaceLight(shader, strength, river=false, localDepth=false) {
+  Object.assign(shader.uniforms,{uWaveDetail:{value:waveDetailTexture()},uZenith:poolTop,uWaterHorizon:poolHorizon});
   shader.uniforms.uBed={value:bedTexture()};
   shader.uniforms.uBedScale={value:1/(N1*CELL)};
   Object.assign(shader.uniforms,{uWet:WIND.rain,uLight:waterLight,uSky:waterSky});
   shader.vertexShader='varying vec3 vWater;\n'+shader.vertexShader.replace(
     '#include <project_vertex>','vWater=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
-  shader.fragmentShader='uniform sampler2D uBed; uniform float uBedScale; varying vec3 vWater; uniform float uWet; uniform vec3 uLight,uSky;\n'+
+  shader.fragmentShader='uniform sampler2D uBed,uWaveDetail; uniform float uBedScale; varying vec3 vWater; uniform float uWet; uniform vec3 uLight,uSky,uZenith,uWaterHorizon;\n'+
     shader.fragmentShader.replace('#include <output_fragment>',`
-      vec3 eye=${moat?"-moatView*mat3(viewMatrix)":"cameraPosition-vWater"};
+      // Lambert 未绑定环境贴图时不依赖 cameraPosition 的上传。
+      vec3 eye=-viewMatrix[3].xyz*mat3(viewMatrix)-vWater;
       float proximity=1.-smoothstep(110.,940.,length(eye));
-${moat ? '      vec2 m=vWater.xz; vec2 rippleN=moatWaves;' : `      vec2 qWater=${river?'vec2(vSide*37.,vFlow-uTime*3.6)':'vWater.xz-vec2(1.1,0.54)*uTime'};
+      vec2 qWater=${river?'vec2(riverCoord.x*37.,riverCoord.y)':'vWater.xz-vec2(1.1,0.54)*uTime'};
       vec2 m=qWater+0.67*sin(qWater.yx*.59)+1.6*cos(qWater.xy*.21);
       vec2 rippleN=vec2(sin(dot(m,vec2(1.76,.88))),cos(dot(m,vec2(.64,2.37))));
-      rippleN+=0.48*sin(m.yx*4.35+cos(m.xy*1.82));`}
+      rippleN+=0.48*sin(m.yx*4.35+cos(m.xy*1.82));
       if(uWet>.02 && length(eye)<100.) {
         vec2 drop=vWater.xz*.89;
         float phaseDrop=fract(uTime*1.8+fract(sin(dot(floor(drop),vec2(37.7,68.9)))*113.));
@@ -779,21 +948,34 @@ ${moat ? '      vec2 m=vWater.xz; vec2 rippleN=moatWaves;' : `      vec2 qWater=
         float ring=length(fromDrop)-.45*phaseDrop;
         rippleN+=uWet*fromDrop*8.*(1.-phaseDrop)*(1.-smoothstep(.0,.09,abs(ring)));
       }
+      vec4 smallWave=texture2D(uWaveDetail,m*.063+rippleN*.005);
+      vec4 fineWave=texture2D(uWaveDetail,m.yx*.102+smallWave.rg*.027+uTime*.015);
+      rippleN=rippleN*.63+(smallWave.rg+fineWave.gr-1.)*(.78+uWet*.33);
       rippleN*=${strength}*proximity;
       vec3 waveN=normalize(vec3(rippleN.x,1.,rippleN.y));
       vec3 ray=normalize(eye);
       float fresnel=pow(1.-clamp(dot(waveN,ray),0.,1.),4.);
-      float shine=max(0.,dot(reflect(-ray,waveN),uLight));
-      vec2 packedBed=texture2D(uBed,vec2(.5)+vWater.xz*uBedScale).rg;
+      vec3 mirrorDir=reflect(-ray,waveN);
+      float shine=max(0.,dot(mirrorDir,uLight));
+      float sunlit=smoothstep(-.03,.48,uLight.y)*(1.-uWet);
+      ${localDepth?'float waterDepth=max(0.,vDepth);':`vec2 packedBed=texture2D(uBed,vec2(.5)+vWater.xz*uBedScale).rg;
       float bed=dot(packedBed,vec2(256.,1.))*(255./128.)-32.;
-      float waterDepth=max(0.,vWater.y-bed);
+      float waterDepth=max(0.,vWater.y-bed);`}
       float shallow=1.-smoothstep(0.25,5.2,waterDepth);
-      float surf=sin(4.*waterDepth+uTime*2.1+sin(m.x)+sin(m.y*0.78));
-      float foam=(1.-smoothstep(.05,1.25,waterDepth))*smoothstep(.24,.98,surf)*proximity;
-      outgoingLight=mix(outgoingLight,outgoingLight*vec3(1.43,1.76,1.13),shallow);
-      outgoingLight=mix(outgoingLight,uSky,.6*foam);
-      outgoingLight=mix(outgoingLight,uSky*(.72+.31*waveN.z),.07+.55*fresnel);
-      outgoingLight+=vec3(1.,.96,.84)*(pow(shine,120.)*.67+pow(shine,22.)*.14)*(1.-uWet)*proximity;
+      float surf=sin(4.*waterDepth+uTime*2.1+sin(m.x)+sin(m.y*.78));
+      float bubbles=smallWave.a*.63+fineWave.a*.37;
+      float foam=(1.-smoothstep(.05,1.35,waterDepth))*smoothstep(.29,.85,bubbles+.36*surf)*proximity;
+      // 浅滩透青，深水逐渐吸收红绿光。近岸太阳焦散与波纹共用流向。
+      float lattice=smallWave.b*.7+fineWave.b*.45;
+      outgoingLight*=mix(vec3(1.),vec3(.52,.69,.86),smoothstep(4.,26.,waterDepth));
+      outgoingLight*=mix(vec3(1.),vec3(1.85,1.67,1.12),shallow);
+      outgoingLight*=1.+.68*lattice*shallow*sunlit*proximity;
+      float altitude=max(0.,mirrorDir.y);
+      vec3 skyReflection=mix(uWaterHorizon,uSky,smoothstep(.0,.31,altitude));
+      skyReflection=mix(skyReflection,uZenith,smoothstep(.28,1.,altitude));
+      outgoingLight=mix(outgoingLight,skyReflection,.055+.64*fresnel);
+      outgoingLight+=vec3(1.,.93,.78)*(pow(shine,210.)*1.16+pow(shine,24.)*.12)*sunlit*proximity;
+      outgoingLight=mix(outgoingLight,mix(uSky,uWaterHorizon,.6),.86*foam);
       #include <output_fragment>`);
 }
 
@@ -953,19 +1135,28 @@ function buildWater(scene) {
                     + sin((vWPos.x * 0.7 + vWPos.y * 0.6) * 0.23 + uTime * 1.5) + sin((vWPos.x * 0.5 - vWPos.y * 0.8) * 0.19 - uTime * 1.2)) * 0.25 * fade * near;
       float bay=1.-smoothstep(480.,1010.,length(vWPos-vec2(${SEA_KARST.x}.,${SEA_KARST.z}.)));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.325,.304),bay*.88);
-      float crest = vWave + detail * 0.2;
+      // 远景保留大尺度涌浪，淡去重复的波峰高光，避免高空出现规则亮斑。
+      float crest = vWave * mix(.34,1.,near) + detail * 0.2;
       float breaker=smoothstep(1.12,2.15,crest);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.48,.66,.73),breaker*near*(.65+.32*detail));
       vec2 swell=vWPos*vec2(.19,.32)-uTime*vec2(.81,.72);
       float glimmer=sin(swell.y+1.3*cos(swell.x*.67)+detail)*.5+.5;
       diffuseColor.rgb+=vec3(.055,.12,.14)*glimmer*near*smoothstep(.36,.78,crest);
       diffuseColor.rgb *= mix(0.74, 1.16, smoothstep(-1.3, 1.3, crest));
-      diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.72, 1.2, crest) * 0.36;
+      diffuseColor.rgb += vec3(0.88, 0.95, 1.0) * smoothstep(0.72, 1.2, crest) * .31 * near;
       diffuseColor.rgb += vec3(0.05, 0.09, 0.11) * detail * 0.5;`);
     surfaceLight(shader,'0.135');
   };
-  // 内圈：带波浪的网格（覆盖全岛，湖泊也在这里）
-  addWaterSurface(scene,new THREE.Mesh(new THREE.PlaneGeometry(SEA_SPAN,SEA_SPAN,SEA_SEGMENTS,SEA_SEGMENTS).rotateX(-Math.PI / 2),mat));
+  // 海面共享同一块网格，视锥外的海域无需逐顶点计算风浪。保持原网格间距和三角形方向。
+  const tiles=7,span=SEA_SPAN/tiles,segments=SEA_SEGMENTS/tiles;
+  const patch=new THREE.PlaneGeometry(span,span,segments,segments).rotateX(-Math.PI/2);
+  patch.computeBoundingSphere();
+  patch.boundingSphere.radius+=4;
+  for(let i=0;i<tiles;i++) for(let j=0;j<tiles;j++) {
+    const tile=new THREE.Mesh(patch,mat);
+    tile.position.set((i+.5)*span-SEA_SPAN/2,0,(j+.5)*span-SEA_SPAN/2);
+    addWaterSurface(scene,tile);
+  }
   // 外圈：一直铺到地平线的平静海面
   const R = 20000, I = HALF+500, L = R - I;
   for (const [w, d, x, z] of [[R * 2, L, 0, -(I + L / 2)], [R * 2, L, 0, I + L / 2], [L, I * 2, -(I + L / 2), 0], [L, I * 2, I + L / 2, 0]]) {
@@ -985,57 +1176,11 @@ function buildWater(scene) {
 // 四段直道和四个四分之一圆共用一条环流坐标。南岸向西流，过弯后沿西岸向北。
 const MOAT_SPEED=2.65;
 function moatWater(scene,clock) {
-  const mat=new THREE.MeshLambertMaterial({color:0x268f9a,transparent:true,opacity:.9});
   const core=MOAT.inner-9,turn=(MOAT.inner+MOAT.outer)/2-core;
   const length=8*core+2*Math.PI*turn;
   const path={value:new THREE.Vector3(core,turn,length)};
   moatPetals(scene,clock,path);
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.uTime=clock;
-    shader.uniforms.moatOrigin={value:new THREE.Vector2(SITE.japan.x,SITE.japan.z)};
-    shader.uniforms.moatPath=path;
-    shader.fragmentShader=`
-      uniform float uTime;
-      uniform vec2 moatOrigin;
-      uniform vec3 moatPath;
-    `+shader.fragmentShader.replace('#include <color_fragment>',`
-      #include <color_fragment>
-      vec2 localWater=vWater.xz-moatOrigin;
-      vec2 quadrant=abs(localWater);
-      float core=moatPath.x;
-      vec2 bend=max(quadrant-core,vec2(0.));
-      float arc=atan(bend.y,max(.00001,bend.x));
-      float run=min(quadrant.y,core)+arc*moatPath.y+core-min(quadrant.x,core);
-      if(localWater.x<0.) run=.5*moatPath.z-run;
-      if(localWater.y<0.) run=moatPath.z-run;
-      float across=length(bend)-moatPath.y;
-      float wall=max(quadrant.x,quadrant.y)-core-moatPath.y;
-      float bank=smoothstep(9.,19.,abs(wall));
-      float midFlow=1.-smoothstep(10.,24.,abs(across));
-      vec2 outward=normalize(sign(localWater)*bend);
-      vec2 tangent=vec2(-outward.y,outward.x);
-      // 整数波数让首尾相位连续。快慢两层流线在河心和岸边交替显现。
-      float phase=6.2831853*(run-${MOAT_SPEED}*uTime)/moatPath.z;
-      float slow=6.2831853*(run-1.43*uTime)/moatPath.z;
-      float widthCoord=across+.57*sin(phase*17.+across*.19)+.28*cos(slow*29.-across*.38);
-      float swirl=sin(widthCoord*.61+phase*23.)+cos(widthCoord*1.31-slow*11.);
-      float ripples=sin(phase*141.+widthCoord*1.24+sin(phase*53.)+1.6*swirl);
-      float eddy=cos(slow*87.-widthCoord*2.36+.54*sin(widthCoord*1.8));
-      float streak=sin(widthCoord*3.52+phase*35.+.7*eddy+swirl)
-                  +.67*sin(across*2.05-phase*51.+ripples-2.6*swirl);
-      float glintWeight=.64+.36*sin(phase*42.+across*.82+1.8*swirl);
-      float glints=glintWeight*smoothstep(1.21,2.04,streak+.56*ripples+.22*eddy);
-      // Lambert 材质未启用环境贴图时，Three 不上传 cameraPosition。
-      vec3 moatView=(viewMatrix*vec4(vWater,1.)).xyz;
-      float fade=1.-smoothstep(210.,860.,length(moatView));
-      diffuseColor.rgb*=1.+.13*sin(widthCoord*.83+slow*13.)+.085*mix(eddy,ripples,midFlow);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.23,.19),.42*bank);
-      diffuseColor.rgb+=vec3(.21,.36,.38)*glints*fade;
-      vec2 moatWaves=tangent*(ripples+.41*eddy)+outward*(.6*streak+.55*eddy);
-    `);
-    surfaceLight(shader,'0.096',false,true);
-  };
-  return mat;
+  return riverMaterial(clock,{moatPath:path});
 }
 
 // 在展开的水道上布置花瓣，顶点按与水纹相反的坐标变换卷回方环。
@@ -1161,7 +1306,7 @@ function buildQingxi(scene,clock) {
   }
   geo.setAttribute('aFlow',new THREE.BufferAttribute(flow,1));
   geo.setAttribute('aSide',new THREE.BufferAttribute(side,1));
-  const jade=riverMaterial(clock,true);
+  const jade=riverMaterial(clock,{source:true});
   const creek=new THREE.Mesh(geo,jade);
   creek.name=KARST.name+' · 碧水';
   creek.position.set(pool.x,KARST.level,pool.z);
@@ -1178,7 +1323,12 @@ function buildQingxi(scene,clock) {
     const path=new THREE.CatmullRomCurve3(points);
     path.arcLengthDivisions=points.length*4;
     const length=path.getLength(),samples=path.getSpacedPoints(Math.ceil(length/2));
-    return {samples,length};
+    const widths=new Float64Array(samples.length-1);
+    for(let i=0;i<widths.length;i++){
+      const a=samples[i],b=samples[i+1];
+      widths[i]=1/Math.hypot(b.x-a.x,b.z-a.z);
+    }
+    return {samples,length,widths};
   })();
   const rng=mulberry32(719),n=1400;
   const bubbles=Array.from({length:n},()=>{
@@ -1194,14 +1344,14 @@ function buildQingxi(scene,clock) {
   lines.renderOrder=3;
   lines.frustumCulled=false;
   scene.add(lines);
-  function sample({samples,length},distance,offset,out){
+  function sample({samples,length,widths},distance,offset,out){
     const u=distance/length*(samples.length-1),i=Math.floor(u),a=samples[i],b=samples[i+1];
     const dx=b.x-a.x,dz=b.z-a.z;
     const width=lerp(9,16,smoothstep(0,58,distance))+16*smoothstep(QINGXI.start,QINGXI.start+120,a.x);
-    const lateral=(width*offset+.65*Math.sin(distance*.19+offset*9))/Math.hypot(dx,dz);
+    const lateral=(width*offset+.65*Math.sin(distance*.19+offset*9))*widths[i];
     out.lerpVectors(a,b,u-i);
     out.x+=lateral*dz;out.z-=lateral*dx;
-    out.y=(out.x>QINGXI.start?creekSection(out.x).s:KARST.level)+.115;
+    out.y=creekLevel(out.x)+.115;
   }
   const head=new THREE.Vector3(),tail=new THREE.Vector3();
   const driftRafts=qingxiRafts(scene,route,sample);
@@ -1444,10 +1594,11 @@ function buildWulingCaves(scene) {
 // 与青溪使用相同的碧水材质，按弯道弧长排布水纹和漂沫。
 function buildWulingStream(scene,clock) {
   buildWulingCaves(scene);
-  const count=WULING.south-WULING.north,across=20;
+  const count=WULING.south-WULING.north,across=40;
   const g=new THREE.PlaneGeometry(1,1,across,count).rotateX(-Math.PI/2);
   const pos=g.attributes.position,flow=new Float32Array(pos.count),side=new Float32Array(pos.count);
-  const sections=[];
+  // 河床在局部精细地形中开挖，全图高度纹理会把河心误判为浅滩。
+  const depth=new Float32Array(pos.count),sections=[];
   let length=0;
   for(let j=0;j<=count;j++) {
     const z=WULING.north+j,p=wulingStream(z);
@@ -1456,14 +1607,17 @@ function buildWulingStream(scene,clock) {
     for(let i=0;i<=across;i++) {
       const k=j*(across+1)+i,u=2*i/across-1;
       pos.setXYZ(k,p.x+u*(p.width+6),p.level,z);
-      flow[k]=length;side[k]=u;
+      flow[k]=length;
+      side[k]=u*(p.width+6)/52;
+      depth[k]=p.level-getHeight(pos.getX(k),z);
     }
   }
   for(let k=0;k<flow.length;k++) flow[k]-=length;
   g.setAttribute('aFlow',new THREE.BufferAttribute(flow,1));
   g.setAttribute('aSide',new THREE.BufferAttribute(side,1));
+  g.setAttribute('aDepth',new THREE.BufferAttribute(depth,1));
   g.computeVertexNormals();
-  const stream=new THREE.Mesh(g,riverMaterial(clock,true,length));
+  const stream=new THREE.Mesh(g,riverMaterial(clock,{streamLength:length}));
   stream.name='武陵峰林 · 石柱溪';
   stream.receiveShadow=true;
   addWaterSurface(scene,stream);
@@ -1502,8 +1656,209 @@ function buildWulingStream(scene,clock) {
   };
 }
 
+// 武陵峰林局部云带。不同高度的雾片共用世界坐标噪声，石柱通过深度测试遮挡后方云层。
+function buildWulingMist(scene,clock) {
+  const rng=mulberry32(72136),centers=[],shapes=[];
+  function puff(x,y,z,r,h,density) {
+    centers.push(x-WULING.x,y-180,z-WULING.z);
+    shapes.push(r,h,density,rng()*Math.PI*2);
+  }
+  // 溪面留出净空，薄雾停在两岸树梢之间。
+  for(let z=WULING.north+55;z<WULING.south-38;z+=33){
+    const creek=wulingStream(z);
+    puff(creek.x+44*(rng()-.5),creek.level+13+8*rng(),z,56+26*rng(),9+7*rng(),.24);
+  }
+  // 两侧山腰错开，较高的云丝只依附在高峰附近，露出峰顶。
+  for(const side of [-1,1]) for(let i=0;i<15;i++){
+    const z=WULING.z-232+i*33+10*rng(),p=wulingStream(z);
+    const x=p.x+side*(62+128*rng());
+    const y=p.level+61+17*Math.sin(i*.53+side)+22*rng();
+    puff(x,y,z,107+48*rng(),18+20*rng(),.43);
+    puff(x-side*36,y+14,z+12,86+32*rng(),7+9*rng(),.26);
+  }
+  for(const [x,z,rx,rz,h] of wulingGrid.peaks) {
+    if(h>131) puff(x,wulingStream(z).level+h*.77,z,rx*2.9,10+10*rng(),.31);
+  }
+
+  // 周期噪声贴图只生成一次。逐级增加细节，远处用缩小过滤避免闪烁。
+  const size=256,data=new Uint8Array(size*size*4);
+  for(let cells=4;cells<=128;cells*=2){
+    const values=Float32Array.from({length:cells*cells},()=>rng());
+    const at=(i,j)=>values[(j%cells)*cells+i%cells];
+    const weight=108*Math.pow(4/cells,.77);
+    for(let j=0;j<size;j++) for(let i=0;i<size;i++){
+      const u=i*cells/size,v=j*cells/size,x=Math.floor(u),z=Math.floor(v);
+      const a=smoothstep(0,1,u-x),b=smoothstep(0,1,v-z);
+      const n=lerp(lerp(at(x,z),at(x+1,z),a),lerp(at(x,z+1),at(x+1,z+1),a),b);
+      data[4*(j*size+i)]+=Math.round(n*weight);
+    }
+  }
+  const noise=new THREE.DataTexture(data,size,size);
+  noise.wrapS=noise.wrapT=THREE.RepeatWrapping;
+  noise.magFilter=THREE.LinearFilter;
+  noise.minFilter=THREE.LinearMipmapLinearFilter;
+  noise.generateMipmaps=true;
+  noise.needsUpdate=true;
+  const quad=new THREE.PlaneGeometry(2,2);
+  const geo=new THREE.InstancedBufferGeometry();
+  geo.setIndex(quad.index);
+  geo.setAttribute('position',quad.attributes.position);
+  geo.setAttribute('anchor',new THREE.InstancedBufferAttribute(new Float32Array(centers),3));
+  geo.setAttribute('shape',new THREE.InstancedBufferAttribute(new Float32Array(shapes),4));
+  geo.instanceCount=centers.length/3;
+  geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(),590);
+  const drift=new THREE.Vector2();
+  const mat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    uniforms:{mistNoise:{value:noise},drift:{value:drift},t:clock,rain:WIND.rain,
+      horizon:poolHorizon,sky:waterSky,sun:waterLight},
+    vertexShader:`
+      attribute vec3 anchor;
+      attribute vec4 shape;
+      uniform float t;
+      varying vec2 coord;
+      varying vec3 local;
+      varying float opacity;
+      void main(){
+        vec3 center=anchor;
+        center.y+=shape.y*.19*sin(t*.16+shape.w);
+        center.x+=shape.x*.12*sin(t*.069+shape.w);
+        vec4 eye=modelViewMatrix*vec4(center,1.);
+        float distanceToMist=length(eye.xyz);
+        float above=abs((cameraPosition.y-modelMatrix[3].y-center.y)/max(1.,distanceToMist));
+        float height=mix(shape.y,shape.x*.74,above*above);
+        coord=position.xy;
+        vec2 shift=coord*vec2(shape.x,height);
+        local=center+vec3(shift,0.)*mat3(viewMatrix);
+        opacity=shape.z*smoothstep(18.,shape.x*.96,distanceToMist)
+          *(1.-smoothstep(900.,1850.,distanceToMist))*(1.-.4*above);
+        eye.xy+=shift;
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader:`
+      uniform sampler2D mistNoise;
+      uniform vec2 drift;
+      uniform vec3 horizon,sky,sun;
+      uniform float rain,t;
+      varying vec2 coord;
+      varying vec3 local;
+      varying float opacity;
+      void main(){
+        vec2 uv=local.xz+local.y*vec2(.44,1.55);
+        float billow=texture2D(mistNoise,(uv-drift)/245.).r;
+        float veil=texture2D(mistNoise,(uv.yx-drift.yx*.68)/108.+billow*.31+t*.004).r;
+        float edge=dot(coord,coord);
+        float cloud=smoothstep(.23,.67,billow*.64+veil*.36+.06*rain-.22*edge);
+        float alpha=opacity*(.21+cloud)*(1.-smoothstep(.04,1.,edge))*(1.+.37*rain);
+        vec3 tint=mix(horizon,sky,.32);
+        float glow=.87+.23*veil+.19*max(0.,dot(coord,vec2(sun.x,sun.y)));
+        gl_FragColor=vec4(tint*glow*vec3(1.,1.06,1.09),alpha);
+        #include <encodings_fragment>
+      }`
+  });
+  mat.addEventListener('dispose',()=>noise.dispose());
+  const mist=new THREE.Mesh(geo,mat);
+  mist.name='武陵峰林 · 流云谷雾';
+  mist.position.set(WULING.x,180,WULING.z);
+  mist.renderOrder=-1;
+  scene.add(mist);
+  let last=0;
+  return t=>{
+    drift.addScaledVector(WIND.vector.value,.74*clamp(t-last,0,.25));
+    last=t;
+  };
+}
+
+function buildRainbowFalls(scene,clock){
+  const pos=[],flow=[],indices=[],across=36;
+  let row=0;
+  for(let x=1037;x>=-460;x-=x<=446 && x>=394?1:3){
+    const p=rainbowFlow(x);
+    for(let j=0;j<=across;j++){
+      const u=(j/across-.5)*2.26,z=p.z+u*p.width;
+      const edge=smoothstep(.94,1.13,Math.abs(u));
+      const curtain=Math.sin(Math.PI*p.drop);
+      // 水帘分股向外抛，纵向各股保留相同的落水方向。
+      const spray=curtain*(1.2+.72*Math.sin(u*38)+.39*Math.sin(u*83));
+      const y=p.level+.035-.17*(1-smoothstep(-410,-330,x))-edge*(5+30*curtain);
+      pos.push(x-spray,y,z);
+      flow.push(u,x,p.drop);
+      if(row && j){
+        const a=pos.length/3-1,b=a-across-1;
+        indices.push(b-1,b,a,a,a-1,b-1);
+      }
+    }
+    row++;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('aFlow',new THREE.Float32BufferAttribute(flow,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,transparent:true,opacity:.92});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.uTime=clock;
+    shader.vertexShader='attribute vec3 aFlow; varying vec3 vFlow;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vFlow=aFlow;');
+    shader.fragmentShader='uniform float uTime; varying vec3 vFlow;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      float u=vFlow.x,x=vFlow.y,f=vFlow.z;
+      float q=x+uTime*6.5;
+      float ripple=sin(q*.55+sin(32.*u))+sin(q*.29+57.*u)+sin(q*1.12-29.*u);
+      float wall=smoothstep(0.,.09,f)*(1.-smoothstep(.96,1.,f));
+      float travel=22.*f-uTime*9.;
+      float threads=sin(131.*u+sin(38.*u)+.4*sin(travel))+sin(277.*u+travel*.22)+sin(52.*u);
+      float foam=smoothstep(.8,1.1,abs(u)+.055*ripple);
+      foam+=smoothstep(338.,401.,x+4.*ripple)*(1.-smoothstep(404.,411.,x))*(.7+.1*ripple);
+      foam+=wall*(.62+.13*threads+.09*sin(travel+14.*u));
+      foam+=.38*smoothstep(401.,431.,x)*(1.-smoothstep(431.,452.,x))*(1.+.2*ripple);
+      vec3 pool=mix(vec3(.017,.29,.37),vec3(.07,.62,.61),abs(u)*.7+.075*ripple);
+      pool=mix(pool,vec3(.031,.324,.43),1.-smoothstep(-354.,-205.,x));
+      diffuseColor.rgb=mix(pool,vec3(.87,.985,1.),clamp(foam,0.,1.));
+      diffuseColor.a=min(1.,.89+.13*foam);
+    `);
+  };
+  const sheet=new THREE.Mesh(geo,mat);
+  sheet.name=RAINBOW_FALL.name;
+  addWaterSurface(scene,sheet);
+
+  // 撞击区的水珠作抛体运动，细雾随上升扩散、淡出。
+  const rng=mulberry32(611),seeds=[],origin=rainbowFlow(404);
+  for(let i=0;i<680;i++) seeds.push(rng(),rng(),rng());
+  const cloud=new THREE.BufferGeometry();
+  cloud.setAttribute('position',new THREE.Float32BufferAttribute(seeds,3));
+  cloud.boundingSphere=new THREE.Sphere(new THREE.Vector3(),105);
+  const spray=new THREE.Points(cloud,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{uTime:clock},
+    vertexShader:`
+      uniform float uTime;
+      varying float opacity;
+      void main(){
+        float mist=step(.62,position.z);
+        float t=fract(position.x+uTime*(.85-.58*mist));
+        float lift=mix(42.*t*(1.-t),t*26.,mist);
+        vec3 p=vec3(-t*(9.+position.z*26.),lift,(position.y-.5)*122.+sin(position.x*60.)*t*9.);
+        vec4 eye=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*eye;
+        gl_PointSize=clamp((750.+mist*9200.*(.35+t))/max(1.,-eye.z),1.,200.);
+        opacity=(1.-t)*mix(.87,.095,mist);
+      }`,
+    fragmentShader:`
+      varying float opacity;
+      void main(){
+        float a=1.-smoothstep(.04,.5,length(gl_PointCoord-.5));
+        gl_FragColor=vec4(.87,.97,1.,a*opacity);
+        #include <encodings_fragment>
+      }`
+  }));
+  spray.position.set(404,origin.level,origin.z);
+  spray.renderOrder=-4;
+  scene.add(spray);
+}
+
+
 function buildLakes(scene) {
   const uniforms = { uTime: { value: 0 } };
+  buildRainbowFalls(scene,uniforms.uTime);
   buildTerraceWater(scene,uniforms.uTime);
   const mat = new THREE.MeshLambertMaterial({ color: 0x319baf, transparent: true, opacity: 0.88 });
   mat.onBeforeCompile = (shader) => {
@@ -1546,6 +1901,7 @@ function buildLakes(scene) {
   };
   const current=buildQingxi(scene,uniforms.uTime);
   const wulingCurrent=buildWulingStream(scene,uniforms.uTime);
+  const mist=buildWulingMist(scene,uniforms.uTime);
   buildWulingShore(scene);
   for (const l of LAKES) {
     const N = 384, pos = [l.x, l.level, l.z], idx = [];
@@ -1592,7 +1948,7 @@ function buildLakes(scene) {
   const moat=canal.mesh(moatWater(scene,uniforms.uTime),false);
   moat.name='天守阁 · 护城河';
   addWaterSurface(scene,moat);
-  return { update(t) { uniforms.uTime.value = t; current(t); wulingCurrent(t); } };
+  return { update(t) { uniforms.uTime.value = t; current(t); wulingCurrent(t); mist(t); } };
 }
 
 // ---------- 河流水面：沿河道铺一条略宽于河床的水带 ----------
@@ -1706,8 +2062,10 @@ function buildCurrent(scene) {
   }
   let duration=0;
   const times=[0];
+  const inverseLength=new Float64Array(route.length);
   for(let i=1;i<route.length;i++) {
     const a=route[i-1],p=route[i],len=Math.hypot(a.x-p.x,a.z-p.z);
+    inverseLength[i]=1/len;
     duration+=len/(1.74+11*Math.sqrt(Math.max(0,a.s-p.s)/len));
     times.push(duration);
   }
@@ -1728,9 +2086,11 @@ function buildCurrent(scene) {
     }
     const p=route[i-1],q=route[i],f=(sec-times[i-1])/(times[i]-times[i-1]);
     const dx=q.x-p.x,dz=q.z-p.z;
-    const w=(lateral*lerp(p.hw,q.hw,f)+.62*Math.sin(.87*sec+17*lateral))/Math.hypot(dx,dz);
+    const w=(lateral*lerp(p.hw,q.hw,f)+.62*Math.sin(.87*sec+17*lateral))*inverseLength[i];
     const x=lerp(p.x,q.x,f)+w*dz,z=lerp(p.z,q.z,f)-w*dx;
-    return out.set(x,lerp(p.s,q.s,f)+.089-whirlDrop(Math.hypot(x-WHIRL.x,z-WHIRL.z)),z);
+    const r2=(x-WHIRL.x)**2+(z-WHIRL.z)**2;
+    const drop=r2<WHIRL.r*WHIRL.r?whirlDrop(Math.sqrt(r2)):0;
+    return out.set(x,lerp(p.s,q.s,f)+.089-drop,z);
   }
   return t=>{
     let count=0;
@@ -1779,7 +2139,7 @@ function buildRiver(scene) {
   g.setIndex(idx);
   g.computeVertexNormals();
   const uniforms = { uTime: { value: 0 } };
-  const mat=riverMaterial(uniforms.uTime,false);
+  const mat=riverMaterial(uniforms.uTime);
   mat.polygonOffset=true; mat.polygonOffsetUnits=2; mat.polygonOffsetFactor=1;
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
@@ -1788,19 +2148,44 @@ function buildRiver(scene) {
   return {mesh,update(t) {uniforms.uTime.value=t;updateCurrent(t);updateIce(t);} };
 }
 
-function riverMaterial(clock,jade,streamLength=0) {
-  const mat = new THREE.MeshLambertMaterial({ color: jade?0x259689:0x3da6ad, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-  mat.customProgramCacheKey=()=>streamLength?'wuling'+streamLength:jade?'qingxi':'river';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = clock;
-    shader.vertexShader = 'uniform float uTime;\nattribute float aFlow;\nattribute float aSide;\nvarying float vFlow;\nvarying float vSide;\nvarying float vWy;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFlow = aFlow; vSide = aSide; vWy = (modelMatrix*vec4(position,1.)).y;
-        ${jade?`float phase=aFlow-3.6*uTime;
-        transformed.y+=(.043*sin(phase*.83+aSide*7.)+.023*sin(phase*1.47-aSide*17.))
-          *smoothstep(0.,16.,-aFlow);`:''}
-        // 高度严格沿河床下降，局部起伏只在着色中表现。
-      `);
+// 所有河面共用青溪的底色、流线、泡沫与反射，仅按河道选择坐标和洞口遮光。
+function riverMaterial(clock,{source=false,streamLength=0,moatPath=null}={}) {
+  const mat=new THREE.MeshLambertMaterial({color:0x259689,transparent:true,opacity:.9,side:THREE.DoubleSide});
+  mat.customProgramCacheKey=()=>moatPath?'moat':streamLength?'wuling'+streamLength:source?'qingxi':'river';
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.uTime=clock;
+    let coords='vec2 riverCoord=vec2(vSide,vFlow-uTime*3.6);';
+    if(moatPath){
+      shader.uniforms.moatOrigin={value:new THREE.Vector2(SITE.japan.x,SITE.japan.z)};
+      shader.uniforms.moatPath=moatPath;
+      shader.fragmentShader='uniform vec2 moatOrigin; uniform vec3 moatPath;\n'+shader.fragmentShader;
+      coords=`
+      vec2 localWater=vWater.xz-moatOrigin;
+      vec2 quadrant=abs(localWater);
+      float core=moatPath.x;
+      vec2 bend=max(quadrant-core,vec2(0.));
+      float arc=atan(bend.y,max(.00001,bend.x));
+      float run=min(quadrant.y,core)+arc*moatPath.y+core-min(quadrant.x,core);
+      if(localWater.x<0.) run=.5*moatPath.z-run;
+      if(localWater.y<0.) run=moatPath.z-run;
+      float across=length(bend)-moatPath.y;
+      vec2 moatWaves=vec2(across/52.,run-${MOAT_SPEED}*uTime);
+      vec2 riverCoord=moatWaves;`;
+    }else{
+      const fields='varying float vFlow,vSide;\n';
+      shader.fragmentShader=fields+shader.fragmentShader;
+      shader.vertexShader=fields+'uniform float uTime; attribute float aFlow,aSide;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+          vFlow=aFlow; vSide=aSide;
+          float phase=aFlow-3.6*uTime;
+          transformed.y+=(.043*sin(phase*.83+aSide*7.)+.023*sin(phase*1.47-aSide*17.))
+            *smoothstep(0.,16.,abs(aFlow))${source?'':'*smoothstep(0.,3.2,position.y)'};`);
+    }
+    if(streamLength){
+      shader.vertexShader='attribute float aDepth; varying float vDepth;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvDepth=aDepth;');
+      shader.fragmentShader='varying float vDepth;\n'+shader.fragmentShader;
+    }
     // 顺流而下的水纹、细碎波光与岸边浪花；靠近海平面时颜色与透明度向海面靠拢，河口才没有硬边
     shader.fragmentShader = `
       float flowHash(vec2 p) {
@@ -1814,28 +2199,30 @@ function riverMaterial(clock,jade,streamLength=0) {
         return mix(mix(flowHash(a),flowHash(a+vec2(1.,0.)),t.x),
                    mix(flowHash(a+vec2(0.,1.)),flowHash(a+1.),t.x),t.y);
       }
-    `+'uniform float uTime;\nvarying float vFlow;\nvarying float vSide;\nvarying float vWy;\n' +
+    `+'uniform float uTime;\n'+
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        float travel = vFlow-uTime*3.6;
-        vec2 current=vec2(vSide*40.,travel);
+        ${coords}
+        float vWy=vWater.y;
+        float travel=riverCoord.y;
+        vec2 current=vec2(riverCoord.x*40.,travel);
         float eddy=waterNoise(current*vec2(.16,.034));
-        current.x+=2.6*eddy+.61*sin(current.y*.25+vSide*9.);
+        current.x+=2.6*eddy+.61*sin(current.y*.25+riverCoord.x*9.);
         float froth=waterNoise(current*vec2(1.65,.18))*.68
                    +waterNoise(current*vec2(3.81,.46))*.32;
         float streak=smoothstep(.71,.97,froth)*smoothstep(.18,.69,eddy);
         float ripple=waterNoise(current*vec2(.51,.65));
-        float bank = smoothstep(0.6, 0.95, abs(vSide));
-        ${jade?`float thread=waterNoise(current*vec2(.54,.085));
+        float bank = smoothstep(0.6, 0.95, abs(riverCoord.x));
+        float thread=waterNoise(current*vec2(.54,.085));
         streak+=.52*smoothstep(.56,.88,thread)*smoothstep(.35,.85,eddy);
         diffuseColor.rgb*=.81+.34*thread;
-        bank*=.45;`:''}
+        bank*=.45;
         float seaMix = 1.0 - smoothstep(0.0, 3.2, vWy);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.97, 1.0), (streak * 0.55 + bank * (0.15+0.21*ripple)) * (1.0 - seaMix));
         diffuseColor.rgb *= 0.82 + ripple * 0.28 * (1.0 - seaMix);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.010, 0.202, 0.352), seaMix);   // 海面的线性色
         diffuseColor.a *= smoothstep(0.0, 0.89, vWy);   // 贴近海平面时整条淡出，河口完全交给海面`);
-    surfaceLight(shader,'0.158',true);
-    if(jade) shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`
+    surfaceLight(shader,'0.158',true,!!streamLength);
+    if(source || streamLength) shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',`
       outgoingLight *= mix(vec3(.018,.053,.065),vec3(1.),
         ${streamLength?`smoothstep(22.,59.,min(-vFlow,vFlow+${streamLength.toFixed(3)}))`:
           `smoothstep(6.,51.,vFlow+${qingxiPath.length.toFixed(3)})`});
@@ -1860,15 +2247,23 @@ function buildSky(scene) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       top: { value: col(0x3d8ee0) }, mid: { value: col(0x9fd2f6) }, horizon: { value: HORIZON },
+      cirrusMap:SAND.noise, cirrusTime:WIND.time, cirrusLight:{value:1},
       sunDir: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color(0, 0, 0) },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 glow; varying vec3 vDir;
+    fragmentShader: `uniform sampler2D cirrusMap; uniform float cirrusTime,cirrusLight;
+      uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 glow; varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
         vec3 c = mix(horizon, mid, smoothstep(0.0, 0.2, h));
         c = mix(c, top, smoothstep(0.16, 0.85, h));
+        // 高空薄云，低角度渐隐以保持天际线与远雾连续。
+        vec2 uv=d.xz/max(.06,h+.09)*vec2(.058,.135)-cirrusTime*vec2(.0016,.0007);
+        vec3 veil=texture2D(cirrusMap,uv).rgb;
+        float wisps=texture2D(cirrusMap,uv*3.42+veil.gb*.16).g;
+        float density=smoothstep(.45,.76,veil.g*.57+veil.b*.19+wisps*.24);
+        c=mix(c,horizon*.8+mid*.23,density*smoothstep(.035,.21,h)*cirrusLight*.64);
         c += glow * pow(max(dot(d, sunDir), 0.0), 6.0) * (1.0 - h * 0.7);   // 日出日落时太阳周围的暖色光晕
         gl_FragColor = vec4(c, 1.0);
         #include <encodings_fragment>
@@ -1973,11 +2368,12 @@ function buildSky(scene) {
 
   const hemi = new THREE.HemisphereLight(0xe2f2ff, 0xbfa67e, 0.52);
   const light = new THREE.DirectionalLight(0xfff0d2, 0.62);
+  const shadowRight=new THREE.Vector3(),shadowUp=new THREE.Vector3();
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
   const sc = light.shadow.camera;
   sc.left = -320; sc.right = 320; sc.top = 320; sc.bottom = -320; sc.near = 10; sc.far = 1700;
-  light.shadow.bias = -0.0006; light.shadow.normalBias = 0.8;
+  light.shadow.bias = -0.00018; light.shadow.normalBias = 0.29;
   scene.add(hemi, light, light.target);
 
   const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), tmp = new THREE.Color(), tmp2 = new THREE.Color();
@@ -2006,8 +2402,9 @@ function buildSky(scene) {
       u.mid.value.lerp(gray,wet*0.94);
       u.top.value.lerp(gray,wet*0.86);
       u.horizon.value.lerp(gray,wet);
-      scene.fog.near=lerp(700,75,wet);
-      scene.fog.far=lerp(6500,1250,wet)-610*WIND.sea;
+      const altitude=smoothstep(100,850,camera.position.y);
+      scene.fog.near=lerp(140+560*altitude,75,wet);
+      scene.fog.far=lerp(5100+1400*altitude-900*dusk,1250,wet)-610*WIND.sea;
       scene.fog.color.copy(u.horizon.value);
       applySandFog(scene.fog,day);
       const haze=SAND.haze;
@@ -2029,6 +2426,7 @@ function buildSky(scene) {
       moon.material.opacity = smoothstep(-0.14, 0.02, -sh);
 
       const clarity=(1-wet)*(1-haze);
+      u.cirrusLight.value=clarity*(.12+.88*day);
       sun.material.opacity*=clarity; moon.material.opacity*=clarity;
       // 星空
       starMat.uniforms.uTime.value = t;
@@ -2068,16 +2466,29 @@ function buildSky(scene) {
       if (sh > -0.06) {
         light.position.copy(focus).addScaledVector(sunDir, 850);
         light.color.copy(SUN_LOW).lerp(SUN_HIGH, smoothstep(0.0, 0.4, sh));
-        light.intensity = 0.62 * smoothstep(-0.06, 0.22, sh);
+        light.intensity = 0.86 * smoothstep(-0.06, 0.16, sh);
       } else {
         light.position.copy(focus).addScaledVector(moonDir, 850);
         light.color.copy(MOON_LIGHT);
         light.intensity = 0.2 * smoothstep(0.0, 0.3, -sh);
       }
       light.intensity*=(1-wet*0.77)*(1-haze*0.53);
-      hemi.intensity = lerp(0.2, 0.52, day);
+      // 在平行光的投影平面按阴影纹素对齐，减轻飞行时边缘游移。
+      const dir=sh>-.06?sunDir:moonDir;
+      shadowRight.crossVectors(sc.up,dir).normalize();
+      shadowUp.crossVectors(dir,shadowRight).normalize();
+      const texel=(sc.right-sc.left)/light.shadow.mapSize.x;
+      for(const axis of [shadowRight,shadowUp]){
+        const offset=focus.dot(axis);
+        const shift=Math.round(offset/texel)*texel-offset;
+        light.position.addScaledVector(axis,shift);
+        light.target.position.addScaledVector(axis,shift);
+      }
+      hemi.intensity = lerp(0.2, 0.46+wet*.11, day);
       hemi.color.copy(HEMI_NIGHT.sky).lerp(HEMI_DAY.sky, day);
       hemi.groundColor.copy(HEMI_NIGHT.gnd).lerp(HEMI_DAY.gnd, day);
+      hemi.color.lerp(u.mid.value,.24*day);
+      hemi.groundColor.lerp(u.horizon.value,.17*dusk+.12*wet);
     },
   };
   return api;
@@ -2107,6 +2518,12 @@ function buildSnow(scene) {
   }
   const n = px.length;
   const pos = new Float32Array(n * 3);
+  // 预存各雪花的相位，用和角公式避免每帧逐粒调用 sin/cos。
+  const phase=new Float32Array(n*4);
+  for(let i=0;i<n;i++){
+    phase[4*i]=Math.cos(i);phase[4*i+1]=Math.sin(i);
+    phase[4*i+2]=Math.cos(i*1.3);phase[4*i+3]=Math.sin(i*1.3);
+  }
   for (let i = 0; i < n; i++) { pos[i * 3] = px[i]; pos[i * 3 + 1] = lerp(gy[i], top[i] - 4, rng()); pos[i * 3 + 2] = pz[i]; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -2131,11 +2548,13 @@ function buildSnow(scene) {
     clouds: puffs.length,
     update(dt, t, night = 0) {
       pts.material.opacity = lerp(0.95, 0.55, night);          // 夜里雪花暗一些
+      const sx=5*Math.sin(t*.7),cx=5*Math.cos(t*.7),sz=5*Math.sin(t*.5),cz=5*Math.cos(t*.5);
+      const wind=WIND.vector.value;
       for (let i = 0; i < n; i++) {
         const k = i * 3;
         pos[k + 1] -= sp[i] * dt;
-        pos[k] += (Math.sin(t*0.7+i)*5+WIND.vector.value.x)*dt;            // 随风飘动
-        pos[k + 2] += (Math.cos(t*0.5+i*1.3)*5+WIND.vector.value.y)*dt;
+        pos[k] += (sx*phase[4*i]+cx*phase[4*i+1]+wind.x)*dt;
+        pos[k + 2] += (cz*phase[4*i+2]-sz*phase[4*i+3]+wind.y)*dt;
         if (pos[k + 1] < gy[i]) { pos[k] = px[i]; pos[k + 1] = top[i] - rng() * 10; pos[k + 2] = pz[i]; }   // 落到地面后回到云底重新飘落
       }
       geo.attributes.position.needsUpdate = true;
@@ -2220,6 +2639,57 @@ function buildWeather(scene, random=Math.random) {
 }
 
 // 竹秆随阵风弯曲，叶片从叶柄到叶尖逐渐增大摆幅。阴影使用同一套变形。
+// R 通道存放重叠叶片及中脉，G 通道存放纵向树皮。树冠摇动时纹理随局部坐标移动。
+let leafBarkMap;
+function shadePlants(shader,grass) {
+  if(!grass && !leafBarkMap) {
+    const n=256, pixels=new Uint8Array(n*n*4).fill(128), rng=mulberry32(78156);
+    for(let i=0;i<1800;i++) {
+      const a=rng()*6.28, u=Math.sin(a),v=Math.cos(a),x=rng()*n,y=rng()*n;
+      const len=4+6*rng(), shade=65+112*rng();
+      for(let j=-len;j<len;j++) {
+        const w=3.7*(1-(j/len)**2);
+        for(let k=-Math.floor(w);k<=w;k++) {
+          const px=Math.floor(x+j*u-k*v)&255,py=Math.floor(y+j*v+k*u)&255;
+          pixels[4*(py*n+px)]=shade+(k===0?26:k>0?16:-22)+15*j/len;
+        }
+      }
+    }
+    for(let i=0;i<420;i++) {
+      const x=rng()*n,y=rng()*n,len=14+32*rng(),shade=rng()*124;
+      for(let j=0;j<len;j++) {
+        const px=Math.floor(x+1.5*Math.sin(.1*j))&255,py=Math.floor(y+j)&255;
+        pixels[4*(py*n+px)+1]=shade;
+        pixels[4*(py*n+((px+1)&255))+1]=176;
+      }
+    }
+    const tex=new THREE.DataTexture(pixels,n,n);
+    tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+    tex.generateMipmaps=true;
+    tex.magFilter=THREE.LinearFilter;
+    tex.minFilter=THREE.LinearMipmapLinearFilter;
+    tex.needsUpdate=true;
+    leafBarkMap=tex;
+  }
+  if(!grass) shader.uniforms.leafBark={value:leafBarkMap};
+  const varying='varying vec3 vPlantLocal;\n';
+  shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    vPlantLocal=position;`);
+  shader.fragmentShader=varying+(grass?'':'uniform sampler2D leafBark;\n')+
+    shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      ${grass?`
+      float bladeTip=smoothstep(.05,.82,vPlantLocal.y);
+      diffuseColor.rgb*=mix(vec3(.72,.83,.74),vec3(1.16,1.09,.96),bladeTip);`:`
+      vec3 pLeaf=vPlantLocal;
+      float barkMask=step(diffuseColor.g*1.13,diffuseColor.r)*step(diffuseColor.b,diffuseColor.g*.79);
+      vec2 crownUV=vec2(pLeaf.x+.52*pLeaf.z,pLeaf.y-.68*pLeaf.z)*.27;
+      vec2 trunkUV=vec2((pLeaf.x+pLeaf.z*.8)*.62,pLeaf.y*.16);
+      vec2 grain=texture2D(leafBark,mix(crownUV,trunkUV,barkMask)).rg;
+      float fleck=mix(grain.x,grain.y,barkMask)-.5;
+      diffuseColor.rgb*=1.+fleck*vec3(.94,.81,.67);`}
+    `);
+}
+
 function bambooWind(material) {
   material.userData.bambooWind=true;
   material.customProgramCacheKey=()=>'bamboo-wind';
@@ -2247,6 +2717,7 @@ function bambooWind(material) {
       transformed.y+=flutter*(.15*sin(ripple)+.052*sin(ripple*2.35));
       transformed.xz+=flutter*(direction*.12+vec2(-direction.y,direction.x)*.105*cos(ripple));
     `);
+    if(!material.isMeshDepthMaterial) shadePlants(shader,false);
   };
   return material;
 }
@@ -2268,6 +2739,7 @@ function windBend(material,grass=false) {
         vec2 axis=normalize(instanceMatrix[0].xz);
         vec2 localWind=vec2(dot(axis,windSpeed),dot(vec2(-axis.y,axis.x),windSpeed));
         transformed.xz+=localWind*(${bend})*gust*0.34;`);
+    if(!material.isMeshDepthMaterial) shadePlants(shader,grass);
   };
   return material;
 }
@@ -2477,28 +2949,54 @@ function nearSite(x, z, margin) {
   return false;
 }
 
+// 同一叶簇的共享顶点按方向扰动，保留闭合轮廓。树冠向阳端偏暖，枝下偏暗。
+class CrownBuilder extends CurvedBuilder {
+  ball(r,x,y,z,color,sx=1,sy=1,sz=1,detail=1) {
+    const start=this.p.length;
+    super.ball(r,x,y,z,color,sx,sy,sz,detail);
+    if(r<.5) return this;
+    for(let i=start;i<this.p.length;i+=3) {
+      const u=(this.p[i]-x)/(r*sx),v=(this.p[i+1]-y)/(r*sy),w=(this.p[i+2]-z)/(r*sz);
+      const ripple=Math.sin(u*11+v*4+x)*Math.cos(w*8+z+y);
+      const d=1+.13*ripple,shade=.9+.34*v+.13*ripple;
+      this.p[i]=x+r*sx*u*d;
+      this.p[i+1]=y+r*sy*v*d;
+      this.p[i+2]=z+r*sz*w*d;
+      this.c[i]*=shade+.065*v;
+      this.c[i+1]*=shade;
+      this.c[i+2]*=shade-.075*v;
+      // 远近两侧的相邻三角面共用椭球法线，低面数叶簇也不会出现硬折面。
+      const length=Math.hypot(u/sx,v/sy,w/sz)||1;
+      this.normals[i]=u/sx/length;
+      this.normals[i+1]=v/sy/length;
+      this.normals[i+2]=w/sz/length;
+    }
+    return this;
+  }
+}
+
 function treeGeos() {
-  const pine = new GeoBuilder().at(0, 0, 0);
+  const pine = new CurvedBuilder().at(0, 0, 0);
   pine.cyl(0.45, 0.6, 2.6, 0, 0, 0, P.trunk, 5);
   pine.cone(3.2, 4.6, 0, 2.0, 0, P.pine, 6).cone(2.5, 4.2, 0, 4.6, 0, P.pine, 6).cone(1.7, 3.8, 0, 7.0, 0, P.pineL, 6);
-  const round = new GeoBuilder().at(0, 0, 0);
+  const round = new CrownBuilder().at(0, 0, 0);
   round.cyl(0.5, 0.7, 3.4, 0, 0, 0, P.trunk, 5);
   round.ball(3.0, 0, 5.6, 0, P.leaf, 1, 0.9, 1).ball(2.1, 1.6, 7.2, 0.6, P.leafL, 1, 1, 1, 0).ball(1.9, -1.5, 6.8, -0.8, P.leaf, 1, 1, 1, 0);
   // 雨林乔木：高树干、宽树冠、垂下的藤蔓
-  const jungle = new GeoBuilder().at(0, 0, 0);
+  const jungle = new CrownBuilder().at(0, 0, 0);
   jungle.cyl(0.7, 1.15, 9.5, 0, 0, 0, P.woodD, 6);
   jungle.ball(6.6, 0, 11, 0, col(0x2f7d3a), 1.3, 0.55, 1.3, 1);
   jungle.ball(4.0, 3.4, 12.6, 1.6, col(0x43964a), 1, 0.7, 1, 0).ball(3.6, -3.2, 13.0, -1.4, col(0x286b33), 1, 0.7, 1, 0);
   jungle.cyl(0.13, 0.13, 5, 2.6, 5.2, 1.4, col(0x3f8a3f), 4).cyl(0.13, 0.13, 4.2, -2.8, 6, -0.9, col(0x3f8a3f), 4);
   // 雨林灌木与花
-  const acacia = new GeoBuilder(), bark=col(0x634531);
+  const acacia = new CrownBuilder(), bark=col(0x634531);
   acacia.cyl(0.37,0.69,4.7,0,0,0,bark,6);
   for (let k=0; k<3; k++) {
     const x=Math.cos(k*2.094)*2.6, z=Math.sin(k*2.094)*2.6;
     beam(acacia,[0,3.3,0],[x,6+k*0.64,z],0.52,bark);
     acacia.ball(4.45,x,6.35+k*0.64,z,k===2 ? col(0x879438) : col(0x667c32),1,0.34,1,0);
   }
-  const bush = new GeoBuilder().at(0, 0, 0);
+  const bush = new CrownBuilder().at(0, 0, 0);
   bush.ball(2.2, 0, 1.3, 0, col(0x3a8f45), 1.2, 0.75, 1.2, 0).ball(1.4, 1.5, 1.6, 0.6, col(0x55a84f), 1, 0.8, 1, 0);
   bush.ball(0.55, -0.8, 2.5, 0.9, col(0xff5f7a), 1, 1, 1, 0).ball(0.5, 1.2, 2.3, -0.7, col(0xffd23f), 1, 1, 1, 0);
   for (let i = 0; i < 3; i++) {
@@ -2507,7 +3005,7 @@ function treeGeos() {
     round.ball(1.65, 2.1*x, 4.6 + i*0.46, 2.1*z, i === 2 ? P.leafL : col(0x478e46), 1, 0.88, 1, 0);
     pine.cone(1.25, 3.6, x*1.95, 1.65+i*0.45, z*1.95, i === 1 ? P.pineL : P.pine, 5, a);
   }
-  const birch=new GeoBuilder(), cherry=new GeoBuilder(), willow=new GeoBuilder(), cypress=new GeoBuilder();
+  const birch=new CrownBuilder(), cherry=new CrownBuilder(), willow=new CrownBuilder(), cypress=new CrownBuilder();
   const ivory=col(0xdfd8c2), leaf=col(0x80ad43), pink=col(0xf9b7bf), cedar=col(0x225c44);
   birch.cyl(0.13,0.39,9.5,0,0,0,ivory,8);
   cherry.cyl(0.32,0.58,3.2,0,0,0,bark,7);
@@ -2575,8 +3073,8 @@ function treeGeos() {
     }
   }
   const maple=cherry.geometry(), colors=maple.attributes.color;
-  for(let i=0;i<colors.count;i++) if(colors.getX(i)>0.55)
-    colors.setXYZ(i,0.83,0.064+colors.getY(i)*0.22,0.023);
+  for(let i=0;i<colors.count;i++) if(colors.getX(i)>.25)
+    colors.setXYZ(i,.92*colors.getX(i),.064+colors.getY(i)*.22,.023);
   const cane=bamboo.geometry();
   cane.setAttribute('leafFlex',new THREE.Float32BufferAttribute(flex,2));
   return { bamboo:cane,maple,birch:birch.geometry(),cherry:cherry.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
@@ -2693,9 +3191,10 @@ function meadowBloom() {
   }
   const point=(a,r,rise)=>[Math.sin(a)*r,.76+rise+Math.cos(a)*r*.46,Math.cos(a)*r];
   for(let i=0;i<7;i++) {
-    const a=2*Math.PI*i/7, mid=point(a,.025,0),tip=point(a,.15,.046);
-    const left=point(a-.39,.106,.032),right=point(a+.39,.106,.032);
-    b.tri(mid,left,tip,white).tri(mid,tip,right,white);
+    const a=2*Math.PI*i/7,mid=point(a,.025,0),tip=point(a,.15,.046+.016*Math.sin(i*7));
+    const left=point(a-.39,.106,.032),right=point(a+.39,.106,.032),fold=point(a,.1,.014);
+    b.tri(mid,left,fold,white).tri(left,tip,fold,white)
+      .tri(mid,fold,right,white).tri(fold,tip,right,white);
     b.tri([0,.8,0],point(a,.053,0),point(a+2*Math.PI/7,.053,0),gold);
   }
   return b.geometry();
@@ -2744,6 +3243,8 @@ function buildMeadow(scene,terrain,material) {
   }
   function create(ix,iz) {
     const cx=(ix+.5)*size,cz=(iz+.5)*size,cy=getHeight(cx,cz);
+    // 完全在城市铺装内的块不需要逐株生成草地再对建筑和道路逐一排除。
+    if(Math.max(Math.abs(cx-SITE.metro.x),Math.abs(cz-SITE.metro.z))+size/2<=CITY_EDGE) return null;
     if(cy<-25 || snowCover(cx,cz,cy)>.97 && cy>250) return null;
     const rng=mulberry32(Math.imul(ix,73856093)^Math.imul(iz,19349663)^713);
     const dry=zoneWeight(SAVANNA,cx,cz), alpine=zoneWeight(STEPPE,cx,cz);
@@ -2972,9 +3473,9 @@ function buildTrees(scene,terrain) {
     acacias.push({x,y:h-0.28,z,ry:rng()*6.28,s:0.86+rng()*0.8,tint:0.77+rng()*0.32});
   }
   const geos = treeGeos();
-  const palmGeo = new GeoBuilder();
+  const palmGeo = new CurvedBuilder();
   palmTree(palmGeo, 0, 0, 0, 0, 8);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   windBend(mat);
   const lod=[];
   const pineSilhouette = new GeoBuilder().cone(3.4,10.1,0,0.8,0,P.pine,5).geometry();
@@ -3142,7 +3643,7 @@ function buildClouds(scene) {
     clouds.push({ x: cx, y: cy, z: cz, puffs, vx: 14 + rng() * 12, vz: 4 + rng() * 8, ph: rng() * 6.283 });
     total += n;
   }
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, emissive: 0x7f8a96 });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x7f8a96 });
   const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mat, total);
   mesh.frustumCulled = false;
   scene.add(mesh);

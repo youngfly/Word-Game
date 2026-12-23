@@ -43,6 +43,9 @@ function buildSpaceResearch(b,s,scene) {
           const face=z+side*(depth/2+.055);
           d.box(3.67,2.68,.13,x+u,y-3.67,face,(j+u/2)%3===0?sky:glass);
           d.box(.15,3.46,.45,x+u-1.89,y-4.2,face,pearl);
+          d.box(.083,2.73,.21,x+u,y-3.67,face+side*.12,navy);
+          d.box(3.72,.13,.31,x+u,y-1.86,face+side*.14,pearl);
+          d.box(3.82,.13,.81,x+u,y-.93,face+side*.35,steel);
           if((j+u+side)%5===0) d.glowBox(3.34,.13,.14,x+u,y-1.1,face+side*.08,light);
         }
       }

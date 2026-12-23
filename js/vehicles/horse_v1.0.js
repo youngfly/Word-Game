@@ -9,7 +9,7 @@ function buildHorseModel(scene) {
   const COAT = col(0x9c6b43), COAT_D = col(0x7d5231), COAT_L = col(0xb8834f), MANE = col(0x3a2a1e), HOOF = col(0x2a2420);
   const SADDLE = col(0xc9432f), SADDLE_D = col(0xa33320), BLANKET = col(0xffd23f), BLANKET_D = col(0xe0b820), NOSE = col(0xe8c7a6);
   const LEATHER = col(0x6b4a2a);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0, 0);
   // 躯干：胸、腹、臀，分段做出起伏
   b.bevel(1.3, 1.4, 3.0, 0, 1.9, -0.1, COAT);                                 // 躯干
   b.bevel(1.42, 1.2, 1.0, 0, 2.0, 1.15, COAT);                                // 前胸
@@ -57,16 +57,16 @@ function buildHorseModel(scene) {
   b.box(0.82, 0.12, 0.12, 0, 3.95, 2.3, LEATHER);                           // 鼻革
   b.box(0.82, 0.12, 0.12, 0, 4.2, 1.75, LEATHER);                           // 项革
   for (const sx of [-1, 1]) b.box(0.06, 0.06, 1.9, sx * 0.42, 3.75, 1.2, LEATHER);   // 缰绳
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(SOFT_MAT));
   // 前腿以腕关节向前折，后腿在膝关节和跗关节形成反向的两道弯。
   const legs=[];
   const hoofHeight=.22;
   for(const front of [true,false]) for(const side of [-1,1]) {
     const tag=(side<0?'左':'右')+(front?'前':'后');
     const segment=(parent,name,x,y,z,draw)=>{
-      const part=new GeoBuilder();
+      const part=new CurvedBuilder();
       draw(part);
-      const mesh=part.mesh(MAT);
+      const mesh=part.mesh(SOFT_MAT);
       mesh.name=tag+name;
       mesh.position.set(x,y,z);
       parent.add(mesh);

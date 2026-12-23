@@ -248,7 +248,7 @@
   <div id="loading">
     <label for="loadingBar">正在生成世界…</label>
     <progress id="loadingBar" max="100" value="0"></progress>
-    <small><span id="loadingStage" role="status">准备资源</span><span id="loadingPercent">0%</span></small>
+    <small><span id="loadingStage" role="status">读取游戏脚本</span><span id="loadingPercent">0%</span></small>
   </div>
 
   <div id="start" class="overlay hidden">
@@ -270,7 +270,7 @@
         <li><kbd>Esc</kbd><span>退出发射观测</span></li>
       </ul>
       <button id="startBtn">开始游戏</button>
-      <p class="tip">按住鼠标左键拖动环视，松开回正 · 飞机在跑道上，其他载具在跑道东侧，轮船和摩托快艇在港口</p>
+      <p class="tip">从镜湖新城西侧住宅区出发 · 小飞机停在西南机场，轮船和摩托快艇停在港口，其他载具按 B 召唤</p>
     </div>
   </div>
 
@@ -308,7 +308,7 @@
       <div><b id="alt">0</b><span>高度 米</span></div>
       <button id="timeButton" type="button" title="点击调整时间" aria-haspopup="dialog"><b id="clock">09:00</b><span id="daynight">白天</span></button>
     </div>
-    <div id="region">机场</div>
+    <div id="region">镜湖新城</div>
     <div id="toast"></div>
     <div id="launchStatus" class="hint hidden"></div>
     <div id="edge">已到世界边缘，正在自动返航</div>
@@ -336,11 +336,16 @@
   <script>
     window.addEventListener('error', function (e) {
       var l = document.getElementById('loading');
-      if (l && !l.classList.contains('hidden')) l.textContent = '加载失败：' + (e.message || '未知错误');
-    });
+      if (!l || l.classList.contains('hidden') || !document.getElementById('loadingBar')) return;
+      if (e.target instanceof HTMLScriptElement) {
+        l.textContent = '脚本加载失败：' + e.target.getAttribute('src');
+      } else if (e.message) {
+        l.textContent = '加载失败：' + e.message;
+      }
+    }, true);
   </script>
   <script src="js/lib/three.min.js"></script>
-  <script src="js/core/world_v1.0.js"></script>
+  <script src="js/core/world_v1.0.js" data-staged="true"></script>
   <script src="js/core/motion_v1.0.js"></script>
   <script src="js/core/scene_v1.0.js"></script>
   <script src="js/core/marine_v1.0.js"></script>
@@ -355,6 +360,7 @@
   <script src="js/buildings/egypt_v1.0.js"></script>
   <script src="js/buildings/simbel_v1.0.js"></script>
   <script src="js/buildings/grottoes_v1.0.js"></script>
+  <script src="js/buildings/cityCraft_v1.0.js"></script>
   <script src="js/buildings/metro_v1.0.js"></script>
   <script src="js/buildings/sports_v1.0.js"></script>
   <script src="js/buildings/metroFringe_v1.0.js"></script>
@@ -404,6 +410,7 @@
   <script src="js/core/boost_v1.0.js"></script>
   <script src="js/core/tennis_v1.0.js"></script>
   <script src="js/core/badminton_v1.0.js"></script>
+  <script src="js/core/islandFilm_v1.0.js"></script>
   <script src="js/core/game_v1.0.js"></script>
 </body>
 </html>

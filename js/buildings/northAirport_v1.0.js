@@ -245,6 +245,15 @@ function buildNorthAirport(b,s,scene) {
       for(let u=-111;u<=111;u+=6) d.box(.67,1.03,.12,x+side*.82,y+.22,u,dark);
     }
     for(let z=-108;z<=108;z+=12){
+      // 铝合金竖梃的压盖、接驳件和带状遮阳片。
+      for(const y of [7,15,23.7]){
+        d.box(.46,.68,.94,x+side*1.28,y+.19,z,steel);
+        for(const dz of [-.28,.28]) d.box(.18,.22,.15,x+side*1.57,y+.4,z+dz,silver);
+      }
+      for(const y of [19.7,20.27,20.84])
+        d.box(1.08,.12,11.93,x+side*.7,y,z,silver);
+      for(const dz of [-3,0,3])
+        d.box(.17,6.9,.13,x+side*.23,16.5,z+dz,white);
       if(side===1 && Math.abs(z)===48){
         // 入户跨落在门洞两侧，给旅客留出整幅通道。
         for(const dz of [-8,8]) beam(b,[x+3,0,z+dz],[x+5,25,z+dz*.6],.64,white);
@@ -413,6 +422,8 @@ function buildNorthAirport(b,s,scene) {
   // 压型钢板、侧墙高窗和防雨百叶。
   for(let i=0;i<33;i++){
     const x=38+i*2;
+    for(const side of [-1,1]) for(const y of [4,8,15.3,18.1])
+      trim.box(1.95,.12,.46,x+1,y,166+side*27.35,silver);
     trim.box(.14,.23,56,x,21,166,silver);
     for(const side of [-1,1]){
       const z=166+side*27.2;

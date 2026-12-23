@@ -2,20 +2,8 @@
 'use strict';
 
 // 按骨骼合并几何时保留曲面的顶点法线，避免脸和关节出现平面三角斑。
-const PERSON_MAT=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
-class FigurePart extends GeoBuilder {
-  constructor(){super();this.normals=[];}
-  add(geo,tint,matrix) {
-    const shape=geo.index?geo.toNonIndexed():geo;
-    super.add(shape,tint,matrix);
-    for(const n of shape.attributes.normal.array) this.normals.push(n);
-    return this;
-  }
-  geometry() {
-    const g=super.geometry();
-    g.setAttribute('normal',new THREE.Float32BufferAttribute(this.normals,3));
-    return g;
-  }
+const PERSON_MAT=SOFT_MAT;
+class FigurePart extends CurvedBuilder {
   oval(x,y,z,w,h,d,color,angle=0,n=16) {
     this.add(new THREE.SphereGeometry(1,n,Math.max(8,n/2)),color,this.xf(x,y,z,0,0,angle,w,h,d));
   }
@@ -302,6 +290,17 @@ function createWalker(scene, grid, start, blockers) {
 
   // 让桥边的检测范围覆盖整套盔甲，避免肩膀先碰到桥面投影。
   const suitRadius=1.05,suitHeight=3.6;
+  w.beginSuit=()=>{
+    const {x,y,z}=w.pos;
+    // 装甲半径会扫到前方几级石阶；只放行可跨越范围内已登记的踏面。
+    const tread=grid.stairTop(x,z,suitRadius);
+    const support=tread<=y+1.28?Math.max(y,tread):y;
+    if(grid.top(x,z,suitRadius,support+.04)>-Infinity) return false;
+    // 先让双脚离开相邻踏面，避免后续飞行将梯段交界当成桥底。
+    w.pos.y=support;
+    w.vy=12;
+    return true;
+  };
   const belowDeck=(x,z,y)=>grid.deckAt(x,z,suitRadius)>y;
   w.flySuit=function(dt,keys){
     const p=w.pos;
@@ -472,17 +471,30 @@ function createWalker(scene, grid, start, blockers) {
       const flight=run*.135*(1-smoothstep(0,.62,Math.abs(cycle)));
       const stance=Math.sqrt(.994**2-reach*reach)-1-k*(.012+.05*run)*cycle*cycle;
       bob=stance+flight;
+      const onSteps=grid.stairTop?.(w.pos.x,w.pos.z,1)>w.pos.y-.85;
+      const bodyRise=onSteps?clamp(grid.stairTop(w.pos.x,w.pos.z)-w.pos.y,0,.85):0;
+      bob+=bodyRise;
+      const fx=Math.sin(w.yaw),fz=Math.cos(w.yaw);
       for(const [leg,arm,side] of limbs) {
         const swing=Math.max(0,-side*cycle);
         const lift=k*lerp(.18,.43,run)*swing*swing*(kimono ? .57 : 1);
-        const forward=side*reach-lift*.38, down=1+stance-lift;
+        const forward=side*reach-lift*.38;
+        let down=1+stance-lift;
+        if(onSteps){
+          // 左右脚各自检查鞋底覆盖的踏步。抬膝越过台阶，不抬高整个人物。
+          const x=w.pos.x+leg.hip.position.x*fz+(forward+.06)*fx;
+          const z=w.pos.z-leg.hip.position.x*fx+(forward+.06)*fz;
+          const rise=grid.stairTop(x,z,.31)-w.pos.y-bodyRise;
+          if(rise>-.5 && rise<1.28)
+            down=Math.max(.18,Math.min(down,1+stance-.032-rise));
+        }
         // 从目标脚踝位置反求髋与膝的角度。+Z 朝前，膝盖朝前、小腿向后折。
         const thigh=-leg.knee.position.y, shin=-leg.ankle.position.y;
         const knee=Math.acos(clamp((forward*forward+down*down-thigh*thigh-shin*shin)/(2*thigh*shin),-1,1));
         const hip=-Math.atan2(forward,down)-Math.atan2(shin*Math.sin(knee),thigh+shin*Math.cos(knee));
         leg.hip.rotation.x=hip;
         leg.knee.rotation.x=knee;
-        leg.ankle.rotation.x=-hip-knee+lift*(1.1-side*Math.cos(w.phase));
+        leg.ankle.rotation.x=-hip-knee+(onSteps?0:lift*(1.1-side*Math.cos(w.phase)));
 
         // 同侧腿前伸时上臂后摆，前臂始终向前屈，跑动时收紧肘部。
         const swingArm=side*Math.cos(w.phase-.12);

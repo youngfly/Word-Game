@@ -181,6 +181,19 @@ function buildNuclearStation(b,s,scene) {
     b.box(53,1.15,49,0,h,0,steel);
     b.box(52.5,2,48.5,0,h-2,0,blue);
     const d=b.detail();
+    // 厂房检修管线、抱箍和分层铝板。
+    for(const side of [-1,1]){
+      for(let k=0;k<3;k++){
+        const pipeX=side*(21+k*.83);
+        d.cyl(.22,.22,h-1,pipeX,.36,-24.81,k===0?amber:alloy,10);
+        for(let y=1;y<h-1;y+=3) d.cyl(.3,.3,.18,pipeX,y,-24.81,steel,10);
+      }
+      for(let k=-5;k<=5;k++){
+        d.box(.16,h-2,.44,4*k+1.95,.2,24.33*side,alloy);
+        for(let i=0;i<4;i++) d.box(3.5,.11,.48,4*k+1.95,h-1.69+.36*i,24.4*side,steel);
+      }
+      for(const y of [6.56,h-2.38]) d.box(51,.29,1,0,y,side*24.55,steel);
+    }
     for(let j=0;j<2;j++) {
       const y=3+j*(h-9);
       d.box(50,3.42,48.4,0,y,0,glass);

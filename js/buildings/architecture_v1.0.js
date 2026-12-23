@@ -25,10 +25,10 @@ class BuildingBuilder extends SolidGeometry {
     this.plantSamples = {};
   }
   // 参数相对当前建筑原点，y 为可通行顶面，slope 为沿局部 X 的坡度。
-  deck(w,l,x,y,z,angle=0,slope=0) {
+  deck(w,l,x,y,z,angle=0,slope=0,steps=0,lip=0) {
     const c=Math.cos(this.ry), s=Math.sin(this.ry);
     this.decks.push({x:this.ox+c*x+s*z,z:this.oz+c*z-s*x,y:this.oy+y,
-      hw:w/2,hl:l/2,range:(w+l)/2,c:Math.cos(this.ry+angle),s:Math.sin(this.ry+angle),slope});
+      hw:w/2,hl:l/2,range:(w+l)/2+lip,c:Math.cos(this.ry+angle),s:Math.sin(this.ry+angle),slope,steps,lip});
   }
   // 桩顶按桥面定位，桩底按旋转后的柱脚外缘取最低地面，伸入河床半米。
   pile(radius,x,top,z,color,segments=6) {
@@ -54,6 +54,7 @@ class BuildingBuilder extends SolidGeometry {
   }
   addPlants(scene) {
     const geos=treeGeos(), palm=new GeoBuilder();
+    const blossomBatches=[];
     palmTree(palm,0,0,0,0,8);
     geos.palm=palm.geometry();
     geos.datePalm=datePalmGeometry();
@@ -68,10 +69,19 @@ class BuildingBuilder extends SolidGeometry {
       if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items,batches);
       const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
         (name==='datePalm' || name==='palm')?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
-      scatter(scene,geos[name],material,items,batches,isBamboo?distantBamboo():null,isBamboo?64:800);
+      const blossom=name==='sakuraPink'||name==='sakuraWhite';
+      const far=isBamboo?distantBamboo():blossom?sakuraGeometry(name==='sakuraWhite',true):null;
+      scatter(scene,geos[name],material,items,batches,far,isBamboo?64:800);
+      if(blossom) blossomBatches.push(...batches);
       this.plantSamples[name]??=items[0];
     }
     this.plants.clear();
+    this.updateBlossoms=position=>{
+      for(const {mesh,near,far,sph} of blossomBatches){
+        const range=sph.radius+(mesh.geometry===near?520:460);
+        mesh.geometry=position.distanceToSquared(sph.center)<range*range?near:far;
+      }
+    };
   }
   // 通道上方的结构保留全距离显示，不投影到二维障碍网格。
   localBuilder(builder,x,y,z,angle) {
@@ -88,6 +98,7 @@ class BuildingBuilder extends SolidGeometry {
     return this.localBuilder(this.blocks.get(key),x,y,z,angle);
   }
   addDetails(scene) {
+    this.cityKit?.finish();
     if (this.upper.p.length) scene.add(this.upper.mesh(MAT));
     this.roofPoints=this.upper.p;
     for(const n of this.flight.p) this.roofPoints.push(n);
@@ -168,7 +179,36 @@ function archedWindow(b, x, y, z, w, h, trim, glass) {
 }
 
 // 以四条檐线向屋脊插值。坡面上段陡、下段缓，角部逐渐起翘。
-function tiledRoof(b, y, w, d, topW, topD, h, color, ridge, lift = 1.1) {
+// 细部跟随原屋坡的四段折线。筒瓦两侧明暗分开，檐口压一层弧形封边。
+function roofCourses(g,point,count,color,ridge){
+  const lip=color.clone().multiplyScalar(1.36),shade=ridge.clone().multiplyScalar(.8);
+  const raised=(u,t,h)=>{
+    const p=point(u,t);
+    p[1]+=h;
+    return p;
+  };
+  for(let i=0;i<count;i++){
+    const a=2*i/count-1,b=2*(i+1)/count-1;
+    for(let j=0;j<4;j++){
+      const t=j/4,v=t+.25;
+      for(const u of [a+(b-a)*.25,a+(b-a)*.75]){
+        const l=u-.078*(b-a),r=u+.078*(b-a);
+        const p=raised(u,t,.107),q=raised(u,v,.107);
+        panel(g,raised(l,t,.023),p,q,raised(l,v,.023),lip);
+        panel(g,p,raised(r,t,.023),raised(r,v,.023),q,color);
+      }
+      // 瓦片搭接线限制在原屋面分段内。
+      const at=(u,k)=>{
+        const p=point(u,t),q=point(u,v);
+        return [lerp(p[0],q[0],k),lerp(p[1],q[1],k)+.041,lerp(p[2],q[2],k)];
+      };
+      panel(g,at(a,.48),at(b,.48),at(b,.54),at(a,.54),shade);
+    }
+    panel(g,raised(a,-.006,.015),raised(b,-.006,.015),raised(b,-.006,-.08),raised(a,-.006,-.08),lip);
+  }
+}
+
+function tiledRoof(b, y, w, d, topW, topD, h, color, ridge, lift = 1.1, courses=false) {
   const detail = b.detail();
   const dark = color.clone().multiplyScalar(0.78);
   for (let side = 0; side < 4; side++) {
@@ -179,6 +219,7 @@ function tiledRoof(b, y, w, d, topW, topD, h, color, ridge, lift = 1.1) {
       return [sign*x*(across ? u : 1), py, sign*z*(across ? 1 : -u)];
     };
     const count = Math.max(8, Math.round((across ? w : d)/1.15));
+    if(courses) roofCourses(detail,point,count,color,ridge);
     for (let i = 0; i < count; i++) {
       const u = 2*i/count-1, next = 2*(i+1)/count-1;
       const a = point(u,0), p = point(next,0);

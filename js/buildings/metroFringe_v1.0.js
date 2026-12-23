@@ -75,6 +75,21 @@ function buildMetroFringe(b,scene) {
       high=Math.max(high,h);
     }
     const y=high+.16,type=Math.floor(rng()*4);
+    if(b.cityKit){
+      const f=b.cityKit.facade(x,y,z,a),id=(type+Math.abs(Math.round(x+z)))%6;
+      const front=depth/2;
+      f.logo(0,5.96,front+.25,w*.66,1.36,id);
+      for(const k of [-1,1]){
+        f.boutique(k*w*.265,.65,front+.27,w*.377,3.94,id);
+        f.box(.095,1.42,.21,k*.35,1.48,front+.32,cream);
+        f.box(.24,shopHeight(floors),.24,k*(w/2-.25),.01,front+.1,ink);
+        for(let j=1;j<floors;j++){
+          const v=shopHeight(j);
+          f.box(w*.29,.49,.58,k*w*.14,v+.24,front+1.05,roof[type]);
+          f.box(w*.27,.42,.48,k*w*.14,v+.73,front+1.05,col(0x55764c));
+        }
+      }
+    }
     const key=floors*4+type;
     if(!groups.has(key)) groups.set(key,{floors,type,items:[]});
     const transform=new THREE.Matrix4().makeRotationY(a);
@@ -109,7 +124,7 @@ function buildMetroFringe(b,scene) {
     }
   }
   for(const {floors,type,items} of groups.values()) {
-    const geo=shopFacade(floors,type),mesh=new THREE.InstancedMesh(geo,MAT,items.length);
+    const geo=shopFacade(floors,type),mesh=new THREE.InstancedMesh(geo,metroPanes('shop'),items.length);
     const box=new THREE.Box3(),p=new THREE.Vector3();
     items.forEach((m,i)=>{mesh.setMatrixAt(i,m);box.expandByPoint(p.setFromMatrixPosition(m));});
     geo.boundingSphere=box.getBoundingSphere(new THREE.Sphere());

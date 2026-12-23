@@ -3,7 +3,7 @@
 
 // 世界坐标石材，按主法向选取纹理平面，倾斜台基和石屋共用。远景逐渐滤去细缝。
 function relicMesh(scene,g,name,masonry) {
-  const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});
+  const material=new THREE.MeshStandardMaterial({roughness:.86,side:THREE.DoubleSide,vertexColors:true});
   material.customProgramCacheKey=()=>'relic-'+masonry;
   material.onBeforeCompile=shader=>{
     shader.uniforms.rockMap=SAND.noise;
@@ -227,7 +227,7 @@ function buildKukulkan(b,scene,s) {
         }
       }
     }
-    b.deck((run+0.08)*k,12.95*k,0,H*k/2,(foot-run/2)*k,Math.PI/2,H/run);
+    b.deck(run*k,12.95*k,0,H*k/2,(foot-run/2)*k,Math.PI/2,H/run,91,.024*k);
     beam(g,[0,-1.4,foot],[0,H-1.4,landing],13.64,lintel,1.91);
     for(let i=0;i<91;i++) {
       const t=(i+0.5)/91;
@@ -305,7 +305,7 @@ function buildMachuPicchu(b,scene,s) {
   }
   function stair(x,front,back,low,high,width) {
     const len=front-back,n=Math.ceil((high-low)/0.31);
-    b.deck(len+0.01,width,x,(high+low)/2,(front+back)/2,Math.PI/2,(high-low)/len);
+    b.deck(len,width,x,(high+low)/2,(front+back)/2,Math.PI/2,(high-low)/len,n,.005);
     for(let j=0;j<n;j++) {
       const y=lerp(low,high,(j+1)/n), z=front-(j+0.5)*len/n;
       g.box(width,y+0.33,len/n+0.01,x,-0.33,z,tone(pale));

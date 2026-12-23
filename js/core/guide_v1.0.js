@@ -3,7 +3,7 @@
 
 function createGuide($, vehicles, map, summon, travel, samples, wardrobe,art) {
   const places = {
-    sports:['🏟️','从北门入场，右侧是足球场和六道跑道，左侧是网球场、篮球场、羽毛球场和射击馆。步行进入网球场或羽毛球场，按 F 挑战电脑。'],
+    sports:['🏟️','从北门入场，右侧是足球场和运动员公寓，左侧是球场、训练馆和康复中心。沿环道向南可到游泳馆和餐厅。步行进入网球场或羽毛球场，按 F 挑战电脑。'],
     northAirport:['🛫','从镜湖新城北郊沿公路到达航站楼。A01、A03 机位轮流接送旅客，客机沿西侧跑道向北起飞，从北侧返场。请留意滑行中的客机。'],
     nuclear:['⚛️','沿镜湖新城东南郊的北门大道进入星环核电站，绕过银白色穹顶和冷却塔，就能看到南坡上两排共九台风力发电机。风速增大时，叶轮会逐渐加速。'],
     castle:['🏰','从山脚抬头看城墙和塔楼，登高可俯瞰山下的集镇。'],
@@ -28,7 +28,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe,art) {
     mesa:['🪨','石城建在赤岩峡谷的台地上，崖壁下方是河谷。'],
     starlight:['🎡','从北门入园，左侧有旋转木马和跳楼机，右侧有旋转茶杯和过山车。沿中央横街往东，向南转入午夜钟楼鬼屋，继续向东可到摩天轮。靠近站牌按 F 体验，途中按 F 或 Esc 返回。'],
     farm:['🌾','沿谷仓和筒仓旁的田埂走，可以找到小麦、玉米和南瓜藤。'],
-    runway:['🛫','跑道旁有机库与塔台，靠近停放的载具按 F 使用。'],
+    runway:['🛫','跑道旁有机库与塔台，靠近跑道上的小飞机按 F 登机。'],
     harbor:['⚓','码头连接仓库和栈桥，轮船停靠在港内。'],
     jetDock:['🛟','从港口东侧栈桥上快艇，沿海岸探索小岛。'],
     lighthouse:['🗼','从海上返航时，可用岸边的高塔辨认方向。'],
@@ -121,6 +121,9 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe,art) {
     site:{...FJORD.landing,name:FJORD.name,arrivalRadius:0,ang:Math.PI}});
   landscape(STEPPE,STEPPE.name,'🌼','草甸','高地上野花与草叶交错，山脊上可以找到马丘比丘。');
   landscape(TRAVERTINE,TRAVERTINE.name,'🏞️','钙华彩池','镜湖北机场以北，浅金色钙华堤隔开层层彩池。从南坡向东北望去，浅滩呈淡青色，深处转为碧绿和湖蓝。',170);
+  terrain.push({name:RAINBOW_FALL.name,icon:'💦',tag:'瀑布',
+    site:{...RAINBOW_FALL,x:285,z:-2190,ang:-1.42,arrivalRadius:0},
+    text:'五彩池西侧的水翻过岩壁，落入七十多米下方的深潭，再沿弯曲的河谷汇入镜湖。'});
   landscape(SAVANNA,SAVANNA.name,'🌾','草原','树木间隔开阔，风吹过时能看到草浪掠过村寨。');
   landscape(JUNGLE,'热带雨林','🌴','森林','浓密树冠包围玛雅金字塔，林中偶尔响起雷声。');
   FORESTS.forEach((p,i)=>landscape(p,p.name,'🌲','森林',[
@@ -189,7 +192,7 @@ function createGuide($, vehicles, map, summon, travel, samples, wardrobe,art) {
   });
   const animals=[
     {model:'horse',icon:'🐎',name:'马',tag:'可骑乘',
-      text:'初始位置在机场跑道东侧。靠近按 F 上马，按住 Shift 奔跑。也可以在载具图鉴里召唤。'}
+      text:'在载具图鉴里召唤马，靠近按 F 上马，按住 Shift 奔跑。'}
   ];
   const entertainment=[
     ['🎾','网球'],['🏸','羽毛球'],['⚽','足球'],['🎯','射击']

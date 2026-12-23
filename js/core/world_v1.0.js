@@ -525,7 +525,7 @@ const SITES = [
   { id:'launch', name:'火箭发射塔', x:205,z:-548,r1:83,r2:106,clear:134,arrivalRadius:69 },
   { id:'research', name:'航天研究中心', x:320,z:-548,r1:96,r2:130,clear:49,arrivalRadius:52,ang:-Math.PI/2 },
   { id:'metro', name:'镜湖新城', x:518,z:-180,h:24,r1:476,r2:564,clear:828,ang:0,arrivalRadius:0 },
-  { id:'sports', name:'镜湖综合体育中心', x:400,z:319,h:11,r1:192,r2:222,clear:65,ang:Math.PI,arrivalRadius:151 },
+  { id:'sports', name:'镜湖综合体育中心', x:400,z:319,h:11,r1:225,r2:255,clear:65,ang:Math.PI,arrivalRadius:151 },
   { id:'northAirport', name:'镜湖北机场', x:550,z:-700,h:28,r1:220,r2:284,seg:128,clear:210,ang:Math.PI/2,arrivalRadius:124 },
   { id:'nuclear', name:'星环核电站', x:840,z:165,h:19,r1:148,r2:202,clear:144,ang:Math.PI,arrivalRadius:82 },
   { id:'starlight', name:'星梦影城乐园', x:225,z:142,h:12,r1:156,r2:192,scale:1.65,clear:108,ang:Math.PI,arrivalRadius:62*1.65 },
@@ -771,13 +771,16 @@ function karstChannel(v) {
 const QINGXI={start:KARST.water.x+KARST.water.width/2, mouth:4720,
   bends:[[2230,-1565],[2280,-1565],[2560,-1480],[2890,-1480],
     [3250,-1320],[3670,-1470],[4110,-1240],[4520,-1380],[4790,-1380]]};
+function creekLevel(x) {
+  return KARST.level*(1-smoothstep(QINGXI.start,4600,x));
+}
 function creekSection(x) {
   const path=QINGXI.bends;
   let i=1;
   while(i<path.length-1 && x>path[i][0]) i++;
   const [a,u]=path[i-1],[b,v]=path[i];
   const z=lerp(u,v,smoothstep(a,b,x));
-  const s=KARST.level*(1-smoothstep(QINGXI.start,4600,x));
+  const s=creekLevel(x);
   const hw=43+6*Math.sin(x*.014)+42*smoothstep(4250,4700,x);
   return {x,z,s,hw};
 }
@@ -1122,6 +1125,10 @@ function riverShape(h, d, s, hw) {
 // 湖的判定用整个湖面范围（lakeZoneAt）而不是湖盆（lakeAt）：岸坡脚下地面还低于湖面，
 // 那里看得见水，船要是被当成干地就会撞上隐形墙。
 function waterLevelAt(x, z) {
+  if(x>=-460 && x<=1037 && z>=-2490 && z<=-1640){
+    const p=rainbowFlow(x);
+    if(Math.abs(z-p.z)<p.width) return p.level;
+  }
   if(z>=WULING.north && z<=WULING.south && Math.abs(x-WULING.x)<140) {
     const creek=wulingStream(z);
     if(Math.abs(x-creek.x)<creek.width+6) return creek.level;
@@ -1158,7 +1165,7 @@ function lakeGuard(h, x, z) {
 const H = new Float32Array(N1 * N1);
 const RD = new Float32Array(N1 * N1).fill(1e9);    // 每个网格点到最近河道的距离（只在河道附近有效）
 const RS = new Float32Array(N1 * N1).fill(-1e9);   // 河道附近的水面高度
-for (let iz = 0; iz < N1; iz++) {
+function buildHeightRow(iz) {
   for (let ix = 0; ix < N1; ix++) {
     const i = iz * N1 + ix, x = -HALF + ix * CELL, z = -HALF + iz * CELL;
     let h = lakeGuard(applySites(baseHeight(x, z), x, z), x, z);
@@ -1214,7 +1221,6 @@ function gradeRoads() {
     }
   }
 }
-gradeRoads();
 
 // 峰林单独加密。边界顶点沿原三角网插值，山脚以外保留道路、水道和滩地标高。
 function peakErosion(x,z,h) {
@@ -1256,11 +1262,8 @@ function refineKarst(region,halfWidth,halfDepth,division) {
   }
   return {x0,z0,x1,z1,cols,rows,step,heights};
 }
-const peakLand=refineKarst({x:KARST.x-95,z:KARST.z-685},580,535,5);
-const peakBay=refineKarst(SEA_KARST,760,720,3);
-const fjordGrid=refineKarst(FJORD.grid,1030,680,3);
 // 岛体分块，中心锥加密四倍，外围加密两倍。块边界回到同一条粗网格边线上。
-const volcanicTiles=(()=>{
+function buildVolcanicTiles(){
   const cx=Math.round(VOLCANO.x/CELL)*CELL,cz=Math.round(VOLCANO.z/CELL)*CELL;
   const cuts=[-122,-56,56,122].map(v=>v*CELL);
   const tiles=[];
@@ -1285,16 +1288,65 @@ const volcanicTiles=(()=>{
     tiles.push({x0,x1,z0,z1,step,cols,rows,heights});
   }
   return tiles;
-})();
+}
 // 五彩池沿山脚浅谷分布。最近两个池心的距离差决定共用钙华堤的位置。
 const TRAVERTINE={name:'五彩池',x:1280,z:-2410};
+// 从五彩池西缘的金色池向西南入湖。河床、可见水面、地图和浮力共用横断面。
+const RAINBOW_FALL={name:'五彩大瀑布',x:417,z:-2210};
+function rainbowFlow(x){
+  const t=clamp((825-x)/1285,0,1);
+  const z=-2385+610*t+32*Math.sin(t*5*Math.PI)*Math.sin(Math.PI*t);
+  const drop=clamp((431-x)/27,0,1);
+  const plunge=Math.exp(-(((x-365)/61)**2));
+  const width=9+26*(1-smoothstep(947,1037,x))+18*Math.exp(-(((x-440)/85)**2))
+    +38*plunge+18*(1-smoothstep(-380,-140,x))+5*Math.sin(t*31);
+  const level=99.1-7*smoothstep(0,585,1037-x)-71*drop*drop
+    -8.1*smoothstep(0,720,375-x);
+  return {z,width,level,drop,plunge};
+}
+
+function buildRainbowValley(){
+  const x0=-34*CELL,x1=terraces.x0,z0=-163*CELL,z1=-104*CELL,step=CELL/4;
+  const cols=1+(x1-x0)/step,rows=1+(z1-z0)/step,heights=new Float32Array(cols*rows);
+  function bed(x,z,h){
+    const p=rainbowFlow(x),d=Math.abs(z-p.z),u=d/p.width;
+    if(d>p.width+86) return h;
+    const grain=fbm(x*.053,z*.046,3)-.5;
+    // 崖壁退到水帘后面，潭底加深，河口逐渐并回湖床。
+    const lip=rainbowFlow(x-6).level;
+    const floor=lip-(3+6*p.plunge)*(1-smoothstep(.54,1,u))+grain*.7;
+    const cliff=1-smoothstep(40,125,Math.abs(x-420));
+    const rim=p.level+3+grain*3+cliff*(18+grain*15);
+    const bank=lerp(rim,h,smoothstep(7,82,d-p.width));
+    const shaped=lerp(floor,bank,smoothstep(.94,1.16,u));
+    return lerp(h,shaped,smoothstep(-460,-338,x)*(1-smoothstep(1022,1037,x)));
+  }
+  for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+    const x=x0+i*step,z=z0+j*step;
+    heights[j*cols+i]=bed(x,z,coarseHeight(x,z));
+  }
+  // 两块网格分辨率不同，交界处按共同的粗网格顶点插值。
+  const seam=z=>{
+    const a=Math.floor(z/CELL)*CELL;
+    return lerp(bed(x1,a,coarseHeight(x1,a)),bed(x1,a+CELL,coarseHeight(x1,a+CELL)),(z-a)/CELL);
+  };
+  for(let j=0;j<rows;j++) heights[j*cols+cols-1]=seam(z0+j*step);
+  for(let j=0;j<terraces.rows;j++){
+    const z=terraces.z0+j*terraces.step;
+    for(let i=0;i<=64;i++){
+      const k=j*terraces.cols+i;
+      terraces.heights[k]=i?bed(x1+i*terraces.step,z,terraces.heights[k]):seam(z);
+    }
+  }
+  return {x0,x1,z0,z1,cols,rows,step,heights};
+}
 function terraceDistance(x,z) {
   const u=x-TRAVERTINE.x,v=z-TRAVERTINE.z;
   if(Math.abs(u)>340 || Math.abs(v)>230) return 3;
   const bend=v+.19*u+18*Math.sin(u*.021)-11*Math.sin(u*.038);
   return Math.hypot(u/266,bend/(133+18*Math.sin(u*.032)))+.21*(fbm(x*.018,z*.018,3)-.5);
 }
-const terraces=(()=>{
+function buildTerraces(){
   const x0=60*CELL,x1=104*CELL,z0=-169*CELL,z1=-141*CELL,step=CELL/10;
   const cols=1+(x1-x0)/step,rows=1+(z1-z0)/step;
   const heights=new Float32Array(cols*rows),ids=new Uint16Array(cols*rows);
@@ -1373,7 +1425,7 @@ const terraces=(()=>{
     }
   }
   return {x0,x1,z0,z1,cols,rows,step,heights,ids,pools,levels,flow,falls};
-})();
+}
 function terraceTriangle(t,a,b,c) {
   return t.ids[a] && t.ids[b] && t.ids[c] &&
     ((t.ids[a]===t.ids[b] && t.ids[b]===t.ids[c]) || t.flow[a] || t.flow[b] || t.flow[c]);
@@ -1411,7 +1463,7 @@ function wulingWeight(x,z) {
   if(Math.abs(u)>=1 || Math.abs(v)>=1) return 0;
   return 1-smoothstep(.74,1,Math.hypot(u,v));
 }
-const wulingGrid=(()=>{
+function buildWulingGrid(){
   const x0=104*CELL,x1=152*CELL,z0=-184*CELL,z1=-141*CELL,step=CELL/10;
   const cols=Math.round((x1-x0)/step)+1,rows=Math.round((z1-z0)/step)+1;
   const heights=new Float32Array(cols*rows),peaks=[];
@@ -1480,8 +1532,9 @@ const wulingGrid=(()=>{
     }
   }
   return {x0,x1,z0,z1,step,cols,rows,heights,peaks};
-})();
+}
 function peakGrid(x,z){
+  if(x>=rainbowGrid.x0 && x<rainbowGrid.x1 && z>=rainbowGrid.z0 && z<rainbowGrid.z1) return rainbowGrid;
   if(x>=wulingGrid.x0 && x<wulingGrid.x1 && z>=wulingGrid.z0 && z<wulingGrid.z1) return wulingGrid;
   if(x>=terraces.x0 && x<terraces.x1 && z>=terraces.z0 && z<terraces.z1) return terraces;
   if(x>=fjordGrid.x0 && x<fjordGrid.x1 && z>=fjordGrid.z0 && z<fjordGrid.z1) return fjordGrid;
@@ -1506,13 +1559,6 @@ function riverDist(x, z) {
 function riverSurface(x, z) {
   const ix = clamp(Math.round((x + HALF) / CELL), 0, SEG), iz = clamp(Math.round((z + HALF) / CELL), 0, SEG);
   return RS[iz * N1 + ix];
-}
-
-// 火山口底部与口沿的实际高度（网格插值后）
-VOLCANO.floor = getHeight(VOLCANO.x, VOLCANO.z);
-VOLCANO.rim = 0;
-for (let a = 0; a < 6.283; a += 0.2) {
-  VOLCANO.rim = Math.max(VOLCANO.rim, getHeight(VOLCANO.x + Math.sin(a) * VOLCANO.cr, VOLCANO.z + Math.cos(a) * VOLCANO.cr));
 }
 
 function coarseHeight(x, z) {
@@ -1652,7 +1698,49 @@ function planMetroFringe() {
   }
   return {lanes,lots,fields};
 }
-const METRO_FRINGE=planMetroFringe();
+let peakLand,peakBay,fjordGrid,volcanicTiles,terraces,rainbowGrid,wulingGrid,METRO_FRINGE;
+function* generateTerrainStages(){
+  // 按原顺序填充网格，整坡和局部加密都依赖完整的高度与河床数据。
+  const batches=16;
+  let row=0;
+  for(let batch=0;batch<batches;batch++){
+    yield [2+batch,`计算地势与河床（${batch+1}/${batches}）`];
+    const end=Math.floor((batch+1)*N1/batches);
+    while(row<end) buildHeightRow(row++);
+  }
+  yield [18,'平整道路与坡面'];
+  gradeRoads();
+  yield [19,'塑造青溪峰林与海湾'];
+  peakLand=refineKarst({x:KARST.x-95,z:KARST.z-685},580,535,5);
+  peakBay=refineKarst(SEA_KARST,760,720,3);
+  yield [20,'细化冰川与峡湾'];
+  fjordGrid=refineKarst(FJORD.grid,1030,680,3);
+  yield [21,'生成火山岛'];
+  volcanicTiles=buildVolcanicTiles();
+  yield [22,'构建五彩池'];
+  terraces=buildTerraces();
+  rainbowGrid=buildRainbowValley();
+  yield [23,'细化武陵峰林'];
+  wulingGrid=buildWulingGrid();
+  // 局部网格全部就绪后才可使用 getHeight。
+  VOLCANO.floor=getHeight(VOLCANO.x,VOLCANO.z);
+  VOLCANO.rim=0;
+  for(let a=0;a<6.283;a+=.2){
+    VOLCANO.rim=Math.max(VOLCANO.rim,getHeight(VOLCANO.x+Math.sin(a)*VOLCANO.cr,VOLCANO.z+Math.cos(a)*VOLCANO.cr));
+  }
+  yield [24,'规划城郊与道路'];
+  METRO_FRINGE=planMetroFringe();
+}
+// 首页由 boot 逐步驱动，独立预览和命令行工具仍同步取得完整世界。
+function finishStages(steps){
+  let step=steps.next();
+  while(!step.done) step=steps.next();
+  return step.value;
+}
+const terrainSteps=generateTerrainStages();
+if(globalThis.document?.currentScript?.dataset?.staged!=='true'){
+  finishStages(terrainSteps);
+}
 
 function nearMetroLot(x,z,margin,plots=METRO_FRINGE.lots) {
   const d=siteDistance(SITE.metro,x,z);
@@ -1662,6 +1750,7 @@ function nearMetroLot(x,z,margin,plots=METRO_FRINGE.lots) {
 
 // 当前所在区域名称
 function landformAt(x,z) {
+  if(Math.abs(x-417)<115 && Math.abs(z-RAINBOW_FALL.z)<130) return RAINBOW_FALL.name;
   if(wulingWeight(x,z)>.35) return WULING.name;
   if(terraceDistance(x,z)<1.13) return TRAVERTINE.name;
   const dxY=x-YARDANG.x,dzY=z-YARDANG.z;

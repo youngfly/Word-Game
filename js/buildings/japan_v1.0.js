@@ -49,7 +49,7 @@ function castleBanks(b,s) {
       b.box(17,JPN.floorHeight,6,mid,upper,106,JPN.plaster);
       for(let i=-2;i<=2;i++) casement(f,mid+i*3,upper+1.8,109,1.55,2.7,JPN.edge,3,false);
       b.at(s.x+Math.cos(a)*mid+Math.sin(a)*106,s.h,s.z-Math.sin(a)*mid+Math.cos(a)*106,a);
-      tiledRoof(b,upper+JPN.floorHeight,21,10,14,0.7,3.4,JPN.tile,JPN.edge,0.67);
+      tiledRoof(b,upper+JPN.floorHeight,21,10,14,0.7,3.4,JPN.tile,JPN.edge,0.67,true);
       b.at(s.x,s.h,s.z,a);
       // 两段独立桥面，栏杆内留出车身和行人的净宽。
       for(const z of [119,146]) b.deck(11.4,27.2,mid,0.38,z);
@@ -80,7 +80,7 @@ function castleBanks(b,s) {
         const f=b.detail(0,y,0,k*Math.PI/2);
         for(const u of [-1,0,1]) casement(f,u*w*0.28,2.1,w/2,1.63,1.82,JPN.wood,3,false);
       }
-      tiledRoof(b,y+wall,w+4,w+4,i?6:w-1,i?0.65:w-1,i?4.6:1.65,JPN.tile,JPN.edge,0.76);
+      tiledRoof(b,y+wall,w+4,w+4,i?6:w-1,i?0.65:w-1,i?4.6:1.65,JPN.tile,JPN.edge,0.76,true);
     }
   }
 }
@@ -89,7 +89,7 @@ function castleBanks(b,s) {
 // 将门前石阶和石垣顶平台的通行高度一起登记。
 function castleStairs(b,s) {
   b.at(s.x,s.h,s.z);
-  b.deck(16,7.8,0,4.7,-12,Math.PI/2,9.4/16);
+  b.deck(16,7.8,0,4.775,-12,Math.PI/2,9.4/16,32,.005);
   b.deck(8,3.7,0,9.4,-21.8);
   const d=b.detail();
   const steps=b.overhead();
@@ -153,11 +153,35 @@ function shrine(b,x,y,z,angle=0) {
     b.box(1.45,0.53,1.45,sx,eave-.6,sz,JPN.gold);
   }
   b.box(17,0.7,12.4,0,eave-1.18,0,JPN.lacquer);
-  tiledRoof(b,eave,21,17,12,0.54,5,JPN.edge,JPN.wood,1.11);
+  tiledRoof(b,eave,21,17,12,0.54,5,JPN.edge,JPN.wood,1.11,true);
   b.box(14,0.65,0.8,0,eave+4.91,0,JPN.gold);
   const f=b.detail();
+  const black=col(0x241f28), cream=col(0xf4dec0);
+  for(let i=-14;i<=14;i++){
+    const x=i*.7,lift=1.11*(x/10.5)**4;
+    beam(f,[x*.8,eave-.94,5.18],[x,eave-.45+lift,8.31],.19,JPN.lacquer,.22);
+    f.box(.21,.21,.21,x,eave-.55+lift,8.33,cream);
+  }
+  f.box(16.42,.49,.4,0,eave-1.43,5.96,black);
+  for(const y of [eave-1.48,eave-1.01]) f.box(16.62,.094,.48,0,y,5.96,JPN.gold);
+  for(const x of [-7,-3.6,3.6,7]){
+    for(const y of [1.47,6.03,6.32]) f.cyl(.5,.51,.096,x,y,5.2,JPN.gold,12);
+    for(let i=0;i<3;i++){
+      f.box(1.05+.43*i,.19,1.2+.42*i,x,6.39+i*.35,5.3,i%2?cream:black);
+      for(const k of [-1,1]) f.box(.3,.23,.56,x+k*(.38+.21*i),6.55+i*.35,5.73+i*.2,JPN.lacquer);
+    }
+  }
+  for(let j=-2;j<=2;j++) f.add(new THREE.CylinderGeometry(.23,.23,2.83,10),JPN.wood,
+    f.xf(j*2.21,eave+5.69,0,0,Math.PI/2));
   for(const k of [-1,1]) {
     casement(f,k*4.38,2.02,2.8,2.1,3.35,JPN.lacquer,5,false);
+    for(const y of [1.51,3.22,5.49]){
+      f.box(2.13,.21,.18,k*1.36,y,3.05,black);
+      for(const dx of [-.87,.87]) f.ball(.086,k*1.36+dx,y+.1,3.17,JPN.gold,1,1,.6,0);
+    }
+    for(let j=-2;j<=2;j++) f.box(.12,3.92,.11,k*1.36+j*.44,1.7,3.03,black);
+    for(const dx of [-.48,0,.48]) f.box(.073,1.52,.12,k*5.4+dx,4.94,5.9,black);
+    f.box(1.1,.088,.12,k*5.4,5.69,5.91,black);
     f.box(2.65,4.73,0.23,k*1.36,1.17,2.88,JPN.lacquer);
     f.ball(0.24,k*0.42,3.2,3.1,JPN.gold);
     f.glowBox(0.97,1.6,1,k*5.4,4.9,5.29,P.lamp);
@@ -193,6 +217,13 @@ function zenCourt(b,s) {
     b.ball(r,x,r*0.42,z,col(0x666361),0.8,1.14,0.95,0);
     b.ball(r*0.64,x+r*0.72,0.6,z+0.73,col(0x837e75),1.1,0.93,0.86,0);
     rake.ball(r+0.6,x,0.15,z,JPN.moss,1.02,0.17,1,1);
+    const moss=mulberry32(4200+x);
+    for(let j=0;j<20;j++){
+      const a=j*Math.PI/10,u=x+Math.cos(a)*(r+.29),v=z+Math.sin(a)*(r+.29);
+      const radius=.31+moss()*.41;
+      rake.ball(radius,u,.24,v,col(j%3?0x6d873b:0x95a94b),1.12,.41+moss()*.36,.94,0);
+      if(j%4===0) rake.ball(.28,u+.23,.27,v+.38,P.stoneD,1.24,.68,.85,0);
+    }
     for(let j=0;j<5;j++) rake.add(new THREE.RingGeometry(r+0.96+j*0.58,r+1.08+j*0.58,48),line,rake.xf(x,0.17,z,0,-Math.PI/2));
   }
   for(const side of [-1,1]) {
@@ -201,6 +232,22 @@ function zenCourt(b,s) {
   }
   b.box(48,3.3,0.79,0,0,-17,JPN.plaster);
   b.box(49,0.39,1.36,0,3.25,-17,JPN.edge);
+  // 土墙筒瓦、下部竹编篱、黑绳绑扎，砂庭中间留白。
+  for(let j=-44;j<=44;j++){
+    const x=j*.54;
+    rake.box(.17,.14,1.49,x,3.61,-17,JPN.tile);
+    rake.box(.15,1.21,.14,x,.43,-16.49,col(j%3?0xb5a06e:0x9d8753));
+    if(j%4===0) for(const y of [.73,1.37])
+      rake.box(.114,.18,.11,x,y,-16.26,JPN.edge);
+  }
+  for(const y of [.73,1.37,3.01]) rake.box(48,.112,.17,0,y,-16.36,P.woodD);
+  for(const side of [-1,1]){
+    for(let j=-7;j<=7;j++){
+      rake.box(.26,1.06,.29,side*24,.44,j*2.18,JPN.wood);
+      rake.box(.31,.11,.32,side*24,1.48,j*2.18,JPN.edge);
+    }
+    for(const y of [.74,1.25]) rake.box(.16,.14,32,side*24,y,0,P.wood);
+  }
   b.box(48,0.51,4.8,0,0,19,JPN.wood);
   b.deck(46,4.8,0,.63,19);
   for(let i=-11;i<=11;i++) {
@@ -250,6 +297,13 @@ function inariGates(scene,b) {
   }
   g.box(8.34,0.43,0.44,0,6.16,0,red);
   g.box(0.68,1.27,0.44,0,6.56,0,red);
+  for(const k of [-1,1]){
+    g.box(1.04,1.51,.11,0,6.38,k*.27,JPN.gold);
+    g.box(.88,1.35,.09,0,6.46,k*.35,black);
+    g.add(new THREE.TorusGeometry(.284,.045,5,18),JPN.gold,g.xf(0,7.15,k*.413));
+    g.ball(.12,0,7.15,k*.43,JPN.gold,1,1,.48,0);
+    for(const h of [1.83,5.94,6.69]) g.cyl(.417,.417,.087,k*3.31,h,0,JPN.gold,10);
+  }
   const cap=(i,y)=>[i*0.85,y+0.54*(i/6)**4,0];
   for(let i=-6;i<6;i++) {
     beam(g,cap(i,7.92),cap(i+1,7.92),0.77,red,0.4);
@@ -336,12 +390,21 @@ function sugiGeometry() {
   return g.geometry();
 }
 
-function sakuraGeometry(white) {
+function sakuraGeometry(white,distant=false) {
   const rng=mulberry32(white?221:786),g=new GeoBuilder(), bark=col(0x49302c);
   const petals=(white?[0xfffdf9,0xfff4ed,0xf4dfed,0xefced6]:[0xffcedc,0xffa9c6,0xf582ae,0xdc6492]).map(col);
   g.cyl(0.36,0.65,2.84,0,0,0,bark,9);
   g.ball(2.57,0.19,7.49,-0.1,petals[1],1.13,0.76,1,1);
   for(let k=0;k<11;k++) g.ball(1.23,1.85*Math.sin(k*2.4),8.2+0.48*Math.sin(k),1.85*Math.cos(k*2.4),petals[k%3],1,0.9,1,1);
+  if(distant) {
+    // 从城内远眺时保留主枝和花冠轮廓，不逐片绘制花瓣。
+    for(let i=0;i<9;i++) {
+      const a=i*2.4,x=Math.sin(a)*3.4,z=Math.cos(a)*3.4,y=6.6+(i%3)*.71;
+      beam(g,[0,1.84,0],[x,y,z],.38,bark);
+      g.ball(2.35,x,y,z,petals[i%3+1],1,.64,1,0);
+    }
+    return g.geometry();
+  }
   for(let i=0;i<9;i++) {
     const a=i*2.4, x=Math.sin(a),z=Math.cos(a),r=2.7+rng()*1.4;
     const h=5.9+rng()*1.4+(i%3)*0.71;

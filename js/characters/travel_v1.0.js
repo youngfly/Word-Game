@@ -40,7 +40,7 @@ function buildParachute(parent) {
     for (let k=2;k<=12;k+=2) for (const j of [1,5])
       beam(b,hand,skin(12+side*k,j,false),0.026,cream);
   }
-  const mesh=b.mesh(MAT);
+  const mesh=b.mesh(SOFT_MAT);
   // 以双手之间为展开和侧倾的中心，避免开伞时吊带从脚下升起。
   mesh.geometry.translate(0,-2.8,-.32);
   mesh.position.set(0,2.8,.32);

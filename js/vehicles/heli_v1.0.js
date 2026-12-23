@@ -8,7 +8,7 @@ function buildHeliModel(scene) {
   group.rotation.order = 'YXZ';
   const BODY = col(0x35b89a), BODY_D = col(0x238a72), BODY_L = col(0x5fd4b6), STRIPE = col(0xfffaf0), GLASS = col(0x9fe0f7), GLASS_D = col(0x5fb4d8);
   const DARK = col(0x3a3a40), METAL = col(0xd9d4c8), RED = col(0xf25f4c), ORANGE = col(0xff9a52);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0, 0);
   // 机身：圆润的座舱 + 收窄的尾段
   b.ball(2.0, 0, 2.5, 0.3, BODY, 1, 0.95, 1.5, 1);                  // 机身
   b.ball(1.7, 0, 2.55, -1.4, BODY, 0.95, 0.9, 1.3, 1);              // 机身后段
@@ -56,21 +56,21 @@ function buildHeliModel(scene) {
     for (let i = 0; i < 5; i++) b.box(0.08, 0.32, 0.09, s*1.2, 3.86, -1.56+i*0.22, DARK);
   }
   for (let i = 0; i < 3; i++) b.box(0.63, 0.69, 0.21, 0, 2.23, -5.7+i*0.44, P.gold);
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(PAINT_MAT));
   // 主旋翼与尾桨单独成网格，需要转动
-  const rb = new GeoBuilder().at(0, 0, 0, 0);
+  const rb = new CurvedBuilder().at(0, 0, 0, 0);
   rb.box(10.6, 0.12, 0.55, 0, 0, 0, DARK); rb.box(0.55, 0.12, 10.6, 0, 0, 0, DARK);
   for (const s of [-1, 1]) {                                          // 桨尖警示色
     rb.box(0.9, 0.14, 0.58, s * 4.85, 0, 0, ORANGE); rb.box(0.58, 0.14, 0.9, 0, 0, s * 4.85, ORANGE);
   }
   rb.cyl(0.5, 0.5, 0.2, 0, 0.1, 0, METAL, 10);
-  const rotor = rb.mesh(MAT);
+  const rotor = rb.mesh(PAINT_MAT);
   rotor.position.set(0, 5.15, 0.3);
   group.add(rotor);
-  const tb = new GeoBuilder().at(0, 0, 0, 0);
+  const tb = new CurvedBuilder().at(0, 0, 0, 0);
   tb.box(0.1, 2.1, 0.32, 0, -1.05, 0, DARK); tb.box(0.1, 0.32, 2.1, 0, -0.16, 0, DARK);
   tb.cyl(0.2, 0.2, 0.2, 0, -0.1, 0, METAL, 8);
-  const tail = tb.mesh(MAT);
+  const tail = tb.mesh(PAINT_MAT);
   tail.position.set(0.42, 3.3, -6.5);
   group.add(tail);
   scene.add(group);

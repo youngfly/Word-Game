@@ -152,6 +152,21 @@ function buildStarlight(b,s,scene) {
     for(let j=0;j<3;j++) {
       const z=62-8*j;
       const roof=[10,13,9][j]+.6;
+      if(b.cityKit){
+        const face=b.cityKit.facade(s.x-side*10.5*scale,s.h,s.z-z*scale,side*pi/2);
+        for(const k of [-1,1]) face.boutique(k*1.85*scale,.43*scale,.26*scale,2.47*scale,2.63*scale,(j+(side>0?3:0))%6);
+      }
+      for(const dz of [-2.25,0,2.25]){
+        for(const k of [-1,1])
+          d.box(.52,2.62,.21,side*10.12,4.96,z+dz+k*.83,ivory);
+        d.box(.79,.22,2.09,side*10.11,7.53,z+dz,gold);
+        d.box(.66,.42,1.81,side*10.08,4.99,z+dz,rose);
+        d.box(.51,.31,1.72,side*10.08,5.4,z+dz,leaf);
+      }
+      for(let k=-3;k<=3;k++){
+        d.box(.52,.55,.58,side*10.29,roof-.93,z+k,ivory);
+        d.ball(.16,side*9.97,roof-.64,z+k,gold,1,1,1,0);
+      }
       d.box(10,.22,6.8,side*16,roof,z,navy);
       d.box(7,.46,4.2,side*16,roof+.22,z,glass);
       for(let k=-2;k<=2;k++) d.box(.13,.12,4.3,side*16+k*1.4,roof+.68,z,gold);

@@ -34,6 +34,10 @@ function guideCamera({site,name,tag}){
   if(lake) view=[0,0,0,lake.r*2.34,.54+LAKES.indexOf(lake),.76];
   if(tag==='神庙大道') view=[0,4,0,120,.09,.23];
   if(tag==='森林') view=[0,8,0,72,.53,.32];
+  if(name===RAINBOW_FALL.name){
+    origin={...RAINBOW_FALL,h:53};
+    view=[0,0,0,189,-1.32,.29];
+  }
   if(tag==='单人对打') view=[0,2,0,34,.4,.78];
   const [x,y,z,d,yaw,pitch]=view || (id?[0,9,0,86,.31,.52]:[0,15,0,480,.71,.53]);
   const focus=new THREE.Vector3(origin.x+x*scale,(origin.h??getHeight(origin.x,origin.z))+y*scale,origin.z+z*scale);

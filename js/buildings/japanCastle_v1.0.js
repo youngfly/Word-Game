@@ -12,6 +12,12 @@ function stoneLantern(b, x, y, z) {
   b.glowBox(1.1, 1.0, 1.1, 0, 2.75, 0, P.lamp);
   b.cone(1.3, 0.8, 0, 3.75, 0, P.stoneD, 4, Math.PI / 4);
   b.ball(0.26, 0, 4.65, 0, P.stoneD);
+  const trim=b.detail();
+  for(const h of [.42,.68,2.16,3.73]) trim.cyl(.57,.64,.15,0,h,0,P.stone,8);
+  for(const i of [-1,1]) for(const j of [-1,1])
+    trim.box(.19,1.07,.19,i*.605,2.71,j*.605,P.stoneD);
+  trim.box(1.72,.13,1.72,0,3.75,0,P.stone);
+  trim.cyl(.31,.39,.22,0,4.48,0,P.stone,8);
 }
 
 // 拱桥（沿局部 X 方向）
@@ -59,14 +65,33 @@ function tenshu(b, x, y, z, ry) {
   for (const [w,d] of tiers) {
     b.box(w, h, d, 0, yy, 0, WALL);
     b.box(w + 0.5, 0.9, d + 0.5, 0, yy + h - 0.9, 0, WALL_D);
-    tiledRoof(b,yy+h,w+12,d+12,w-2,d-2,rise,ROOF,ROOF_D,.82);
+    tiledRoof(b,yy+h,w+12,d+12,w-2,d-2,rise,ROOF,ROOF_D,.82,true);
     for (let i = 0; i < 4; i++) {
       const f = b.detail(0,yy,0,i*Math.PI/2);
       const width = i%2 ? d : w, depth = (i%2 ? w : d)/2;
       f.box(width+0.56,0.32,0.48,0,0.15,depth,ROOF_D);
+      // 腰板、狭间、出桁和成排椽木。沿用本层标高，挑檐端头随屋角上翘。
+      f.box(width+.39,.83,.31,0,.44,depth,JPN.wood);
+      f.box(width+.49,.14,.49,0,1.24,depth,ROOF_D);
+      f.box(width+.86,.25,.57,0,h-.95,depth,ROOF_D);
+      const n=Math.ceil(width/1.03);
+      for(let j=0;j<=n;j++){
+        const u=j/n-.5,x=u*width;
+        f.box(.11,.78,.12,x,.46,depth+.18,ROOF_D);
+        const edge=u*(width+11.6),lift=.82*(2*u)**4;
+        beam(f,[x,h-.74,depth+.15],[edge,h-.46+lift,depth+5.86],.165,ROOF_D,.19);
+        f.box(.18,.17,.17,edge,h-.55+lift,depth+5.83,WALL_D);
+      }
+      for(const k of [-1,1]){
+        f.box(.37,h-1.3,.42,k*(width/2-.16),1.28,depth,JPN.wood);
+        f.box(.42,.88,.14,k*width*.152,2.18,depth+.05,ROOF_D);
+        f.box(.51,.11,.26,k*width*.152,2.07,depth+.11,WALL_D);
+      }
       for (let k = -1; k <= 1; k++) {
         if (!k && !i && yy < 10) continue;
         casement(f,k*width*0.31,h*0.32,depth,width*0.155,h*0.32,ROOF_D,4,false);
+        f.box(width*.155+.54,.18,.82,k*width*.31,h*.64+.14,depth+.35,ROOF_D);
+        f.box(width*.155+.54,.072,.85,k*width*.31,h*.64+.31,depth+.36,JPN.tile);
       }
       for (let k = -3; k <= 3; k++) {
         f.box(0.38,0.42,3.12,k*width/6.4,h-0.44,depth+1.4,ROOF_D);
@@ -77,7 +102,11 @@ function tenshu(b, x, y, z, ry) {
       f.gable(span*2,2.46,5.4,0,start,depth+1.15,WALL);
       for (const s of [-1,1]) {
         beam(f,[0,start+2.62,depth+1.18],[s*(span+0.5),start,depth+1.18],5.98,ROOF_D,0.32);
+        beam(f,[0,start+2.53,depth+4.21],[s*(span+.42),start,depth+4.21],.22,JPN.tile,.25);
+        beam(f,[0,start+2.35,depth+4.22],[s*(span+.1),start-.06,depth+4.22],.11,WALL_D);
       }
+      f.box(span*2+.5,.18,.36,0,start-.08,depth+4.01,ROOF_D);
+      f.ball(.32,0,start+1.85,depth+3.97,JPN.gold,1,1,.41,1);
       casement(f,0,start+0.18,depth+3.86,span*.8,.96,ROOF_D,4,false);
     }
     yy += JPN.floorHeight;
@@ -87,11 +116,16 @@ function tenshu(b, x, y, z, ry) {
   for (const sx of [-1, 1]) b.box(0.5, 2, 3.2, sx * 6.55, yy + 3.6, 0, P.dark);
   b.box(4.4, 2, 0.5, 0, yy + 3.6, 5.55, P.dark);
   const roofY=yy+JPN.floorHeight;
-  tiledRoof(b,roofY,26,23,7,1.5,7.5,ROOF,ROOF_D,1.28);
+  tiledRoof(b,roofY,26,23,7,1.5,7.5,ROOF,ROOF_D,1.28,true);
   for (let i = 0; i < 4; i++) {
     const f = b.detail(0,yy,0,i*Math.PI/2);
     const width = i%2 ? 12 : 14, depth = i%2 ? 7 : 6;
     f.box(width,0.18,0.14,0,3.58,depth+0.68,JPN.gold);
+    for(const h of [2.44,3.11,5.84]) f.box(width+.12,.14,.28,0,h,depth+.69,JPN.edge);
+    for(let j=-5;j<=5;j++){
+      f.box(.2,.64,1.44,j*width/11,5.85,depth-.05,JPN.edge);
+      f.box(.22,.15,.14,j*width/11,5.95,depth+.7,JPN.gold);
+    }
     for(let k=-2;k<=2;k++) {
       f.box(0.15,JPN.floorHeight-2.88,0.29,k*width*0.218,2.66,depth-0.49,JPN.gold);
       f.ball(0.53,k*width*0.211,1.09,depth-0.46,JPN.gold,1,1,0.19,1);
@@ -153,14 +187,65 @@ function buildJapan(b, s, scene) {
     }
   }
   scene.add(pond.mesh(pondMat,false));
+  // 水面只在岸边零星铺叶，拱桥中段留出倒影。
+  A(-56,40);
+  const pads=b.detail(),pondRand=mulberry32(4711);
+  for(const [u,v] of [[-15,9],[12,11],[5,-15],[-6,17],[14,-10]]){
+    for(let i=0;i<14;i++){
+      const a=i*2.4,r=Math.sqrt(i)*.83,x=u+r*Math.cos(a),z=v+r*Math.sin(a);
+      const size=.36+pondRand()*.44,h=.81+pondRand()*.06;
+      const point=t=>[x+size*Math.cos(t),h+.034*Math.sin(t*3),z+size*.81*Math.sin(t)];
+      for(let k=0;k<10;k++){
+        const t=a+k*.58;
+        pads.tri([x,h-.045,z],point(t+.58),point(t),col(k%3?0x497a46:0x56834c));
+      }
+      if(i%6===0){
+        pads.cyl(.036,.055,.38,x,h-.08,z,JPN.moss,5);
+        for(let k=0;k<8;k++){
+          const t=k*Math.PI/4;
+          pads.ball(.14,x+.15*Math.sin(t),h+.28,z+.15*Math.cos(t),col(k%2?0xffdbc9:0xffacc0),1,1.36,1,0);
+        }
+        pads.ball(.12,x,h+.4,z,JPN.gold,1,.72,1,0);
+      }
+    }
+  }
   archBridge(b, s.x - 56, y + 0.4, s.z + 40, 0, 46, 4.6, 4.6, VERMILION);
   A(-56,40);
   const rail=b.detail();
+  // 桥面分板顺着原十段坡面铺设，边梁和栏板保留净宽。
+  const bridgeH=i=>1+4.6*(1-(i/5)**2);
+  for(let i=-5;i<5;i++){
+    const deckPoint=(t,z)=>[(i+t)*4.6,lerp(bridgeH(i),bridgeH(i+1),t)+.044,z];
+    for(let k=0;k<6;k++){
+      const l=k/6,r=l+.158;
+      panel(rail,deckPoint(l,-1.92),deckPoint(l,1.92),deckPoint(r,1.92),deckPoint(r,-1.92),k%2?P.wood:P.woodD);
+    }
+    for(const sign of [-1,1]){
+      const z=sign*2.32;
+      for(const h of [-.6,.09,.89]) beam(rail,[i*4.6,bridgeH(i)+h,z],[(i+1)*4.6,bridgeH(i+1)+h,z],.145,JPN.wood);
+      for(let j=1;j<5;j++){
+        const [x,y]=deckPoint(j/5,z);
+        rail.box(.11,.79,.13,x,y,z,JPN.lacquer);
+      }
+    }
+  }
   for(const sign of [-1,1]) for(let i=-5;i<=5;i++) {
     const x=i*4.54, level=1.04+4.6*(1-(x/23)**2);
     rail.box(0.39,1.86,0.39,x,level,sign*2.1,VERMILION);
+    for(const h of [.1,.93,1.74]) rail.box(.49,.14,.5,x,level+h,sign*2.1,JPN.edge);
+    rail.box(.43,.17,.43,x,level+1.86,sign*2.1,JPN.gold);
     rail.ball(0.24,x,level+1.94,sign*2.1,JPN.gold,1,1.51,1,1);
     if(i<5) beam(rail,[x,level+1.48,sign*2.1],[x+4.54,2.52+4.6*(1-((x+4.54)/23)**2),sign*2.1],0.29,JPN.wood);
+  }
+  for(const x of [-12.65,12.65]){
+    const height=bridgeH(2)*.25+bridgeH(3)*.75;
+    rail.box(1.23,height-.58,4.42,x,-.1,0,JPN.wood);
+    rail.box(1.82,.43,4.88,x,height-.99,0,JPN.edge);
+    for(const side of [-1,1]) for(const k of [-1,1]){
+      const end=x+k*2.8,j=Math.floor(end/4.6);
+      const y=lerp(bridgeH(j),bridgeH(j+1),end/4.6-j)-.56;
+      beam(rail,[x,1.32,side*2.06],[end,y,side*2.19],.34,JPN.wood);
+    }
   }
   for (const [lx, lz] of [[-30, 20], [-84, 28], [-52, 76], [-22, 66]]) stoneLantern(b, s.x + lx, y, s.z + lz);
 
@@ -173,7 +258,44 @@ function buildJapan(b, s, scene) {
   b.box(3.6, 3.6, 0.3, 0, 1.2, 4.05, P.wallCream);
   for (const sx of [-1, 1]) b.box(2.1, 2.8, 0.3, sx * 3.5, 1.6, 4.05, P.wallCream);
 
-  const shoji = b.detail();
+  // 茅葺屋面的分层束草与压脊竹，顺着四面收分。
+  for(let i=0;i<4;i++){
+    const side=b.detail(0,0,0,i*Math.PI/2);
+    const half=i%2?6.5:8,head=i%2?1.5:3.5,front=i%2?8:6.5,back=i%2?3.5:1.5;
+    const point=(u,t)=>[u*lerp(half,head,t),eave+4.4*t,lerp(front,back,t)+.063];
+    for(let n=-24;n<=24;n++){
+      const u=n/24;
+      beam(side,point(u,0),point(u,1),.073,n%3?col(0xc09b62):P.woodD,.067);
+    }
+    for(let k=0;k<7;k++) beam(side,point(-1,k/7),point(1,k/7),.15,k?col(0x876841):P.woodD,.116);
+    side.box(2*half,.44,.31,0,eave-.4,front-.12,col(0x765132));
+  }
+  const shoji=b.detail();
+  for(const k of [-1,1]){
+    shoji.box(7.56,.33,.4,0,eave+4.38,k*1.3,JPN.wood);
+    for(let j=-3;j<=3;j++) beam(shoji,[j,eave+4.18,k*1.71],[j,eave+4.99,-k*.54],.19,P.woodD);
+    shoji.box(.21,6.28,.29,k*5.37,.63,4.13,JPN.wood);
+    shoji.box(2.84,.18,.52,k*3.54,4.86,4.33,P.woodD);
+    shoji.box(2.91,.2,.85,k*3.48,.98,4.74,JPN.wood);
+    shoji.box(2.69,.13,.76,k*3.48,1.18,4.74,JPN.lacquer);
+    shoji.cyl(.04,.04,1.22,k*4.62,6.06,5.41,JPN.wood,6);
+    shoji.ball(.48,k*4.62,5.53,5.41,col(0xd74929),1,1.45,1,1);
+    GLOW.at(b.ox,b.oy,b.oz,b.ry).ball(.49,k*4.62,5.53,5.41,col(0xff7542),1,1.45,1,1);
+    for(let j=-2;j<=2;j++){
+      const r=.49*Math.sqrt(1-(j*.38)**2);
+      shoji.cyl(r,r,.055,k*4.62,5.51+j*.265,5.41,JPN.edge,12);
+    }
+    for(const v of [-1,1]) shoji.box(.21,.44,.61,k*3.48+v,.59,4.74,JPN.wood);
+  }
+  for(let i=-2;i<=2;i++){
+    const x=i*.81;
+    shoji.box(.78,1.82,.086,x,3.91,5.11,col(0x24475a));
+    shoji.box(.77,.058,.11,x,4.05,5.11,P.wallCream);
+    shoji.add(new THREE.TorusGeometry(.24,.037,4,16),P.wallCream,shoji.xf(x,4.82,5.18));
+    shoji.ball(.099,x,4.82,5.18,P.wallCream,1,1,.53,0);
+  }
+  shoji.box(11.94,.23,.26,0,5.72,5.12,JPN.wood);
+  for(let i=-8;i<=8;i++) shoji.box(.17,.23,2.38,i*.7,eave-.43,5.23,P.woodD);
   for (const x of [-3.5,0,3.5]) {
     const half = x ? 1.05 : 1.8;
     for (let i = -2; i <= 2; i++) shoji.box(0.085,3.42,0.13,x+i*half/2,1.25,4.24,P.woodD);

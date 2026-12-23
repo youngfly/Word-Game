@@ -120,6 +120,17 @@ function createWorldMap(grid, host, miniHost, travel) {
     bg.fillStyle='#d4dbcd';
     bg.fillRect(-172,-175,344,44);
     bg.fillRect(20,-135,19,282);
+    bg.fillRect(-192,-163,378,18);
+    bg.fillRect(-192,142,378,16);
+    for(const x of [-192,173]) bg.fillRect(x,-150,12,300);
+    for(const [id,x,z,a,w,depth] of SPORTS_BUILDINGS) {
+      bg.save();
+      bg.translate(x,z);
+      bg.rotate(-a);
+      bg.fillStyle=id===13 || id===11?'#9ec6d2':'#d6c8ac';
+      bg.fillRect(-w/2,-depth/2,w,depth);
+      bg.restore();
+    }
     for(const [radius,color] of [[83,'#bb513d'],[68,'#459c61']]) {
       bg.fillStyle=color;
       bg.beginPath();

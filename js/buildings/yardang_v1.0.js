@@ -138,7 +138,7 @@ function buildYardangs(b,scene) {
       rubble.ball(r,x,getHeight(x,z)-r*.085,z,strata[2+k%8],1,.52,1.52,0);
     }
   }
-  const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const mat=new THREE.MeshStandardMaterial({roughness:.86,vertexColors:true,side:THREE.DoubleSide});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.strata=SAND.noise;
     shader.vertexShader='varying vec3 cliff;\n'+shader.vertexShader.replace('#include <begin_vertex>',

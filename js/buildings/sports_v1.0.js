@@ -82,7 +82,10 @@ function buildSportsCenter(b,s,scene) {
   const signs=streetLettering(scene,s,[
     ['镜湖综合体育中心','#123658'],['足球场   01','#167359'],['网球场   02','#184986'],
     ['篮球场   03','#9f482c'],['羽毛球场   04','#147b74'],['射击馆   05','#253d56'],
-    ['主队    0 : 0    客队','#102337'],['← 足球场      球馆 →','#176460']
+    ['主队    0 : 0    客队','#102337'],['← 足球场      球馆 →','#176460'],
+    ['票务 · 游客服务','#125071'],['运动装备','#b4462e'],['运动员公寓','#165663'],
+    ['体能训练馆','#2362a4'],['运动康复中心','#168573'],['镜湖游泳馆','#135b93'],
+    ['运动餐厅','#ae492e'],['林下咖啡','#745034']
   ],'镜湖综合体育中心 · 场馆标识');
   const floor=b.sportsFloor=new SolidGeometry().at(s.x,s.h,s.z);
   const finishes=[];
@@ -105,6 +108,15 @@ function buildSportsCenter(b,s,scene) {
     }
   }
   // 所有硬地共用植被避让索引，保留场外草坪。
+  // 外环沿看台和球场外缘布置，东北角接北门广场。
+  slab(-187,0,9,316,.094,concrete);
+  slab(179,0,13,316,.094,concrete);
+  slab(-3,150,366,15,.098,concrete);
+  slab(-4,-153,389,21,.099,concrete);
+  slab(-108,-176,119,12,.095,concrete);
+  slab(117,-176,98,12,.095,concrete);
+  slab(29,190,12,68,.09,concrete);
+  slab(-7,160,350,8,.092,concrete);
   slab(0,-153,344,45,.105,concrete);
   slab(29,0,19,303,.11,concrete);
   slab(3,0,70,14,.12,concrete);
@@ -296,5 +308,130 @@ function buildSportsCenter(b,s,scene) {
     roof.box(13,2.25,.5,x,4.4,z,ink);
     for(const side of [-1,1]) signs.add(id,x,5.53,z+side*.28,12.8,2.15,side<0?pi:0);
   }
+  buildSportsCampus(b,s,signs);
   signs.finish();
+}
+
+// 场景与地图共用北向布局。
+const SPORTS_BUILDINGS=(()=>{
+  const [wood,blue,sea,rust]=[0xaf7143,0x176eab,0x158677,0xcc603d].map(col);
+  const half=Math.PI/2;
+  // 标牌、中心、朝向、面宽、进深、层数、饰带色
+  return [
+    [8,-108,-192,0,90,22,2,sea],[9,117,-192,0,82,22,1,rust],
+    [10,-206,-61,half,83,26,5,sea],[10,-206,48,half,74,26,4,blue],
+    [11,203,-65,-half,108,32,3,blue],[12,203,65,-half,82,32,2,sea],
+    [13,-102,189,Math.PI,133,48,3,blue],[14,104,184,Math.PI,101,38,2,rust],
+    [15,-206,129,half,46,25,1,wood]
+  ];
+})();
+
+// 立面朝向环道。主体、挑檐与近景装饰分别登记，檐下可通行。
+function buildSportsCampus(b,s,signs) {
+  const [stone,ivory,frame,glass,sky,wood,leaf]=
+    [0xc7c6b9,0xfff6df,0x203949,0x30617a,0x689eb1,0xaf7143,0x448744].map(col);
+  for(const [id,x,z,a,w,depth,levels,accent] of SPORTS_BUILDINGS) {
+    b.at(s.x+x,s.h,s.z+z,a);
+    const d=b.detail(),roof=b.overhead(),r=depth/2,h=levels*7+3;
+    const hall=id===11 || id===13,hotel=id===10;
+    const bays=Math.round(w/8),span=w/bays;
+    b.box(w+.6,1.32,depth+.6,0,-.94,0,stone);
+    b.box(w,h-.38,depth,0,.38,0,glass);
+    // 横向楼板、角柱和立面遮阳片，侧墙延续玻璃带。
+    for(let j=0;j<=levels;j++){
+      const y=j?j*7+2:.4;
+      b.box(w+.9,j===levels?1.35:.82,depth+.9,0,y,0,j===levels?accent:ivory);
+    }
+    for(const side of [-1,1]) {
+      for(let k=0;k<=bays;k++){
+        const u=-w/2+k*span;
+        if(Math.abs(u)>3) d.box(.55,h-1,1.08,u,.44,side*r,hotel?stone:ivory);
+        if(k===bays) continue;
+        for(let j=0;j<levels;j++){
+          const v=u+span/2,y=j*7+1.35;
+          if(!j && Math.abs(v)<7 && side>0) continue;
+          d.box(span-.65,5.6,.14,v,y,side*(r+.1),(k+j)%4?glass:sky);
+          d.box(.16,5.6,.29,v,y,side*(r+.21),frame);
+          d.box(span-.53,.15,.52,v,y+3.85,side*(r+.27),frame);
+          for(const k of [-1,1])
+            d.box(.092,5.6,.24,v+k*span*.22,y,side*(r+.21),frame);
+          for(let k=0;k<3;k++)
+            d.box(span-.44,.11,.96,v,y+4.57+.38*k,side*(r+.56),k===2?accent:ivory);
+          if(!j && side>0 && !hotel){
+            d.box(span-.54,.52,.92,v,.51,r+.45,stone);
+            d.box(span-.76,.69,.74,v,1.03,r+.5,leaf);
+          }
+          if(hotel && j){
+            d.box(span-.48,.36,2.3,v,y-.44,side*(r+1),ivory);
+            d.box(span-.66,1.8,.16,v,y-.1,side*(r+2),sky);
+            d.box(span-.48,.16,.24,v,y+1.7,side*(r+2),frame);
+          }
+        }
+      }
+      for(let v=-r+2;v<r;v+=3.2)
+        d.box(.9,h-1,.47,side*w/2,.55,v,hotel?wood:stone);
+      b.box(3,h+.55,depth+1,side*(w/2-2),0,0,ivory);
+      d.box(1.5,h,.45,side*(w/2-2),.4,r+.61,accent);
+    }
+    // 玻璃门、深窗框、雨棚与檐下灯带。
+    d.box(12,7.8,.76,0,.22,r+.28,frame);
+    for(const u of [-4.35,-1.45,1.45,4.35]){
+      d.box(2.7,6.6,.23,u,.36,r+.73,sky);
+      d.box(.11,1.6,.25,u-Math.sign(u)*1.1,2.25,r+.95,ivory);
+    }
+    roof.box(w*.69,.55,5.3,0,7.56,r+2.28,ivory);
+    roof.box(w*.69,.92,.38,0,7.62,r+4.84,accent);
+    d.glowBox(w*.58,.1,.32,0,7.44,r+4,ivory);
+    roof.box(25,4.6,.5,0,5.55,r+5.04,frame);
+    signs.add(id,x+Math.sin(a)*(r+5.32),7.85,z+Math.cos(a)*(r+5.32),24,4.18,a);
+    if(hall){
+      // 两座大馆使用连续弧形金属屋面，端部封山墙，屋脊留采光带。
+      const rise=id===13?10:7;
+      const section=i=>[0,h+rise*Math.sin(Math.PI*i/20),(i/20-.5)*(depth+4)];
+      for(let i=0;i<20;i++){
+        const p=section(i),q=section(i+1);
+        beam(roof,p,q,w+5,i===9 || i===10?sky:ivory,.64);
+        for(const side of [-1,1]){
+          const u=side*w/2;
+          panel(roof,[u,h-.4,p[2]],[u,p[1],p[2]],[u,q[1],q[2]],[u,h-.4,q[2]],sky);
+          beam(d,[u,p[1],p[2]],[u,q[1],q[2]],1,accent,1);
+        }
+        for(let u=-w/2;u<=w/2;u+=span)
+          beam(d,[u,p[1]+.39,p[2]],[u,q[1]+.39,q[2]],.32,stone,.26);
+      }
+    }else{
+      roof.box(w+2,.55,depth+2,0,h+.35,0,ivory);
+      roof.box(w-2,.21,depth-2,0,h+.91,0,stone);
+      roof.box(11,3.4,7,w*.29,h+1,0,frame);
+      for(let k=0;k<3;k++){
+        d.box(4,1.18,4,-w*.25+k*5,h+1,0,ivory);
+        d.cyl(1.4,1.4,.14,-w*.25+k*5,h+2.18,0,frame,12);
+      }
+    }
+  }
+  b.at(s.x,s.h,s.z);
+  const d=b.detail();
+  // 林荫休息区填入楼间空隙，主入口、球场通道和南侧步道不设障碍。
+  function planter(x,z,k) {
+    b.box(7.4,1.05,7.4,x,-.24,z,stone);
+    d.box(7,.22,7,x,.81,z,leaf);
+    b.plant('round',s.x+x,s.h+.86,s.z+z,1.35+.18*Math.cos(k),k);
+    for(const side of [-1,1]) {
+      b.box(7.6,.44,1.15,x,.65,z+side*3.78,wood);
+      for(const u of [-3,3]) d.box(.34,.7,.95,x+u,0,z+side*3.78,frame);
+    }
+  }
+  for(const [x,z] of [[-205,-132],[-205,-5],[-205,96],[203,-142],[203,5],[203,135],
+    [-176,177],[-18,177],[9,177],[43,177],[171,177],[-39,-191],[50,-191]])
+    planter(x,z,x+z);
+  for(let k=0;k<12;k++){
+    const x=-172+k*32;
+    b.plant('round',s.x+x,s.h,s.z+217,1.13+.23*Math.sin(k),k);
+  }
+  for(const side of [-1,1]) for(let k=0;k<6;k++){
+    const x=side<0?-191:185,z=-133+54*k;
+    b.cyl(.17,.32,9.6,x,0,z,frame,8);
+    d.box(3,.26,.82,x-side*1.25,9.5,z,frame);
+    d.glowBox(2.45,.18,.66,x-side*1.42,9.31,z,ivory);
+  }
 }

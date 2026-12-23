@@ -5,7 +5,7 @@ const JET_DIMS=vehicleDynamics({HW:1.32,HL:3.22,draft:.62,stride:.55,maxF:19,max
   acc:5.4,brake:4.6,reverse:3.5,drag:.75,resistance:.003,radius:5,turn:2.2,response:12,camDist:13,camH:5.9});
 
 function buildJetboatModel(scene) {
-  const group=new THREE.Group(), b=new GeoBuilder();
+  const group=new THREE.Group(), b=new CurvedBuilder();
   group.name='摩托快艇';
   group.rotation.order='YXZ';
   const ink=col(0x12283c), rubber=col(0x19202b), foam=col(0xf8faf4), sea=col(0x00b8c2);
@@ -71,7 +71,7 @@ function buildJetboatModel(scene) {
   for(const side of [-1,1]) b.box(.095,.4,.4,side*.48,-.34,-2.88,ink);
   b.add(new THREE.CylinderGeometry(.31,.39,.42,18),rubber,b.xf(0,-.09,-2.95,0,-Math.PI/2));
   b.add(new THREE.TorusGeometry(.3,.05,7,24),silver,b.xf(0,-.09,-3.16));
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(PAINT_MAT));
   const glass=new THREE.Mesh(new THREE.SphereGeometry(1,24,10,0,Math.PI*2,0,Math.PI/2),
     new THREE.MeshPhongMaterial({color:0x307a90,transparent:true,opacity:.66,side:THREE.DoubleSide}));
   glass.scale.set(.54,.46,.45);

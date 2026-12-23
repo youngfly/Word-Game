@@ -88,6 +88,8 @@ async function boot() {
     // 后台页可能收不到动画帧。让出主线程后继续生成，前台仍留一帧显示进度。
     return new Promise(resolve=>{
       if(document.hidden){
+        // 后台定时器可能被限速，优先排入浏览器任务队列。
+        if(window.scheduler?.yield) return window.scheduler.yield().then(resolve);
         setTimeout(resolve,0);
         return;
       }
@@ -106,9 +108,15 @@ async function boot() {
     });
   }
   if (!window.THREE) { loading.textContent = '未找到 js/lib/three.min.js，请检查游戏目录是否完整'; return; }
+  await progress(1,'初始化图形环境');
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
   catch (e) { loading.textContent = '当前浏览器无法启用 WebGL，无法运行本游戏'; return; }
+  if(renderer.capabilities && !renderer.capabilities.isWebGL2 && !renderer.extensions.has('WEBGL_depth_texture')){
+    renderer.dispose();
+    loading.textContent='增强光影需要深度纹理支持，请启用浏览器硬件加速或使用支持 WebGL 2 的设备';
+    return;
+  }
 
   THREE.ColorManagement.legacyMode = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -124,13 +132,21 @@ async function boot() {
   scene.fog = new THREE.Fog(HORIZON, 700, 6500);
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 1, 40000);
 
-  await progress(5,'塑造地形');
-  const terrain=buildTerrain(scene);
-  await progress(22,'铺设河湖与海洋');
+  async function runStages(steps){
+    let step=steps.next();
+    while(!step.done){
+      await progress(...step.value);
+      step=steps.next();
+    }
+    return step.value;
+  }
+  await runStages(terrainSteps);
+  const terrain=await runStages(buildTerrainStages(scene));
+  await progress(36,'铺设河湖与海洋');
   const water = buildWater(scene);
   const lakes = buildLakes(scene);
   const river = buildRiver(scene);
-  await progress(32,'生成天空与天气');
+  await progress(39,'生成天空与天气');
   const skyStart=scene.children.length;
   const sky = buildSky(scene);
   const snow = buildSnow(scene);
@@ -138,12 +154,15 @@ async function boot() {
   const weather = buildWeather(scene);
   const marine = buildMarineWeather(scene,storm.thunder);
   const sandstorm = buildSandstorm(scene);
-  await progress(40,'种植森林与草地');
+  await progress(42,'种植森林与草地');
   const atmosphere=scene.children.slice(skyStart);
   const trees = buildTrees(scene,terrain);
   const clouds = buildClouds(scene);
   await progress(56,'搭建城镇与地标');
+  const firstBuilding=scene.children.length;
   const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian } = buildLandmarks(scene);
+  await progress(78,'生成全岛建筑光影');
+  installIslandLighting(places,scene.children.slice(firstBuilding),terrain.material);
   await progress(80,'布置灯光与载具');
   // 夜间发光的窗户与路灯
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false });
@@ -158,7 +177,7 @@ async function boot() {
   // ---------- 飞机状态：停在跑道南端，机头朝岛心 ----------
   const rw = SITE.runway;
   const plane = { pos: new THREE.Vector3(rw.x, rw.h + 2.6, rw.z + 85), yaw: Math.PI, pitch: 0, roll: 0, speed: 0, turn: 0 };
-  // ---------- 载具都停在跑道附近；人物出生在它们旁边 ----------
+  // 机场只停小飞机，保留直升机返航坐标。
   // 载具位置每帧同步到这些圆盘里，行人和载具互相都撞不进去（飞机降落后停在别处也照样有效）
   const hb = SITE.harbor, hbS = Math.sin(hb.ang), hbC = Math.cos(hb.ang);   // 港口：局部 +Z 朝海
   const dockX = hb.x + 10 * hbC + 131 * hbS, dockZ = hb.z - 10 * hbS + 131 * hbC;   // 轮船停在中间栈桥靠海的一侧（水足够深，离栈桥留出空隙）
@@ -182,8 +201,15 @@ async function boot() {
   for(const [id,body,dims] of [['car',car,CAR_DIMS],['moto',moto,MOTO_DIMS],['horse',horse,HORSE_DIMS],['ship',ship,SHIP_DIMS],['jetboat',jetboat,JET_DIMS]]) {
     Object.assign(blockers[id],{body,dims});
   }
+  const summonOnly = {car, moto, heli, horse};
+  for (const [id, craft] of Object.entries(summonOnly)) {
+    blockers[id].active = false;
+    craft.group.visible = false;
+  }
   await progress(88,'创建角色与地图');
-  const walker = createWalker(scene, grid, { x: rw.x + 20, z: rw.z + 6, yaw: 0 }, [blockers.plane, blockers.car, blockers.moto, blockers.ship, blockers.jetboat, blockers.heli, blockers.horse]);   // 面朝南，飞机、汽车、摩托车、直升机、马都在视野里
+  // 镜湖新城西侧住宅街，沿街望向城区。
+  const home = { x: SITE.metro.x - 485, z: SITE.metro.z + 12, yaw: 0.42 };
+  const walker = createWalker(scene, grid, home, Object.values(blockers));
   const worldMap=createWorldMap(grid,$('map'),$('mini'),travel);
   const board=createSnowboard(scene,walker);
   const avalanche=buildAvalanche(scene);
@@ -224,7 +250,7 @@ async function boot() {
   const view = createFreeLook(renderer.domElement,camera,()=>!racketGame.active && !parkRide && !timeDial.mode && !watching && state!=='ready' && !worldMap.visible && !bag.visible);
   const follow = view.base;
   let nearVeh = null;
-  let time = 0, orbit = 0.6, region = '';
+  let time = 0, region = '';
   let clockH = 9;        // 游戏内时间（小时，0~24 循环）；游戏里 24 小时 = 现实 10 分钟
   let climateTime=0;     // 风雨和云层跟随岛上时间，粒子和载具保留正常帧间隔
   let shownMin = -1;
@@ -274,13 +300,14 @@ async function boot() {
     $('mini').classList.remove('hidden');
     $('edge').textContent = '已到世界边缘';
     $('hint').textContent = HINT.walk;
-    toast('按住鼠标左键拖动环视，松开回正。靠近载具按 F 驾驶');
+    toast('按住鼠标左键拖动环视，按 B 召唤载具，靠近后按 F 驾驶');
   }
 
   // ---------- 上下载具 ----------
   function nearestVehicle() {
     let best = null, bd = 1e9;
     for (const v of VEH) {
+      if (blockers[v.id].active === false) continue;
       const p = v.pos(), d = Math.hypot(p.x - walker.pos.x, p.z - walker.pos.z);
       if (d < v.reach && d < bd) { bd = d; best = v; }
     }
@@ -347,7 +374,7 @@ async function boot() {
     // 停机位被地面载具占用时沿跑道向北错开。
     let z = home.z;
     for (let i=0;i<7;i++) {
-      if (!Object.entries(blockers).some(([id,b])=>id!==vehicle &&
+      if (!Object.entries(blockers).some(([id,b])=>id!==vehicle && b.active!==false &&
           Math.hypot(home.x-b.x,z-b.z)<b.r+blockers[vehicle].r)) break;
       z -= 18;
     }
@@ -605,6 +632,12 @@ async function boot() {
       if(e.code==='Escape') bag.toggle();
       return;
     }
+    if(e.code==='KeyN' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey &&
+       !worldMap.visible && !watching && (state==='walk'||state==='ready')) {
+      travel({name:'镜湖东北九街',x:SITE.metro.x+2*CITY_BLOCK,
+        z:SITE.metro.z-CITY_BLOCK,ang:-Math.PI/4,arrivalRadius:0});
+      return;
+    }
     // 用 e.code 判断按键位置：Shift 的 e.key 是 "Shift"、空格的 e.key 是 " "，不能直接当键名用
     const code = controlCode(e), k = KEYMAP[code];
     if(k==='descend' && state!=='suit') return;
@@ -630,13 +663,11 @@ async function boot() {
         if(!first || worldMap.visible || bag.visible || state==='jump') return;
         if(state==='walk') {
           if(wardrobe.current==='kestrel'){
-            const p=walker.pos;
-            if(grid.top(p.x,p.z,1.05,p.y+.04)>-Infinity){
+            if(!walker.beginSuit()){
               toast('上方有遮挡，请到空旷处起飞');
               return;
             }
             state='suit';
-            walker.vy=12;
             keys.brake=true;
             return;
           }
@@ -959,11 +990,12 @@ async function boot() {
       craft.yaw=yaw;
       craft.speed=craft.steer=0;
       craft.blocked=false;
-      Object.assign(blockers[id],spot);
       craft.sync(0,time);
     }
     else if (id === 'heli') { heli.pos.set(spot.x, heli.minHeight(spot.x, spot.z).ground, spot.z); heli.yaw = yaw; heli.speed = 0; heli.vy = 0; heli.steer = 0; heli.pitch = 0; heli.roll = 0; heli.landed = true; }
     else { const v = id === 'car' ? car : id === 'horse' ? horse : moto; v.pos.set(spot.x, grid.ground(spot.x, spot.z), spot.z); v.yaw = yaw; v.speed = 0; v.steer = 0; }
+    Object.assign(blockers[id],spot,{active:true});
+    if (summonOnly[id]) summonOnly[id].group.visible = true;
     bag.toggle();   // 关掉图鉴，直接看到载具出现在身边
     toast('已把' + it.name + '加载到身边，走过去按 F 驾驶');
   }
@@ -1033,12 +1065,9 @@ async function boot() {
     } else if(watching) {
       // 观测期间保留玩家和载具的位置，避免镜头移开时载具继续前行。
       $('launchStatus').textContent='镜湖发射场　'+launch.phase+'　·　Esc 返回';
-    } else if (state === 'ready') {   // 等待开始：镜头绕着人物缓缓转
-      orbit += dt * 0.22;
-      want.set(focus.x + Math.sin(orbit) * 30, focus.y + 9, focus.z + Math.cos(orbit) * 30);
-      follow.position.lerp(want, 1 - Math.exp(-dt * 3));
-      look.copy(focus); look.y += 2;
-      follow.lookAt(look);
+    } else if (state === 'ready') {
+      // 住宅街两旁紧邻房屋，开场镜头只沿街轻摆。
+      introCamera(follow);
     } else if (!vehicle) {
       // 一帧内可能完成起跳、开伞或着陆，按当前状态逐小步更新。
       for(let left=dt;left>1e-5;left-=1/40) {
@@ -1093,6 +1122,7 @@ async function boot() {
     else if(!lapse && !racketGame.active) view.update(dt,focusPos(),state==='chute'?4:vehicle==='horse'?3.7:vehicle==='ship'?3:vehicle==='plane'?0:2);
     weather.update(dt,time,camera,climateDt,climateTime,marine);
     places.bambooLeaves.update(camera.position);
+    places.updateBlossoms(camera.position);
     sandstorm.update(dt,time,camera);
     sky.update(camera, watching?launch.focus:focus, clockH, dt, time);
     metroNight.value=sky.night;
@@ -1111,10 +1141,51 @@ async function boot() {
     updateHud(dt,focus,beforeState);
   }
 
-  camera.position.set(walker.pos.x + Math.sin(orbit) * 30, walker.pos.y + 9, walker.pos.z + Math.cos(orbit) * 30);
-  camera.lookAt(walker.pos);
+  function introCamera(cam) {
+    const yaw = walker.yaw + Math.sin(time * 0.22) * 0.16;
+    cam.position.copy(walker.pos);
+    cam.position.x -= Math.sin(yaw) * walker.camDist;
+    cam.position.z -= Math.cos(yaw) * walker.camDist;
+    cam.position.y += walker.camH;
+    cam.lookAt(walker.pos.x + Math.sin(yaw)*4, walker.pos.y + 2.4, walker.pos.z + Math.cos(yaw)*4);
+  }
+  introCamera(camera);
   follow.position.copy(camera.position);
   follow.quaternion.copy(camera.quaternion);
+  // 在加载页预绘主街和园林，避免进入新区时集中上传细部网格。
+  const islandFilm=createIslandFilm(renderer,camera);
+  // 小裁剪区保留正常的视锥和着色器，原相机、位置、时间与天气保持不变。
+  if(renderer.setScissorTest) {
+    const probe=camera.clone(),city=SITE.metro;
+    const rect=renderer.getScissor(new THREE.Vector4());
+    const scissor=renderer.getScissorTest();
+    const visible=glow.visible;
+    try {
+      renderer.setScissor(0,0,8,8);
+      renderer.setScissorTest(true);
+      glow.visible=true;
+      for(const [stage,site,x,z] of [[97,city,0,360],[98,city,-360,0],
+          [99,SITE.garden,0,245],[99,SITE.japan,0,195],[99,SITE.japan,-56,-165]]) {
+        await progress(stage,'预加载'+site.name);
+        probe.position.set(site.x+x,site.h+(site===city?96:58),site.z+z);
+        probe.lookAt(site.x,site.h+(site===city?80:18),site.z);
+        // 祈年殿和近景树木按视距切换，预热时也要选到实际使用的模型。
+        if(site!==city){
+          qiniandian.update(probe.position);
+          trees.update(probe.position,grid);
+        }
+        islandFilm.begin(probe,true);
+        renderer.render(scene,probe);
+        islandFilm.finish();
+      }
+    } finally {
+      renderer.setScissor(rect);
+      renderer.setScissorTest(scissor);
+      glow.visible=visible;
+      qiniandian.update(follow.position);
+      trees.update(camera.position,grid);
+    }
+  }
   await progress(100,'世界已就绪');
   loading.classList.add('hidden');
   $('start').classList.remove('hidden');
@@ -1138,13 +1209,16 @@ async function boot() {
     }
     trees.update(camera.position,grid);
     qiniandian.update(camera.position);
+    islandFilm.begin();
     renderer.render(scene, camera);
+    islandFilm.finish();
     boostView.draw(renderer);
   });
 }
 
 // 先让“正在生成世界”显示出来，再开始搭建
 window.addEventListener('load', () => {
+  if(!document.getElementById('loadingBar')) return; // 保留最先出现的脚本错误
   boot().catch(error=>{
     console.error(error);
     document.getElementById('loading').textContent='加载失败：'+error.message;

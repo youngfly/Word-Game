@@ -3,7 +3,7 @@
 
 function buildPlane(scene) {
   const Y = col(0xffc533), Y_D = col(0xe0a820), R = col(0xf2543d), R_D = col(0xc93a25), W = col(0xfff6e5), D = col(0x3b3f4a), G = col(0x9adcf5), G_D = col(0x5fb4d8), METAL = col(0xd9d4c8);
-  const b = new GeoBuilder().at(0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0);
   // 机身与收窄的机尾
   b.add(new THREE.CapsuleGeometry(1.15, 4.0, 5, 12).rotateX(Math.PI / 2), Y);
   b.add(new THREE.ConeGeometry(1.13, 3.0, 12).rotateX(-Math.PI / 2), Y, b.xf(0, 0, -3.7));
@@ -63,16 +63,16 @@ function buildPlane(scene) {
   b.cyl(0.08, 0.08, 0.7, 0, -1.2, -4.3, D, 6);                   // 尾轮支柱
 
   // 螺旋桨（单独一个网格，方便旋转）
-  const pb = new GeoBuilder().at(0, 0, 0);
+  const pb = new CurvedBuilder().at(0, 0, 0);
   pb.box(0.4, 3.8, 0.14, 0, -1.9, 0, D);
   pb.box(0.42, 0.5, 0.16, 0, 1.4, 0, Y).box(0.42, 0.5, 0.16, 0, -1.9, 0, Y);
   pb.cyl(0.3, 0.3, 0.3, 0, -0.15, 0, METAL, 10);
 
   const group = new THREE.Group();
   group.rotation.order = 'YXZ';
-  const prop = pb.mesh(MAT);
+  const prop = pb.mesh(PAINT_MAT);
   prop.position.set(0, 0, 3.75);
-  group.add(b.mesh(MAT), prop);
+  group.add(b.mesh(PAINT_MAT), prop);
   scene.add(group);
   return { group, prop };
 }

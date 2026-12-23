@@ -40,7 +40,7 @@ class RockCarver extends GeoBuilder {
 
 // 程序砂岩。粗粒、横向沉积纹、崖面风化与雕像表面共享同一组空间坐标。
 function nubianMaterial(limestone=false,grainScale=1) {
-  const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});
+  const mat=new THREE.MeshStandardMaterial({roughness:.86,side:THREE.DoubleSide,vertexColors:true});
   mat.customProgramCacheKey=()=>limestone?'giza-limestone':'nubian-rock';
   mat.onBeforeCompile=shader=>{
     shader.uniforms.grainScale={value:grainScale};

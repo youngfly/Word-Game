@@ -223,6 +223,16 @@ function placeVilla(b,x,z,a,w,depth,style,yard=0,city=false) {
     high=Math.max(high,h);
   }
   const y=high+.12,bottom=low-.51;
+  if(city && b.cityKit){
+    const f=b.cityKit.facade(x,y,z,a);
+    for(const side of [-1,1]){
+      const u=side*w*.315;
+      f.box(w*.28,.14,.82,u,5.88,door+.42,col(0x384c54));
+      for(const k of [-1,1]) f.box(.09,.47,.49,u+k*w*.105,5.43,door+.28,P.woodD);
+      f.box(.42,1.23,.28,side*1.68,2.02,door+.18,P.woodD);
+      f.box(.3,.84,.21,side*1.68,2.22,door+.4,P.lamp);
+    }
+  }
   b.villas??=new Map();
   if(!b.villas.has(key)) {
     const geo=villaGeometry(style,city);
@@ -277,7 +287,7 @@ function placeVilla(b,x,z,a,w,depth,style,yard=0,city=false) {
 
 function addVillas(b,scene) {
   for(const [style,{items,geo}] of b.villas) {
-    const mesh=new THREE.InstancedMesh(geo,MAT,items.length);
+    const mesh=new THREE.InstancedMesh(geo,style>=VILLA_NAMES.length?metroPanes('villa'):MAT,items.length);
     const bounds=new THREE.Box3(),p=new THREE.Vector3();
     items.forEach((m,i)=>{mesh.setMatrixAt(i,m);bounds.expandByPoint(p.setFromMatrixPosition(m));});
     geo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());

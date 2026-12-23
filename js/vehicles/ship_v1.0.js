@@ -9,7 +9,7 @@ function buildShipModel(scene) {
   const HULL = col(0xf25f4c), HULL_D = col(0xc9432f), HULL_L = col(0xf9836b), DECK = col(0xf2d9a8), DECK_D = col(0xd9b882);
   const CABIN = col(0xfffaf0), CABIN_D = col(0xe8dcc0), ROOF = col(0x3c5a86), WIN = col(0x8fd8f5), GOLD = col(0xffc93c);
   const RAIL = col(0xfffaf0), DARK = col(0x3a3a40), WOOD = col(0x9c6b43);
-  const b = new GeoBuilder().at(0, 0, 0, 0);
+  const b = new CurvedBuilder().at(0, 0, 0, 0);
   // 船身（局部 z 从 -7 到 4），y = 0 是水线
   b.box(5.6, 2.6, 11, 0, -1.2, -1.5, HULL);
   b.add(new THREE.ConeGeometry(3.96, 5, 4).rotateY(Math.PI / 4), HULL, b.xf(0, 0.1, 6.5, 0, Math.PI / 2, 0, 1, 1, 0.464));   // 船头
@@ -75,7 +75,7 @@ function buildShipModel(scene) {
   b.box(1.2, 0.2, 0.2, 0, 1.9, 6.6, DARK);
   for (const sx of [-1, 1]) b.box(0.1, 0.7, 0.1, sx * 1.0, 1.2, 5.0, DARK);   // 锚链
   b.box(0.3, 0.5, 0.1, 0, 1.0, 8.6, DARK);                               // 船头锚
-  group.add(b.mesh(MAT));
+  group.add(b.mesh(PAINT_MAT));
   scene.add(group);
   return { group };
 }

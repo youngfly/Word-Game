@@ -1,6 +1,217 @@
 /* 镜湖新城。街坊以十字路口为原点，局部坐标和地图共用街距。 */
 'use strict';
 const metroNight={value:0};
+// 同一张俯视高度图供窗玻璃和湿地面查询。两米一格，G 保存建筑的冷暖倾向。
+const metroEnvironment={value:null};
+const metroOrigin={value:new THREE.Vector3()};
+function metroSkyline(s){
+  metroOrigin.value.set(s.x,s.h,s.z);
+  const size=1024, pixels=new Uint8Array(size*size*4);
+  const map=new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat);
+  map.magFilter=map.minFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  metroEnvironment.value=map;
+  function record(x,z,w,d,top,warm=.35,a=0){
+    const c=Math.cos(a),sn=Math.sin(a),r=Math.hypot(w,d)*.5;
+    const h=Math.min(255,Math.round(Math.sqrt(Math.max(0,top+32))*8));
+    for(let j=Math.floor((z-r)/2);j<=(z+r)/2;j++)
+      for(let i=Math.floor((x-r)/2);i<=(x+r)/2;i++){
+        const u=i*2+1-x,v=j*2+1-z;
+        if(Math.abs(c*u-sn*v)>w/2 || Math.abs(sn*u+c*v)>d/2) continue;
+        const k=((j+512)*size+i+512)*4;
+        if(pixels[k]>=h) continue;
+        pixels[k]=h;
+        pixels[k+1]=Math.round(warm*255);
+      }
+  }
+  for(const t of CITY_TOWERS){
+    record(t.x-s.x,t.z-s.z,34,34,t.clear*.29,.56);
+    record(t.x-s.x,t.z-s.z,14,14,t.clear*.81,.56);
+  }
+  for(const lot of METRO_FRINGE.lots){
+    if(lot.kind!=='house' && lot.kind!=='shop') continue;
+    const height=lot.kind==='shop'?9+7*(lot.floors-1):lot.floors*6+2;
+    record(lot.x-s.x,lot.z-s.z,lot.w,lot.depth,getHeight(lot.x,lot.z)-s.h+height,.73,lot.a);
+  }
+  return record;
+}
+
+const metroReflection=`
+  uniform sampler2D cityHeights;
+  uniform vec3 cityOrigin;
+  // 以世界坐标追踪城市轮廓。使用连续的遮挡权重，飞行时避免硬切换采样点。
+  vec3 cityReflection(vec3 pos,vec3 ray,vec3 sky,float night,float sunset){
+    float hit=0.,warm=0.,range=0.;
+    vec3 stepRay=ray/max(.16,length(ray.xz));
+    for(int i=0;i<14;i++){
+      float t=6.+float(i)*(5.+float(i)*.65);
+      vec3 q=pos+stepRay*t;
+      vec2 env=texture2D(cityHeights,q.xz/2048.+.5).rg;
+      float h=env.r*31.875;
+      float weight=smoothstep(-2.,3.+t*.045,h*h-32.-q.y)*smoothstep(.04,.19,env.r);
+      float add=weight*(1.-hit);
+      warm+=env.g*add;
+      range+=t*add;
+      hit+=add;
+    }
+    vec3 facade=mix(vec3(.047,.105,.185),vec3(.29,.20,.15),warm);
+    facade+=sunset*vec3(.24,.072,.016)*(.32+warm);
+    float floorY=(pos.y+range*stepRay.y)/7.5;
+    float rows=1.-smoothstep(.22,.44,abs(fract(floorY)-.5));
+    rows*=1.-smoothstep(65.,160.,range);
+    vec2 reflectedWall=pos.xz+range*stepRay.xz;
+    float bay=dot(reflectedWall,vec2(.29,.29));
+    float opening=1.-smoothstep(.25,.48,abs(fract(bay)-.5));
+    rows*=.32+.68*opening;
+    facade*=.76+.24*rows;
+    facade=mix(facade,vec3(.009,.019,.042)+vec3(.063,.036,.014)*rows,night);
+    return mix(sky,facade,hit*(.9-.002*range));
+  }
+`;
+function studioFrames(s,scene) {
+  const batches=new Map(),ink=col(0x293c52),pearl=col(0xddd3bc),copper=col(0xc58c59);
+  // 每 3×3 街区共享单位立方体；只保存窗框变换和颜色，分区视锥裁剪。
+  function section(x,z,w,d,lo,hi) {
+    const home=Math.max(Math.abs(x),Math.abs(z))>3*CITY_BLOCK;
+    const base=home ? .38 : 9.36, pitch=home?7:7.5;
+    const bottom=Math.max(base,lo)+.12, height=hi-bottom-.12;
+    if(height<=0) return;
+    const key=Math.floor(x/(3*CITY_BLOCK))+','+Math.floor(z/(3*CITY_BLOCK));
+    if(!batches.has(key)) batches.set(key,[]);
+    const items=batches.get(key);
+    // 与幕墙着色器共用 3.3 米窗格。合并连续竖框，避免每扇窗单独提交。
+    for(let side=0;side<4;side++){
+      const span=side%2?d:w,face=(side%2?w:d)/2;
+      const offset=[x,-z,-x,z][side];
+      const a=side*Math.PI/2,c=Math.cos(a),sn=Math.sin(a);
+      function bar(width,h,depth,u,y,v,color) {
+        const m=new THREE.Matrix4().makeRotationY(a);
+        m.scale(new THREE.Vector3(width,h,depth)).setPosition(x+u*c+v*sn,y+h/2,z+v*c-u*sn);
+        items.push({m,color});
+      }
+      for(let k=Math.ceil((offset-span/2+.25)/3.3);k*3.3<offset+span/2-.25;k++){
+        const u=k*3.3-offset;
+        bar(.15,height,.27,u,bottom,face+.095,ink);
+        if(k%3===0) bar(.105,height,.13,u,bottom,face+.26,home?pearl:copper);
+      }
+      for(let y=base+Math.ceil((bottom-base)/pitch)*pitch;y<hi-.12;y+=pitch) {
+        bar(span+.24,.19,.44,0,y-.09,face+.14,ink);
+        bar(span+.26,.10,.46,0,y+.10,face+.15,home?pearl:copper);
+      }
+    }
+  }
+  function finish() {
+    const group=new THREE.Group(),material=new THREE.MeshLambertMaterial();
+    group.name='镜湖 · 全城窗框';
+    group.position.set(s.x,s.h,s.z);
+    const unit=new THREE.Box3(new THREE.Vector3(-.5,-.5,-.5),new THREE.Vector3(.5,.5,.5));
+    for(const [key,items] of batches) {
+      const geo=new THREE.BoxGeometry(),bounds=new THREE.Box3(),box=new THREE.Box3();
+      const mesh=new THREE.InstancedMesh(geo,material,items.length);
+      items.forEach(({m,color},i)=>{
+        mesh.setMatrixAt(i,m);
+        mesh.setColorAt(i,color);
+        bounds.union(box.copy(unit).applyMatrix4(m));
+      });
+      geo.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+      mesh.frustumCulled=mesh.receiveShadow=true;
+      mesh.name='窗框 '+key;
+      group.add(mesh);
+    }
+    batches.clear();
+    scene.add(group);
+  }
+  return {section,finish};
+}
+
+// 以窗格为单位计算边框覆盖率。边框、窗帘和室内灯先于整扇窗淡出。
+const studioWash=`
+  vec3 eye=inverseTransformDirection(normalize(cityEye),viewMatrix);
+  vec3 wall=normalize(facadeNormal);
+  vec3 ray=reflect(-eye,wall);
+  float facing=max(.18,dot(eye,wall));
+  float sunSide=smoothstep(-.22,.68,dot(wall,studioSun));
+  float dusk=(1.-smoothstep(.05,.58,abs(studioSun.y)))*(1.-cityNight);
+  float dist=length(cityEye);
+  float pixel=max(footprint.x,footprint.y);
+  float detail=(1.-smoothstep(.04,.19,pixel))*(1.-smoothstep(90.,270.,dist));
+  vec2 aa=clamp(footprint*.65,vec2(.002),vec2(.18));
+  vec2 halfPane=mix(vec2(.45,.385),vec2(.375,.325),max(masonry,float(residential)));
+  vec2 cover=1.-smoothstep(halfPane-aa,halfPane+aa,pane);
+  float mask=fittedPane?1.:cover.x*cover.y;
+  vec2 edge=halfPane-pane;
+  float bevel=fittedPane?1.:smoothstep(.0,.032+aa.x,min(edge.x,edge.y));
+  vec2 st=fract(uv)-.5;
+  vec2 bars=1.-smoothstep(vec2(.009)-aa,vec2(.013)+aa,abs(st-vec2(-.19,.23)));
+  float frame=fittedPane?0.:max(bars.x,bars.y)*detail;
+  // 宽色块表现朝阳与背光面，光线随昼夜变化。
+  vec3 key=mix(vec3(.68,.81,1.08),vec3(1.12,1.01,.87),sunSide);
+  key*=mix(vec3(1.),vec3(1.32,.83,.65),sunSide*dusk);
+  vec3 paint=outgoingLight*key+vec3(.014,.019,.038)*(1.-sunSide);
+  float band=1.-smoothstep(.39-aa.y,.42+aa.y,pane.y);
+  paint*=mix(1.,.74+.26*band+.12*st.y,detail);
+  // 楼板下缘的软阴影，远处随窗格一起淡出。
+  paint*=1.-.26*detail*smoothstep(.28,.49,st.y);
+  // 用立面坐标绘制错缝陶砖或预制墙板，按像素覆盖率淡出远端细缝。
+  if(!fittedPane && mask<1. && detail>.01){
+    vec2 panels=uv*mix(vec2(2.,4.),vec2(6.,27.),masonry);
+    panels.x+=.5*masonry*mod(floor(panels.y),2.);
+    vec2 seam=abs(fract(panels+.5)-.5);
+    float width=max(footprint.x*6.,footprint.y*27.);
+    float grout=1.-smoothstep(.009,.032+width*.32,min(seam.x,seam.y));
+    float tileTint=fract(dot(floor(panels),vec2(.317,.785)));
+    paint*=1.+detail*(1.-smoothstep(.13,.57,width))*(.105*(tileTint-.5)-.25*grout);
+  }
+  // 反射方向采样天空色及分层的城市剪影，避免为每栋楼渲染反射相机。
+  float horizon=smoothstep(-.16,.08,ray.y);
+  vec3 skyWash=mix(vec3(.23,.42,.56),studioSky,.55);
+  skyWash=mix(skyWash,vec3(.98,.45,.21),dusk*(1.-smoothstep(.0,.65,abs(ray.y))));
+  vec3 mirror=mix(vec3(.031,.076,.135),skyWash,horizon)*(.88+.12*ray.y);
+  mirror*=1.-.87*cityNight;
+  float glow=pow(max(0.,dot(ray,studioSun)),36.)*(1.-cityNight);
+  mirror+=vec3(1.,.72,.43)*glow*.58;
+  mirror+=vec3(.41,.14,.045)*dusk*horizon*sunSide*(1.-smoothstep(.0,.54,abs(ray.y)));
+  if(mask>.01 && dist<420. && ray.y<.96) {
+    vec3 hitPos=cameraPosition-cityOrigin-eye*dist;
+    vec3 nearby=cityReflection(hitPos+wall*1.8,ray,mirror,cityNight,dusk);
+    mirror=mix(mirror,nearby,1.-smoothstep(220.,420.,dist));
+  }
+  // 窗后第二平面随视角产生视差。窗帘留在玻璃内侧，后墙保持独立。
+  vec2 shift=vec2(dot(eye.xz,axis.yx),eye.y)/facing;
+  vec2 back=st-shift*vec2(.24,.13);
+  float inner=(1.-smoothstep(.34,.42,abs(back.x)))*(1.-smoothstep(.26,.34,abs(back.y)));
+  float curtain=smoothstep(.20+.14*room,.24+.14*room,abs(st.x-.04*shift.x))*step(.43,room);
+  float blindY=.31-.53*fract(room*7.);
+  float shadeCloth=step(.71,room)*smoothstep(blindY-aa.y,blindY+aa.y,st.y);
+  float lightOn=step(.575,room);
+  vec3 lamp=mix(vec3(1.,.55,.23),vec3(.59,.81,1.),smoothstep(.66,.87,seed));
+  float shade=.72+.28*inner+.13*st.y-.26*curtain;
+  vec3 roomColor=vec3(.026,.052,.086)+lamp*lightOn*cityNight;
+  roomColor+=vec3(.09,.11,.13)*inner*detail*(1.-cityNight);
+  // 靠窗的桌面、后墙隔断与顶灯分处不同深度。
+  vec2 front=st-shift*vec2(.095,.05);
+  float desk=(1.-smoothstep(-.17-aa.y,-.15+aa.y,front.y))*
+    (1.-smoothstep(.21-aa.x,.23+aa.x,abs(front.x+.22-.44*room)));
+  float divider=1.-smoothstep(.008,.024+aa.x,abs(back.x+.19-.38*seed));
+  float fixture=(1.-smoothstep(.008,.023+aa.y,abs(back.y-.21)))*
+    (1.-smoothstep(.12,.16+aa.x,abs(back.x)));
+  roomColor*=1.-detail*max(.69*desk,.36*divider);
+  roomColor+=lamp*lightOn*fixture*detail*(.38+.56*cityNight);
+  roomColor*=1.-.34*detail*smoothstep(.19,.36,st.y);
+  vec3 fabric=mix(vec3(.24,.32,.37),vec3(.67,.49,.29),seed);
+  roomColor=mix(roomColor,fabric*(1.-cityNight*.88)+lamp*lightOn*cityNight*.44,
+                detail*max(.48*curtain,.86*shadeCloth));
+  mirror*=mix(1.,.72+.35*room,resolved);
+  vec3 paneColor=mix(roomColor*mix(1.,shade,detail),mirror,
+    clamp(.61+.32*(1.-facing)-.52*lightOn*cityNight-.18*shadeCloth*detail,.08,.95));
+  // 自发光底色锁定在房间坐标上，避免视差遮挡将亮窗反复压成暗窗。
+  paneColor=mix(paneColor,max(paneColor,lamp*.64),lightOn*cityNight*detail);
+  paneColor*=mix(1.,.59+.41*bevel,detail);
+  paneColor=mix(paneColor,vec3(.024,.046,.078),.8*frame);
+  vec3 farPane=mix(vec3(.11,.21,.29),lamp*.31,cityNight);
+  vec3 average=fittedPane?farPane:mix(paint,farPane,4.*halfPane.x*halfPane.y);
+  outgoingLight=mix(average,mix(paint,paneColor,mask),clarity);
+`;
 // 入口统一朝南，图鉴落点设在门前的街道上。
 const METRO_PLACES=[
   [-1,-2,'hospital','镜湖医院','🏥','蓝绿色住院楼，急诊雨棚前停着救护车，屋顶有直升机坪。'],
@@ -14,18 +225,75 @@ const METRO_PLACES=[
 ].map(([i,j,id,name,icon,text])=>({i,j,id,name,icon,text,
   x:SITE.metro.x+(i+.5)*CITY_BLOCK,z:SITE.metro.z+(j+.5)*CITY_BLOCK,ang:0,arrivalRadius:32}));
 
+// 已有实体窗的建筑只替换玻璃着色，保留原有墙面、窗套、屋瓦和栏杆。
+// 纹理跟随建筑局部坐标，反射方向用世界法线，房间灯光按地块固定。
+const metroPaneMaterials=new Map();
+function metroPanes(kind) {
+  if(metroPaneMaterials.has(kind)) return metroPaneMaterials.get(kind);
+  const [first,second,width,height,base]={
+    villa:[0x39647a,0x7fadc0,3.45,4,0],
+    shop:[0x527686,0x527686,4,7,1],
+    civic:[0x316680,0x73afbd,3.15,7.5,1.5],
+    burj:[0x47829f,0x28536d,3.3,7.5,0],
+    tower:[0x325369,0x577b8b,3.3,5,0]
+  }[kind];
+  const mat=islandFinish('masonry'),baseCompile=mat.onBeforeCompile;
+  mat.name='镜湖窗面 · '+kind;
+  mat.onBeforeCompile=shader=>{
+    baseCompile(shader);
+    Object.assign(shader.uniforms,{paneA:{value:col(first)},paneB:{value:col(second)},
+      cityNight:metroNight,studioSun:waterLight,studioSky:waterSky});
+    const vary='varying vec4 paneData;\n';
+    shader.vertexShader=vary+'uniform vec3 paneA,paneB;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+      float building=0.;
+      #ifdef USE_INSTANCING
+        building=dot(instanceMatrix[3].xz,vec2(.47,.83));
+      #endif
+      float along=abs(normal.x)>abs(normal.z)?position.z:position.x;
+      paneData=vec4(along,position.y,floor(building+.5),max(matchesTint(paneA),matchesTint(paneB)));`);
+    Object.assign(shader.uniforms,{cityHeights:metroEnvironment,cityOrigin:metroOrigin});
+    shader.fragmentShader=metroReflection+vary+'uniform float cityNight; uniform vec3 studioSun,studioSky;\n'+
+      shader.fragmentShader.replace('#include <output_fragment>',`
+        if(paneData.w>.5) {
+          vec3 cityEye=vViewPosition;
+          // 使用玻璃几何法线，隔离墙面凹凸对反射的扰动。
+          vec3 facadeNormal=inverseTransformDirection(normalize(vNormal),viewMatrix);
+          const bool fittedPane=${kind==='villa'||kind==='shop'||kind==='civic'};
+          vec2 axis=abs(facadeNormal.xz);
+          vec2 uv=(paneData.xy-vec2(0.,${base.toFixed(2)}))/vec2(${width.toFixed(2)},${height.toFixed(2)});
+          vec2 pane=abs(fract(uv)-.5);
+          vec2 footprint=fwidth(uv);
+          float resolved=1.-smoothstep(.25,1.,max(footprint.x,footprint.y));
+          float clarity=resolved*(1.-smoothstep(460.,1550.,length(cityEye)));
+          float seed=fract(sin(floor(paneData.z+.5)+.72)*316.16);
+          float room=fract(sin(dot(floor(uv),vec2(17.4,82.93))+floor(paneData.z+.5))*1571.37);
+          float masonry=0.;
+          bool residential=false;
+          ${studioWash}
+        }
+        #include <output_fragment>`);
+  };
+  metroPaneMaterials.set(kind,mat);
+  return mat;
+}
+
 // 每个立面用世界坐标分格，在远处逐渐隐去窗框，避免为每扇窗生成网格。
 function metroFacade() {
-  const mat=new THREE.MeshLambertMaterial({vertexColors:true});
+  const mat=new THREE.MeshStandardMaterial({roughness:.86,vertexColors:true});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.cityNight=metroNight;
+    Object.assign(shader.uniforms,{
+      studioSun:typeof waterLight==='undefined'?{value:new THREE.Vector3(0,1,0)}:waterLight,
+      studioSky:typeof waterSky==='undefined'?{value:new THREE.Color(0xabcde0)}:waterSky});
     // 在顶点上量化墙面坐标，片元中恢复整数。避免插值误差被房间的随机函数放大。
     const varyings='varying vec3 facadePos,facadeNormal,cityEye; varying float wallKey;\n';
     shader.vertexShader=varyings+shader.vertexShader.replace(
       '#include <project_vertex>', `#include <project_vertex>
       facadePos=position;facadeNormal=normal;cityEye=-mvPosition.xyz;
       wallKey=floor(dot(position.xz,abs(normal.xz))*64.+.5);`);
-    shader.fragmentShader=varyings+'uniform float cityNight;\n'+shader.fragmentShader.replace(
+    Object.assign(shader.uniforms,{cityHeights:metroEnvironment,cityOrigin:metroOrigin});
+    shader.fragmentShader=metroReflection+varyings+'uniform float cityNight; uniform vec3 studioSun,studioSky;\n'+shader.fragmentShader.replace(
       '#include <output_fragment>',`
       if(abs(facadeNormal.y)<.5) {
         vec2 axis=abs(facadeNormal.xz);
@@ -48,27 +316,9 @@ function metroFacade() {
         vec2 footprint=fwidth(uv);
         float resolved=1.-smoothstep(.25,1.,max(footprint.x,footprint.y));
         clarity*=resolved;
-        float glass=(1.-smoothstep(.441-.14*masonry,.48-.14*masonry,pane.x))
-                   *(1.-smoothstep(.336-.06*masonry,.38-.06*masonry,pane.y));
-        vec3 viewRay=normalize(cityEye);
-        float sky=.5+.5*sin(plane*.57+across*.057+viewRay.x*3.+viewRay.y*4.);
-        vec3 tint=mix(vec3(.045,.125,.19),vec3(.34,.61,.77),sky*.62+seed*.28);
-        vec3 windowLight=mix(outgoingLight,tint*(1.-cityNight*.94),.76);
         float room=fract(sin(dot(floor(uv),vec2(17.4,82.93))+plane)*1571.37);
-        vec2 localPane=fract(uv);
-        float closeUp=1.-smoothstep(52.,310.,length(cityEye));
-        float blind=step(.61,room)*smoothstep(.19+.68*fract(room*14.),.24+.68*fract(room*14.),localPane.y);
-        windowLight*=.77+.31*room;
-        windowLight=mix(windowLight,vec3(.46,.48,.47)*(.84+.14*cos(localPane.y*96.))*(1.-.78*cityNight),closeUp*.75*blind);
-        windowLight+=vec3(.07,.1,.12)*closeUp*smoothstep(.29,.35,pane.y)*(1.-cityNight);
-        vec2 brick=vec2(across*1.64,facadePos.y*3.7);
-        brick.x+=.5*mod(floor(brick.y),2.);
-        vec2 line=abs(fract(brick)-.5);
-        outgoingLight*=1.-.26*masonry*(1.-smoothstep(25.,95.,length(cityEye)))*smoothstep(.4,.49,max(line.x,line.y));
-        // 远处或斜视时，亚像素窗格逐渐过渡到平均亮度。
-        float lit=mix(.4,smoothstep(.57,.63,room),resolved)*cityNight;
-        windowLight+=mix(vec3(1.,.56,.19),vec3(.56,.82,1.),seed)*lit;
-        outgoingLight=mix(outgoingLight,windowLight,mix(.61-.29*masonry,glass,clarity));
+        const bool fittedPane=false;
+        ${studioWash}
       }
       #include <output_fragment>`);
   };
@@ -122,12 +372,46 @@ function streetLettering(scene,s,labels,name) {
 }
 
 // 路面分块、补缝和沥青颗粒直接在片元中生成，沿街区边缘保留排水沟。
-function metroPavement(scene,s) {
+// 每米一格，按建模坐标烘焙墙脚遮蔽、路灯和沿街商铺的漫反射范围。
+function metroIrradiance() {
+  const size=1024, data=new Uint8Array(size*size*4);
+  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+  texture.magFilter=texture.minFilter=THREE.LinearFilter;
+  texture.needsUpdate=true;
+  function stamp(x,z,w,d,r,channel) {
+    x+=size/2; z+=size/2;
+    for(let j=Math.max(0,Math.floor(z-d/2-r));j<Math.min(size,z+d/2+r);j++){
+      const dz=Math.max(0,Math.abs(j+.5-z)-d/2);
+      for(let i=Math.max(0,Math.floor(x-w/2-r));i<Math.min(size,x+w/2+r);i++){
+        const dx=Math.max(0,Math.abs(i+.5-x)-w/2);
+        const t=Math.max(0,1-(dx*dx+dz*dz)/(r*r)), k=4*(j*size+i)+channel;
+        data[k]=Math.max(data[k],Math.round(255*t*t*t));
+      }
+    }
+  }
+  return {texture,
+    building(x,z,w,d,shop=false){
+      stamp(x,z,w,d,5,0);
+      if(shop) stamp(x,z,w,d,9,2);
+    },
+    lamp(x,z){stamp(x,z,0,0,15,1);stamp(x,z,0,0,1.7,3);},
+    tree(x,z){stamp(x,z,0,0,3.6,3);}
+  };
+}
+
+function metroPavement(scene,s,bake) {
   const mat=new THREE.MeshLambertMaterial({polygonOffset:true,polygonOffsetFactor:-.003,polygonOffsetUnits:-1});
   mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{streetBake:{value:bake.texture},streetNight:metroNight,
+      streetRain:WIND.rain,streetSky:waterSky});
     shader.vertexShader='varying vec3 street; varying vec3 roadView;\n'+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nstreet=position;roadView=mvPosition.xyz;');
-    shader.fragmentShader='varying vec3 street; varying vec3 roadView;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    Object.assign(shader.uniforms,{cityHeights:metroEnvironment,cityOrigin:metroOrigin});
+    shader.fragmentShader=metroReflection+`uniform sampler2D streetBake;
+      uniform float streetNight,streetRain;
+      uniform vec3 streetSky;
+      varying vec3 street,roadView;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 p=street.xz;
       vec2 lane=abs(mod(p+36.,72.)-36.);
@@ -135,12 +419,13 @@ function metroPavement(scene,s) {
       float dist=length(roadView);
       float grain=fract(52.982*fract(dot(floor(p*18.),vec2(.0671,.00584))))-.5;
       float nearMix=1.-smoothstep(22.,94.,dist);
+      grain*=.12;
       if(street.y>.2) {
         vec2 tile=p/1.8;
         vec2 seam=abs(fract(tile+.5)-.5);
         float slab=fract(sin(dot(floor(tile),vec2(5.48,71.4)))*813.);
         vec3 paving=vec3(.456,.466,.465)*(.94+.12*slab+.12*grain*nearMix);
-        float joints=1.-smoothstep(.001,.019,min(seam.x,seam.y));
+        float joints=1.-smoothstep(.001,.019+min(.07,length(fwidth(tile))*.45),min(seam.x,seam.y));
         paving*=1.-.39*joints*(1.-smoothstep(32.,128.,dist));
         if(curb<9.38) paving*=.77;
         if(abs(curb-10.35)<.21) paving=vec3(.77,.48,.11)*(.88+.12*sin(49.*(p.x+p.y))*nearMix);
@@ -165,7 +450,22 @@ function metroPavement(scene,s) {
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.91,.54,.11),yellow*visible);
         }
         diffuseColor.rgb=mix(diffuseColor.rgb,stripe,crosswalk*(.48+.52*visible));
-      }`);
+      }
+      diffuseColor.rgb*=vec3(.83,.92,1.08)*(.86+.14*smoothstep(8.,16.,curb));`)
+    .replace('#include <output_fragment>',`
+      vec4 baked=texture2D(streetBake,p/1024.+.5);
+      outgoingLight*=1.-.49*max(baked.r,baked.a);
+      vec3 spill=baked.g*vec3(.98,.62,.26)+baked.b*vec3(.66,.31,.12);
+      outgoingLight+=spill*streetNight*(.055+.62*diffuseColor.rgb);
+      if(streetRain>.001) {
+        vec3 viewDir=inverseTransformDirection(normalize(roadView),viewMatrix);
+        float grazing=pow(1.-abs(viewDir.y),3.);
+        float ripple=.84+.09*sin(p.x*2.1+p.y*4.)+.07*sin(p.x*5.-p.y);
+        vec3 reflectedSky=cityReflection(street,vec3(viewDir.x,-viewDir.y,viewDir.z),streetSky,streetNight,0.);
+        vec3 sheen=reflectedSky*.32*(1.-baked.r)+spill*streetNight*.38;
+        outgoingLight=outgoingLight*(1.-.23*streetRain)+sheen*streetRain*ripple*grazing;
+      }
+      #include <output_fragment>`);
   };
   const geo=new GeoBuilder();
   function ground(x,z,y,r) {
@@ -394,7 +694,7 @@ function metroCafe(b,s,x,z,signs) {
 }
 
 // 外围采用独立随机序列，中心城区原有店铺、楼高和树木位置保持不变。
-function cityOuterBlocks(b,s,glass,trim) {
+function cityOuterBlocks(b,s,glass,trim,frames,bake) {
   const random=mulberry32(7309);
   const colors=[0xba6748,0xe6ceb0,0x6796ad,0x48677e,0x76a3a4,0xe2dad0].map(col);
   const rim=col(0xe7ddcd),slate=col(0x354752),grass=col(0x759956);
@@ -402,15 +702,19 @@ function cityOuterBlocks(b,s,glass,trim) {
     const h=.38+7*Math.max(3,Math.round(levels));
     w=Math.min(w*1.09,w<20?20.4:42);
     d=Math.min(42,d*1.1);
+    bake.building(x,z,w,d);
+    bake.roof(x,z,w,d,h,c.r>c.b?.82:.15);
     glass.at(x,0,z);
     trim.at(x,0,z);
     const hit=b.collision.at(s.x+x,s.h,s.z+z);
     glass.box(w,h-.38,d,0,.38,0,c);
+    frames.section(x,z,w,d,.38,h);
     hit.box(w,h-.38,d,0,.38,0,c);
     trim.box(w+.6,.66,d+.6,0,7.16,0,rim);
     trim.box(w+.8,.91,d+.8,0,h,0,slate);
     if(h>77) {
       glass.box(w*.74,13.6,d*.78,0,h+.91,0,c);
+      frames.section(x,z,w*.74,d*.78,h+.91,h+14.51);
       hit.box(w*.74,13.6,d*.78,0,h+.91,0,c);
       trim.box(w*.74+.51,.64,d*.78+.51,0,h+14,0,rim);
     }
@@ -420,7 +724,35 @@ function cityOuterBlocks(b,s,glass,trim) {
     air.box(w+.8,.91,d+.8,0,h,0,slate);
     if(h>77) air.box(w*.74+.51,.64,d*.78+.51,0,h+14,0,rim);
     air.box(w*.37,2.7,d*.32,0,top,0,slate);
+    const facade=b.cityKit.facade;
+    const roof=facade(s.x+x,s.h+top,s.z+z);
+    roof.service(w*.37,2.7,d*.32);
+    roof.rooftop(h>77?w*.74:w,h>77?d*.78:d,b.flight.at(s.x+x,s.h+top,s.z+z));
+    air.at(s.x+x,s.h,s.z+z);
+    const style=Math.abs(Math.round(x*7+z*11+h))%6;
     for(const u of [-1,1]) {
+      const face=facade(s.x+x,s.h,s.z+z+u*d/2,u>0?0:Math.PI);
+      face.entry(w,style);
+      // 栏板和花槽收在挑台碰撞范围内，屋顶中间留给铠甲降落。
+      const count=w>28?2:1;
+      for(let j=0;j<count;j++){
+        const q=count===1?0:(j-.5)*w*.52;
+        const width=Math.min(w*.43,9.65);
+        for(let floor=1;floor*7+4<h;floor++){
+          const y=.38+floor*7;
+          if((floor+style)%4===0) continue;
+          face.box(width,.33,2.13,q,y,.99,rim);
+          face.box(width,.18,.2,q,y+1.93,1.96,slate);
+          face.box(width,.59,.16,q,y+.33,1.96,c);
+          for(let k=-3;k<=3;k++) face.box(.1,1.16,.13,q+k*(width-.22)/6,y+.86,1.96,slate);
+          for(const v of [-1,1]) face.box(.16,1.62,1.86,q+v*(width/2-.09),y+.33,1.04,rim);
+          if((style+floor+j)%3===0){
+            face.box(2.5,.54,.75,q+1.7,y+.34,1.33,col(0xae6445));
+            face.box(2.34,.56,.64,q+1.7,y+.86,1.33,col(0x527341));
+          }
+          air.box(width,2.12,2.13,u*q,y,u*(d/2+.99),slate);
+        }
+      }
       trim.box(5.5,5.1,.51,0,.39,u*d/2,slate);
       trim.box(7.6,.36,2.38,0,5.4,u*(d/2+1),c);
       for(const v of [-1,1]) {
@@ -446,7 +778,9 @@ function cityOuterBlocks(b,s,glass,trim) {
     } else apartment(x,z,32+random()*8,31+random()*9,levels*1.26,colors[type]);
     for(const u of [-1,1]) {
       b.plant('round',s.x+x+u*23,s.h+.38,s.z+z+u*15,.92,random()*6);
+      bake.tree(x+u*23,z+u*15);
       b.cyl(.12,.21,6,x+u*24,.38,z-u*23,slate,7);
+      bake.lamp(x+u*24,z-u*23);
       trim.at(x,0,z).box(.66,.5,.66,u*24,6.38,-u*23,rim);
       GLOW.at(s.x+x,s.h,s.z+z).box(.71,.55,.71,u*24,6.36,-u*23,P.white);
     }
@@ -464,9 +798,13 @@ function cityOuterBlocks(b,s,glass,trim) {
 }
 
 function buildMetro(b,s,scene) {
+  const kit=b.cityKit=cityCraft(scene);
+  const frames=studioFrames(s,scene);
   b.metroClocks=metroClocks(scene,s);
   const signs=cityLettering(scene,s);
-  metroPavement(scene,s);
+  const bake=metroIrradiance();
+  bake.roof=metroSkyline(s);
+  metroPavement(scene,s,bake);
   const rng=mulberry32(8116), step=CITY_BLOCK;
   const glass=new GeoBuilder(),trim=new GeoBuilder(), asphalt=col(0x424b57);
   const chalk=col(0xf6f1dc),steel=col(0x354052),brass=col(0xdca357),stone=col(0xd4ccb9);
@@ -474,7 +812,10 @@ function buildMetro(b,s,scene) {
   const lawn=col(0x72a454),walk=col(0xb2b3b0);
   b.at(s.x,s.h,s.z);
   b.box(CITY_EDGE*2,.32,CITY_EDGE*2,0,-.19,0,asphalt);
-  const tree=(x,z,k)=>b.plant('round',s.x+x,s.h+.37,s.z+z,k,rng()*6);
+  const tree=(x,z,k)=>{
+    bake.tree(x,z);
+    b.plant('round',s.x+x,s.h+.37,s.z+z,k,rng()*6);
+  };
   function tower(x,z,w,d,floors,type,spire) {
     const height=9.36+(floors-1)*7.5;
     const curved=x===108 && z===-36;
@@ -487,16 +828,45 @@ function buildMetro(b,s,scene) {
     trim.at(x,0,z);
     // 裙楼和塔身同步登记实心轮廓，顶部逐级退台。
     const volume=(width,depth,y,h,c)=>{
+      frames.section(x,z,width,depth,y,y+h);
       glass.box(width,h,depth,0,y,0,c);
       b.collision.at(s.x+x,s.h,s.z+z).box(width,h,depth,0,y,0,c);
       trim.box(width+.56,.54,depth+.56,0,y+h-.5,0,frame);
     };
     volume(w,d,.36,24,tint);
+    bake.building(x,z,w,d,true);
+    bake.roof(x,z,w,d,height,tint.r>tint.b?.84:.16);
+    const roof=kit.facade(s.x+x,s.h+height,s.z+z);
+    if(!curved && !spire){
+      if(type!==4) roof.service((w-3)*.41,4.7,(d-3)*.42);
+      roof.rooftop(w-3,d-3,b.flight.at(s.x+x,s.h+height,s.z+z));
+      b.flight.at(s.x+x,s.h,s.z+z);
+    }
     const tw=w-3,td=d-3;
     if(!curved) volume(tw,td,24.36,height-24.36,tint);
     const fine=b.detail(x,0,z);
     const shop=Math.abs(Math.round(x*3+z*7+height))%6;
     const awning=[0x21594e,0x914758,0x294465,0xaf5735,0x307b8c,0x473e47][shop];
+    for(const side of [-1,1]){
+      const face=kit.facade(s.x+x+side*w/2,s.h,s.z+z,side*Math.PI/2);
+      const id=(shop+(side>0?2:4))%6;
+      face.logo(0,6.02,.51,Math.min(11,d*.39),1.64,id);
+      for(const k of [-2,-1,1,2]){
+        face.boutique(k*d*.19,.92,.61,d*.158,3.9,id);
+        face.box(d*.18,.34,.16,k*d*.19,5.3,1.74,col(awning));
+      }
+      if(curved) continue;
+      // 幕墙竖向遮阳翼与层间检修带，沿侧面交替布置。
+      for(let k=-2;k<=2;k++){
+        const v=k*(d-3)*.161;
+        face.box(.24,height-24.5,.83,v,24.42,-.99,type===2?brass:steel);
+        face.box(.12,height-24.5,.12,v,24.42,-.53,type===4?brass:walk);
+      }
+      for(let y=31.86;y<height-1;y+=30){
+        face.box(d-2.8,.65,.76,0,y,-1.05,steel);
+        face.box(d-2.7,.11,.96,0,y+.64,-1.05,brass);
+      }
+    }
     for(const face of [-1,1]) {
       const f=d/2;
       const r=b.detail(x,0,z,face>0?0:Math.PI);
@@ -599,7 +969,16 @@ function buildMetro(b,s,scene) {
       // 街角店面与遮阳蓬。
       trim.box(.38,6.6,d-.8,side*w/2,.4,0,steel);
       for(let n=-2;n<=2;n++) {
-        trim.box(.16,4.5,d*.167,side*(w/2+.23),.76,n*d*.19,col(0x467282));
+        const cz=n*d*.19;
+        trim.box(.16,4.5,d*.167,side*(w/2+.23),.76,cz,col(0x316680));
+        const display=b.detail(x,0,z);
+        display.box(.52,.32,d*.178,side*(w/2+.36),.44,cz,stone);
+        display.box(.14,.11,d*.17,side*(w/2+.36),4.35,cz,brass);
+        for(const u of [-1,1]) {
+          display.box(.17,4.5,.11,side*(w/2+.36),.76,cz+u*d*.042,steel);
+          display.box(.13,1.05,.15,side*(w/2+.46),1.89,cz+u*d*.042,brass);
+        }
+        GLOW.at(s.x+x,s.h,s.z+z).box(.19,.08,d*.15,side*(w/2+1.52),5.46,cz,P.white);
         trim.box(1.85,.29,d*.18,side*(w/2+.84),5.54,n*d*.19,n%2?stone:brass);
       }
       if(type===4) for(let h=24.36;h<height-4;h+=15) {
@@ -644,6 +1023,7 @@ function buildMetro(b,s,scene) {
     for(const u of [-1,1]) {
       tree(x+u*23,z+u*13,.95);
       const a=x+u*24,c=z-u*24;
+      bake.lamp(a,z-u*27);
       b.cyl(.16,.28,7,a,.38,c,steel,8);
       trim.box(.35,.32,3.7,u*24,7.18,-u*25.8,steel);
       trim.box(.85,.34,1.56,u*24,6.9,-u*27,chalk);
@@ -704,7 +1084,7 @@ function buildMetro(b,s,scene) {
     }
     const place=METRO_PLACES.find(p=>p.i===i && p.j===j);
     if(place) {
-      metroPublicBuilding(b,trim,scene,place,s.h,signs);
+      metroPublicBuilding(b,trim,scene,place,s.h,signs,bake);
       b.at(s.x,s.h,s.z);
       continue;
     }
@@ -715,12 +1095,13 @@ function buildMetro(b,s,scene) {
       for(const u of [-1,1]) tower(x+u*10.8,z,19,32+4*rng(),7+Math.floor(rng()*8),u<0?4:2,false);
     } else tower(x,z,30+10*rng(),29+10*rng(),17+Math.floor(rng()*25),[0,1,3,5,6][Math.floor(rng()*5)],false);
   }
-  cityOuterBlocks(b,s,glass,trim);
+  cityOuterBlocks(b,s,glass,trim,frames,bake);
+  frames.finish();
   for(const t of CITY_TOWERS) buildCityLandmark(b,scene,t);
   b.at(s.x,s.h,s.z);
   b.metroClocks.update(9);
   signs.finish();
-  for(const [geo,mat,name] of [[glass,metroFacade(),'幕墙'],[trim,MAT,'建筑细部与街道']]) {
+  for(const [geo,mat,name] of [[glass,metroFacade(),'幕墙'],[trim,metroPanes('civic'),'建筑细部与街道']]) {
     const mesh=geo.mesh(mat);
     mesh.position.set(s.x,s.h,s.z);
     mesh.name=s.name+' · '+name;
@@ -728,7 +1109,7 @@ function buildMetro(b,s,scene) {
   }
 }
 
-function metroPublicBuilding(b,g,scene,p,h,signs) {
+function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
   b.at(p.x,h,p.z);
   g.at(p.x-SITE.metro.x,0,p.z-SITE.metro.z);
   const white=col(0xeeeade),steel=col(0x273746),glass=col(0x316680),sky=col(0x73afbd);
@@ -757,7 +1138,19 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
   const accent=({hospital:jade,school:brick,police:blue,fire:red,cinema:purple,bank:cream,library:jade,mall:gold})[p.id];
   // 外墙凸窗、压顶线脚与竖向分格。楼面通风设备置于女儿墙之后。
   function wing(x,z,w,d,n,color,band) {
+    bake.building(p.x-SITE.metro.x+x,p.z-SITE.metro.z+z,w,d);
     const top=9.38+7.5*(n-1);
+    for(const side of [-1,1]){
+      const face=b.cityKit.facade(p.x+x,h,p.z+z+side*d/2,side>0?0:Math.PI);
+      for(let j=1;j<n;j++){
+        const level=9.38+(j-1)*7.5;
+        face.box(w-.7,.21,.94,0,level+5.08,.43,band);
+        face.box(w-.7,.12,.18,0,level+5.3,.88,white);
+        for(let u=-w/2+2;u<w/2-1;u+=3.15)
+          face.box(.13,3.42,.42,u,level+1.56,.36,steel);
+      }
+    }
+    bake.roof(p.x-SITE.metro.x+x,p.z-SITE.metro.z+z,w,d,top,.54);
     const air=b.flight.at(p.x,h,p.z);
     air.box(w+.7,.55,d+.7,x,top,z,band);
     b.box(w,top-.38,d,x,.38,z,color);
@@ -819,7 +1212,7 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
     }
     b.box(w,1.17,2.56,x,.95,z,c);
     box(w-2.1,police?.94:1.92,2.48,x+.91,2.1,z,c);
-    box(1.84,1,2.47,x-w/2+1.13,2,z,glass);
+    box(1.84,1,2.47,x-w/2+1.13,2,z,col(0x30667f));
     box(2.12,.19,2.63,x-w/2+1.2,3,z,c);
     for(const side of [-1,1]) {
       const f=z+side*1.25;
@@ -830,7 +1223,7 @@ function metroPublicBuilding(b,g,scene,p,h,signs) {
       }
       if(fire) for(let j=0;j<3;j++) box(1.49,1.6,.16,x-.9+1.72*j,2.2,f,walkGrey);
       if(!police&&!fire) cross(x+1.2,3.05,f+side*.07,.35);
-      if(police) box(3.23,.66,.17,x+.54,2.21,f,glass);
+      if(police) box(3.23,.66,.17,x+.54,2.21,f,col(0x30667f));
       box(.68,.3,.6,x-w/2+1.33,3.18,z+side*.35,side>0?red:blue);
     }
     if(fire) {

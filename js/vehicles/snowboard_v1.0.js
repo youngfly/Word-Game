@@ -5,7 +5,8 @@
 const SKI_STARTS=SNOW_PEAKS.map((m,i)=>{
   const [d,yaw]=[[45,5],[135,1.88],[45,1.6]][i];
   const x=m.x+d*WORLD_SCALE*Math.sin(yaw),z=m.z+d*WORLD_SCALE*Math.cos(yaw);
-  return {id:'ski'+i,name:m.name+' · 雪坡',x,z,h:getHeight(x,z),yaw,ang:yaw-Math.PI,
+  // 首页分批生成地形，等地图实际读取落点时再查询海拔。
+  return {id:'ski'+i,name:m.name+' · 雪坡',x,z,get h(){return getHeight(x,z);},yaw,ang:yaw-Math.PI,
     r1:0,arrivalRadius:0};
 });
 
@@ -145,7 +146,7 @@ function buildAvalanche(scene,random=Math.random) {
 }
 
 function createSnowboard(scene,walker) {
-  const board=new THREE.Group(), g=new GeoBuilder();
+  const board=new THREE.Group(), g=new CurvedBuilder();
   const edge=col(0x173e57), top=col(0x17b7c6), bright=col(0xffac37);
   for(let i=-18;i<18;i++) {
     const point=(j,sign,dy=0)=>{
@@ -161,7 +162,7 @@ function createSnowboard(scene,walker) {
     g.bevel(.64,.1,.48,0,.13,s*.43,edge);
     g.bevel(.26,.27,.42,.04,.15,s*.43,bright);
   }
-  board.add(g.mesh(MAT));
+  board.add(g.mesh(PAINT_MAT));
   const rider=buildPerson(board);
   // 上身围绕髋部取得平衡，两只脚保持在固定器上。
   const chest=new THREE.Group();

@@ -7,6 +7,19 @@ function buildCityLandmark(b,scene,t) {
   b.box(126,.25,126,0,.13,0,pavement);
   const flight=b.flight.at(t.x,t.h,t.z),solid=b.collision.at(t.x,t.h,t.z);
   for(const r of [52,53,57]) g.add(new THREE.RingGeometry(r,r+.39,96),dark,g.xf(0,.405,0,0,-Math.PI/2));
+  if(b.cityKit){
+    // 地标广场放射状铜嵌线、灯带与方位刻度，不挤占通行空间。
+    for(let j=0;j<64;j++){
+      const a=j*Math.PI/32;
+      const f=b.cityKit.facade(t.x,t.h,t.z,a);
+      f.box(j%4?.16:.38,.03,j%4?1.33:3.25,0,.394,55,j%4?dark:P.gold);
+      if(j%4===0){
+        f.box(.12,.03,16,0,.396,43,col(0x987044));
+        f.box(3,.035,.53,0,.394,58,dark);
+        f.box(2.68,.038,.23,0,.433,58,P.lamp);
+      }
+    }
+  }
   for(const u of [-1,1]) for(const v of [-1,1]) {
     for(let j=0;j<4;j++) {
       const x=u*(15+11*j),z=v*59;
@@ -21,7 +34,9 @@ function buildCityLandmark(b,scene,t) {
   else if(t.id==='burj') cityBurj(g,solid,flight,t);
   else if(t.id==='orientalPearl') cityOrientalPearl(g,solid,flight,t);
   else cityIronTower(g,solid,flight,t);
-  const mesh=g.mesh(t.id==='orientalPearl'?pearlNightMaterial():MAT);
+  const material=t.id==='orientalPearl'?pearlNightMaterial():t.id==='liberty'?MAT:
+    metroPanes(t.id==='burj'?'burj':'tower');
+  const mesh=g.mesh(material);
   if(g.pearlZones) mesh.geometry.setAttribute('pearlZone',new THREE.Float32BufferAttribute(g.pearlZones,1));
   mesh.position.set(t.x,t.h,t.z);
   mesh.name='镜湖新城 · '+t.name;
@@ -87,6 +102,7 @@ function cityOrientalPearl(g,solid,flight,t) {
   g.cyl(20,21,9,0,.38,0,glass,64);
   mark(lobby,2);
   for(const y of [.4,5.16,9.2]) ring(21.35,y,.48,white);
+  for(const y of [6.98,7.56,8.14]) ring(21.22,y,.13,metal);
   for(let i=0;i<48;i++){
     const a=i*tau/48;
     g.cyl(.21,.28,9,20.67*Math.sin(a),.4,20.67*Math.cos(a),metal,8);
@@ -437,6 +453,8 @@ function cityBurj(g,solid,flight,t) {
         const base=y+k*h/floors;
         g.box(2*w+.48,.64,length,0,base,length/2,silver);
         g.cyl(w+.24,w+.24,.64,0,base,length,silver,20);
+        g.cyl(w+.28,w+.28,.16,0,base+.73,length,dark,24);
+        g.box(2*w+.53,.16,length,0,base+.73,length/2,dark);
       }
       for(const u of [-1,1]) for(let k=0;k<5;k++)
         g.box(.37,h,.4,u*w,y,length*(1-.15*k),silver);
