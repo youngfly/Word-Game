@@ -58,6 +58,22 @@ function tenshu(b, x, y, z, ry) {
   b.box(9, 5.6, 3, 0, 9.7, 17.2, WALL);                                     // 入口
   b.box(3.6, 4.2, 0.4, 0, 9.7, 18.8, P.dark);
   b.gable(11, 2.6, 4.4, 0, 15.3, 17.2, ROOF_D);
+  // 大手口的两扇包铁板门，门钉和乳金具压在横带上。
+  const gate=b.detail();
+  for(const side of [-1,1]){
+    gate.box(.39,5.59,.55,side*2,9.7,18.9,JPN.wood);
+    gate.box(.46,.79,.6,side*2,9.7,18.91,ROOF_D);
+    for(let j=0;j<6;j++)
+      gate.box(.28,4.13,.105,side*(.15+j*.3),9.71,19.02,j%2?P.woodD:JPN.wood);
+    for(const y of [10.04,11.33,12.84,13.54]){
+      gate.box(1.92,.17,.19,side*.99,y,19.1,ROOF_D);
+      for(const d of [.18,1.56]) gate.ball(.065,side*d,y+.085,19.21,JPN.gold,1,1,.55,0);
+    }
+    gate.add(new THREE.TorusGeometry(.18,.039,5,12),JPN.gold,gate.xf(side*.39,11.26,19.26));
+    beam(gate,[side*2,13.81,19.01],[side*2,14.8,20.05],.26,JPN.wood);
+  }
+  japanCanopy(gate,0,15.23,18.69,9.8,1.97,.38,ROOF);
+  gate.box(9.65,.31,.52,0,14.17,19.97,JPN.wood);
   // 层间瓦檐收在本层内，石垣和最上方的屋顶单独计高。
   const tiers = [[36,30],[31,26],[25,21],[19,16]];
   const rise=1.82,h=JPN.floorHeight-rise;
@@ -116,6 +132,15 @@ function tenshu(b, x, y, z, ry) {
         beam(f,[0,start+2.35,depth+4.22],[s*(span+.1),start-.06,depth+4.22],.11,WALL_D);
       }
       f.box(span*2+.5,.18,.36,0,start-.08,depth+4.01,ROOF_D);
+      // 白灰破风下的深色木框，悬鱼与金饰挂在脊檩正下方。
+      for(const side of [-1,1]){
+        for(let j=1;j<=4;j++){
+          const t=.43+j*.1;
+          f.box(.1,2.38*(1-t),.11,side*t*span,start,depth+3.9,ROOF_D);
+        }
+        beam(f,[0,start+1.49,depth+4.04],[side*span*.29,start+1.49,depth+4.04],.16,JPN.wood);
+      }
+      f.box(.31,1.04,.22,0,start+1.44,depth+3.97,ROOF_D);
       f.ball(.32,0,start+1.85,depth+3.97,JPN.gold,1,1,.41,1);
       casement(f,0,start+0.18,depth+3.86,span*.8,.96,ROOF_D,4,false);
     }
@@ -165,6 +190,47 @@ function tenshu(b, x, y, z, ry) {
     for(let i=0;i<7;i++) f.ball(0.74-i*0.064,side*(0.43+0.91*Math.sin(i*0.46)),1.06+i*0.42,0,JPN.gold,1,1.15,0.9,1);
     for(const v of [-1,1]) f.cone(0.42,1.24,side*(0.48+v*0.39),3.55,0,JPN.gold,6);
   }
+}
+
+// 推拉门共用一块网格。沿反射方向采样林冠明暗，檐底压暗，入夜后映出茶室的暖色。
+function teaGardenDoors(scene,b,frame){
+  const glass=new GeoBuilder().at(b.ox,b.oy,b.oz,b.ry);
+  const w=1.73;
+  for(let i=0;i<6;i++){
+    const x=(i-2.5)*w,z=i%2?4.11:4.245;
+    japanBay(glass,x,1.21,z,w,3.59,P.white,.37);
+    for(const side of [-1,1]){
+      frame.box(.096,4.21,.119,x+side*(w/2-.05),.72,z,JPN.wood);
+      frame.box(.034,4.08,.03,x+side*(w/2-.092),.79,z+.05,P.wood);
+    }
+    frame.box(w-.18,.45,.08,x,.75,z,P.wood);
+    for(const y of [.72,1.13,4.77]) frame.box(w,.13,.14,x,y,z,P.woodD);
+    frame.box(w,.056,.1,x,3.98,z,JPN.wood);
+    const pull=x+(i%2?-1:1)*.811;
+    frame.box(.069,.52,.027,pull,2.17,z+.07,JPN.edge);
+    frame.box(.027,.34,.029,pull,2.26,z+.075,JPN.gold);
+  }
+  for(const y of [.65,4.91]){
+    frame.box(10.68,.12,.48,0,y,4.19,JPN.wood);
+    for(const z of [4.11,4.245]) frame.box(10.39,.027,.037,0,y+.117,z,JPN.edge);
+  }
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:64});
+  mat.customProgramCacheKey=()=>'tea-garden-glass';
+  mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{gardenNoise:SAND.noise,gardenSky:waterSky,gardenNight:metroNight});
+    shader.fragmentShader='uniform sampler2D gardenNoise;uniform vec3 gardenSky;uniform float gardenNight;\n'+
+      shader.fragmentShader.replace('#include <output_fragment>',`
+        vec3 eye=normalize(vViewPosition);
+        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        vec2 uvG=vec2(ray.x-ray.z,ray.y);
+        float hedge=texture2D(gardenNoise,uvG*.038).r*.64+texture2D(gardenNoise,uvG*.18).r*.36;
+        vec3 leaf=mix(vec3(.018,.048,.033),vec3(.41,.54,.16),smoothstep(.31,.73,hedge));
+        float openSky=smoothstep(.12,.35,ray.y+hedge*.43-.22);
+        vec3 garden=mix(leaf,gardenSky,openSky)*(.43+.47*pow(1.-abs(dot(eye,normal)),2.));
+        outgoingLight=diffuseColor.rgb*mix(garden,vec3(.79,.41,.135),gardenNight)+outgoingLight*.08;
+        #include <output_fragment>`);
+  };
+  scene.add(glass.mesh(mat,false));
 }
 
 function buildJapan(b, s, scene) {
@@ -274,8 +340,6 @@ function buildJapan(b, s, scene) {
   const eave=.6+JPN.floorHeight;
   b.box(11,JPN.floorHeight,8,0,.6,0,P.wallWood);
   b.add(frustumGeo(16,13,7,3,4.4),THATCH,b.xf(0,eave,0));
-  b.box(3.6, 3.6, 0.3, 0, 1.2, 4.05, P.wallCream);
-  for (const sx of [-1, 1]) b.box(2.1, 2.8, 0.3, sx * 3.5, 1.6, 4.05, P.wallCream);
 
   // 茅葺屋面的分层束草与压脊竹，顺着四面收分。
   for(let i=0;i<4;i++){
@@ -306,7 +370,7 @@ function buildJapan(b, s, scene) {
   }
   for(const y of [5.02,6.39]) shoji.box(10.86,.14,.29,0,y,4.16,JPN.wood);
   for(const side of [-1,1]){
-    shoji.box(.23,6.6,.26,side*2.12,.6,4.19,P.woodD);
+    shoji.box(.23,6.6,.26,side*1.73,.6,4.19,P.woodD);
     beam(shoji,[side*6,5.89,5.13],[side*4.83,7.1,5.13],.17,P.woodD);
     for(let i=0;i<5;i++){
       shoji.box(1.43,.072,1.48,side*6.23,.61,i*1.5-3,P.woodD);
@@ -341,11 +405,7 @@ function buildJapan(b, s, scene) {
   }
   shoji.box(11.94,.23,.26,0,5.72,5.12,JPN.wood);
   for(let i=-8;i<=8;i++) shoji.box(.17,.23,2.38,i*.7,eave-.43,5.23,P.woodD);
-  for (const x of [-3.5,0,3.5]) {
-    const half = x ? 1.05 : 1.8;
-    for (let i = -2; i <= 2; i++) shoji.box(0.085,3.42,0.13,x+i*half/2,1.25,4.24,P.woodD);
-    for (let i = 0; i < 5; i++) shoji.box(half*2,0.08,0.14,x,1.4+i*0.78,4.24,P.woodD);
-  }
+  teaGardenDoors(scene,b,shoji);
   for (const x of [-6,6]) b.box(.26,JPN.floorHeight,.26,x,.6,5.16,P.woodD);
   b.box(14.3,.29,11.32,0,eave-.26,0,P.woodD);
   // 竹林

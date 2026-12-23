@@ -169,7 +169,11 @@ function installIslandLighting(places,roots,ground){
             outgoingLight+=vec3(.17,.083,.025)*glow*amount*islandNight*(.22+diffuseColor.rgb);
           }
         }
-        #include <output_fragment>`);
+        #include <output_fragment>
+        #ifdef ISLAND_GROUND
+          // 254/255 标记沙地，避开积水路面使用的 alpha 区间。
+          if(vSand>.18 && vRock.y>5.) gl_FragColor.a=254./255.;
+        #endif`);
     };
   }
   enhance(ground);
@@ -314,7 +318,9 @@ function createIslandFilm(renderer,camera){
       // 不透明路面的 alpha 保存积水覆盖率，晴天和普通像素跳过反射采样。
       if(waterLevelRoad>.04 && z<155. && surfaceColor.a<.99 && surfaceColor.a>.15)
         src=roadMirror(src,z,min(1.,(1.-surfaceColor.a)*1.25));
-      float ao=z<340.?contacts(d,z):0.;
+      // 沙丘已有地平线遮蔽，深度差会把连续坡面的网格折角误画成黑线。
+      bool dune=surfaceColor.a>.993 && surfaceColor.a<.998;
+      float ao=z<340. && !dune?contacts(d,z):0.;
       vec3 c=src*(1.-ao*vec3(.88,.81,.69));
       vec3 bloom=texture2D(bright,p).rgb*.055+texture2D(halo,p).rgb*.16;
       c+=bloom*(.68+.75*night);

@@ -1,6 +1,6 @@
 /* 云端漫游 · 沙地、风积纹与局地扬沙 */
 
-// 无缝的多尺度噪声。红色通道是独立沙粒，绿、蓝通道用于沙丘纹理和卷动的尘团。
+// R 是细粒，GB 供其他地表、扬尘共用，A 单独存沙脊高度。
 function sandTexture() {
   const size=256, data=new Uint8Array(size*size*4), rng=mulberry32(8723);
   const field=Float32Array.from({length:size*size},()=>rng());
@@ -10,6 +10,14 @@ function sandTexture() {
     const row=j*size, next=((j+1)%n)*size, k=(i+1)%n;
     return lerp(lerp(field[row+i],field[row+k],a),lerp(field[next+i],field[next+k],a),b);
   }
+  // 整周期、方向相近的波列在相消处自然分叉。保留振幅低谷，在下风侧形成窄陡坡。
+  function ripple(x,z) {
+    const a=15*x+z,b=13*x-2*z+1.4,c=17*x-3*z+4.3,d=14*x+4*z+2.9;
+    const re=Math.cos(a)+.83*Math.cos(b)+.62*Math.cos(c)+.45*Math.cos(d);
+    const im=Math.sin(a)+.83*Math.sin(b)+.62*Math.sin(c)+.45*Math.sin(d);
+    const norm=1/Math.sqrt(.36+re*re+im*im),u=re*norm,v=im*norm;
+    return clamp(.49+.425*(u+.14*(u*u-v*v)-.4*u*v),0,1);
+  }
   for(let z=0;z<size;z++) for(let x=0;x<size;x++) {
     const i=4*(z*size+x);
     let f=0, w=0;
@@ -17,7 +25,7 @@ function sandTexture() {
     data[i]=rng()*255;
     data[i+1]=255*f/w;
     data[i+2]=255*noise(x,z,8);
-    data[i+3]=255;
+    data[i+3]=255*ripple(x*2*Math.PI/size,z*2*Math.PI/size);
   }
   const tex=new THREE.DataTexture(data,size,size);
   tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
@@ -38,7 +46,7 @@ function sandTracks(){
   let phase,elapsed=0,dirty=false;
   function stamp(p){
     const cx=(p.x-bounds.x)*scale,cy=(p.z-bounds.y)*scale;
-    const fade=1-smoothstep(1,55,p.age);
+    const age=smoothstep(1,55,p.age),fade=1-age;
     for(let j=Math.max(0,Math.floor(cy)-9);j<=Math.min(size-1,cy+9);j++){
       for(let i=Math.max(0,Math.floor(cx)-9);i<=Math.min(size-1,cx+9);i++){
         const dx=(i+.5-cx)/scale,dz=(j+.5-cy)/scale;
@@ -47,10 +55,11 @@ function sandTracks(){
         const heel=Math.hypot((u-.014)/.152,(v+.174)/.121);
         const d=Math.min(toe,heel,Math.hypot((u-.05)/.084,(v+.058)/.134));
         if(d>1.38) continue;
-        const tread=.86+.14*Math.cos(85*(v+.44*Math.abs(u)));
+        // 纹路间距大于两像素，积沙先抹平细纹与鞋边、再填满压痕。
+        const tread=.88+.12*fade*Math.cos(51*(v+.44*Math.abs(u)));
         const k=4*(j*size+i);
-        data[k]=Math.max(data[k],255*fade*tread*(1-smoothstep(.72,1.06,d)));
-        data[k+1]=Math.max(data[k+1],215*fade*(1-smoothstep(.02,.28,Math.abs(d-1.1))));
+        data[k]=Math.max(data[k],255*fade*tread*(1-smoothstep(.72-.36*age,1.06,d)));
+        data[k+1]=Math.max(data[k+1],215*fade*fade*(1-smoothstep(.02,.28,Math.abs(d-1.1))));
       }
     }
   }
@@ -80,7 +89,8 @@ function sandTracks(){
     dirty=false;
     elapsed=0;
     data.fill(0);
-    bounds.set(Math.round(w.pos.x)-span/2,Math.round(w.pos.z)-span/2,1/span);
+    // 纹理跟随玩家时仅按整像素平移，旧脚印保持在同一块沙地上。
+    bounds.set(Math.round(w.pos.x*scale)/scale-span/2,Math.round(w.pos.z*scale)/scale-span/2,1/span);
     for(const p of prints) if(Math.abs(p.x-w.pos.x)<13 && Math.abs(p.z-w.pos.z)<13) stamp(p);
     map.needsUpdate=true;
   }
@@ -116,26 +126,35 @@ function shadeSand(shader) {
     float footprint = length(fwidth(pSand));
     float sandRelief=0.;
     if (vSand > 0.001 && footprint < 2.0) {
-      // 固定在世界坐标的细沙与弯曲脊线。斜视或远处逐渐滤掉小于像素的细节。
+      // 沙脊随风缓慢迁移，长波形变受固定地形影响，短波形变顺风偏转。
       vec2 q = mat2(0.8,-0.6,0.6,0.8)*pSand;
       vec3 patchNoise = texture2D(sandMap,q*0.009).rgb;
-      float bend = texture2D(sandMap,q*vec2(0.051,0.032)).g-0.5;
+      float bend = texture2D(sandMap,q*vec2(.019,.034)).b-.5;
       vec2 drift=mat2(.8,-.6,.6,.8)*sandMotion*smoothstep(5.,10.,vRock.y);
       vec2 mobile=q-drift;
-      float curl=texture2D(sandMap,mobile*vec2(.023,.041)).g-.5;
-      float phase=17.6*mobile.x+10.*bend+17.*patchNoise.g+6.*curl+1.2*sin(mobile.y*1.7+patchNoise.b*8.);
-      float fine=1.-smoothstep(.028,.15,footprint);
-      float strength=fine*smoothstep(.13,.79,patchNoise.b+.45*curl);
-      float ridge=sin(phase+.53*sin(phase+.6));
-      float grain = texture2D(sandMap,pSand*.69).r-.5;
-      float grit = texture2D(sandMap,q*0.098).r-0.5;
+      float curl=texture2D(sandMap,(q-1.63*drift)*vec2(.054,.071)).b-.5;
+      vec2 bedUV=mobile+vec2(1.42*(patchNoise.b-.5)+.61*bend+.105*curl,1.2*bend);
+      // 宽脊间距约一米，细脊约四十厘米，沿坡向远望时分两档淡出。
+      float fine=1.-smoothstep(.056,.21,footprint);
+      float medium=1.-smoothstep(.15,.48,footprint);
+      float strength=.52+.48*smoothstep(.12,.81,patchNoise.b+.48*curl);
+      float ridge=texture2D(sandMap,bedUV*vec2(.166,.128)).a-.49;
+      float broad=texture2D(sandMap,(bedUV+.54*drift)*vec2(.069,.048)+vec2(.32,.11)).a-.49;
+      // 细粒和小片砾砂保持在世界坐标上，随 mipmap 淡出以免远处闪烁。
+      float grain = texture2D(sandMap,pSand*.72).r-.5;
+      float grit = texture2D(sandMap,q*.253).r-.5;
+      float scattered = texture2D(sandMap,q*.102).r-.5;
       vec2 uvSole=(pSand-soleArea.xy)*soleArea.z;
       vec2 sole=vec2(0.);
       if(max(abs(uvSole.x-.5),abs(uvSole.y-.5))<.499) sole=texture2D(soleMap,uvSole).rg;
-      strength*=1.-sole.r;
-      float flecks=.54*grain+.19*grit+.16*smoothstep(.33,.47,grain);
-      sandRelief=vSand*(strength*.009*ridge+.002*grain+.001*grit+.009*sole.g-.032*sole.r);
-      float shade=.13*ridge*strength+flecks+.22*(patchNoise.g-.5)+.08*bend-.51*sole.r+.19*sole.g;
+      sole*=fine*(1.-smoothstep(.46,.498,max(abs(uvSole.x-.5),abs(uvSole.y-.5))));
+      strength*=1.-smoothstep(.04,.76,sole.r+.41*sole.g);
+      float flecks=.46*grain+.33*grit+.22*scattered+.19*smoothstep(.32,.48,grain+.21*grit);
+      float surface=strength*(.039*ridge*fine+.049*broad*medium);
+      sandRelief=vSand*(surface+.0011*grain+.001*grit+.014*sole.g-.037*sole.r);
+      float trough=1.-smoothstep(-.33,-.04,ridge);
+      float shadow=(.4*ridge-.23*trough)*fine+.43*broad*medium;
+      float shade=shadow*strength+flecks+.24*(patchNoise.g-.5)+.082*bend-.49*sole.r+.14*sole.g;
       // 雅丹谷地的深色砾带与浅色积沙顺岩垄延伸，边缘过渡到原沙漠。
       vec2 delta=pSand-vec2(${YARDANG.x.toFixed(1)},${YARDANG.z.toFixed(1)});
       if(dot(delta,delta)<310000.) {
@@ -149,13 +168,13 @@ function shadeSand(shader) {
           mask*vSand*(1.-smoothstep(.42,1.96,footprint)));
         shade+=mask*.18*sin(valley.x*.53+patchNoise.b*5.+wash*9.)*(1.-smoothstep(.23,1.6,footprint));
       }
-      // 风掠过沙面时，只有表层浮沙移动。
+      // 贴地浮沙比下层沙脊移动得快，在波峰上掠起细窄的亮痕。
       if (sandLift > 0.001) {
         vec2 uv = mat2(0.8,-0.6,0.6,0.8)*(pSand-sandDrift);
         float stream = texture2D(sandMap,uv*vec2(0.012,0.095)+bend*0.035).g;
-        shade += sandLift*0.38*smoothstep(0.56,0.84,stream);
+        shade += sandLift*(.19+.18*strength*smoothstep(.04,.4,ridge))*smoothstep(.56,.84,stream);
       }
-      diffuseColor.rgb *= 1.0 + vec3(0.88,1.06,1.3)*shade*vSand*(1.0-smoothstep(0.4,2.0,footprint));
+      diffuseColor.rgb *= 1.0 + vec3(.94,1.04,1.16)*max(-.71,shade)*vSand*(1.0-smoothstep(0.4,2.0,footprint));
     }`);
 }
 

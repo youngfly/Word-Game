@@ -224,6 +224,42 @@ function shrine(b,x,y,z,angle=0) {
   japanCanopy(rear,0,6.47,5.04,12.86,2.11,.49,JPN.tile);
   for(const u of [-3.72,0,3.72]) gardenScreen(rear,u,2.52,5.05,2.75,3.21,black,cream);
   const f=b.detail();
+  // 拜殿缘板顺进深铺排，保留正中的石阶净宽。
+  for(let i=-19;i<=19;i++){
+    const tone=JPN.wood.clone().multiplyScalar(.74+.08*((i+20)*3%5));
+    f.box(.399,.036,3.4,i*.42,1.143,4.55,tone);
+  }
+  for(const side of [-1,1]){
+    // 低栏杆在台阶两侧收头。黑漆擬宝珠下面用金箍隔开朱柱。
+    for(const x of [3.65,5.8,7.95]){
+      f.box(.18,1.02,.18,side*x,1.16,6.06,JPN.lacquer);
+      f.cyl(.142,.142,.09,side*x,2.15,6.06,JPN.gold,8);
+      f.ball(.158,side*x,2.36,6.06,black,1,1.22,1,1);
+      f.cyl(.024,.091,.16,side*x,2.5,6.06,black,8);
+    }
+    for(const y of [1.44,1.82,2.03]) f.box(4.56,.108,.13,side*5.8,y,6.06,JPN.lacquer);
+    f.box(4.65,.063,.18,side*5.8,2.115,6.06,black);
+    for(let j=1;j<12;j++) f.box(.07,.34,.08,side*(3.65+j*4.3/12),1.52,6.06,JPN.lacquer);
+    // 朱扉与金铜铰链。
+    f.box(.21,4.89,.34,side*2.78,1.18,2.97,black);
+    for(const y of [1.58,3.29,5.56]){
+      f.box(.86,.13,.088,side*2.44,y,3.16,JPN.gold);
+      f.cyl(.078,.078,.33,side*2.72,y-.1,3.22,black,8);
+      for(const dx of [2.09,2.41]) f.ball(.035,side*dx,y+.06,3.21,black,1,1,.58,0);
+    }
+    f.add(new THREE.TorusGeometry(.195,.04,5,12),JPN.gold,f.xf(side*.42,2.97,3.31));
+  }
+  // 门楣上方的菱格透雕从暗底挑出，深檐下仍能辨识轮廓。
+  f.box(12.42,.84,.23,0,6.01,2.61,black);
+  for(const y of [5.9,6.78]) f.box(12.65,.145,.52,0,y,2.8,JPN.lacquer);
+  for(let j=-9;j<=9;j++){
+    const x=j*.64;
+    for(const k of [-1,1]){
+      beam(f,[x,6.04,2.78],[x+k*.305,6.41,2.78],.052,cream);
+      beam(f,[x,6.78,2.78],[x+k*.305,6.41,2.78],.052,cream);
+    }
+    if(j%3===0) f.ball(.106,x,6.41,2.81,JPN.gold,1,1,.52,0);
+  }
   for(let i=-14;i<=14;i++){
     const x=i*.7,lift=1.11*(x/10.5)**4;
     beam(f,[x*.8,eave-.94,5.18],[x,eave-.45+lift,8.31],.19,JPN.lacquer,.22);

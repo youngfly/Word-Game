@@ -6,7 +6,7 @@ function sakuraPetalTexture() {
   if(sakuraSprayMap) return sakuraSprayMap;
   const size=512, pixels=new Uint8ClampedArray(size*size*4);
   const rng=mulberry32(20643), tau=2*Math.PI, flowers=[];
-  // UV 原点在下方，枝条的切口朝向卡片底边。
+  // UV 原点在下方，枝条从花序底部向外生长。
   function paint(x,y,r,g,b) {
     if(x<0 || x>=size || y<0 || y>=size) return;
     const i=(y*size+x)*4;
@@ -81,6 +81,14 @@ function sakuraPetalTexture() {
   }
   // 亮花压住背光花。透明区向外延展两像素花色，避免线性过滤时出现黑边。
   flowers.sort((a,b)=>a.light-b.light).forEach(bloom);
+  // 外缘让完整的小花自然收尾，避免花纹在花序的轮廓处被直线截断。
+  for(let j=0;j<size;j++) for(let i=0;i<size;i++){
+    const r=Math.hypot(i-256,j-256);
+    pixels[(j*size+i)*4+3]*=1-smoothstep(180,226,r);
+  }
+  // 左下角留出一朵正面花，供近景卷起的单花表面采样。
+  for(let j=0;j<80;j++) pixels.fill(0,j*size*4,(j*size+80)*4);
+  bloom({x:40,y:40,r:34,angle:0,tilt:1,light:1,bud:false});
   for(let i=0;i<pixels.length;i+=4){
     if(pixels[i+3]) continue;
     let source=i;

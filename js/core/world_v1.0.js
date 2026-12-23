@@ -403,6 +403,38 @@ function duneMask(x,z) {
 const DUNE_FIELD = scaleRegion({...DESERT_ORIGIN,rx:850,rz:680});
 const TEMPLE_SANDS = scaleRegion({x:1520,z:853,rx:610,rz:420});
 const COAST_SANDS = scaleRegion({x:DESERT.x+650,z:488,rx:506,rz:518});
+
+// 风向坐标中的新月丘。相邻沙脊错开，迎风坡舒展，脊线两翼沿风向伸出。
+// 坐标归一到每一层的丘间距，只需要检查最近的九个中心。
+function barchans(u,v) {
+  const i=Math.floor(u),j=Math.floor(v);
+  let height=0;
+  for(let b=j-1;b<=j+1;b++) for(let a=i-1;a<=i+1;a++){
+    const cross=v-b-.5+.49*(hash2(a,b)-.5);
+    const span=.51+.35*hash2(a+17,b);
+    if(Math.abs(cross)>=span) continue;
+    const t=cross/span;
+    const peak=a+.5+.45*(hash2(a,b+12)-.5)+t*(.31*t+.28*(hash2(a-8,b)-.5));
+    const size=.52+.48*hash2(a,b-29);
+    const d=(u-peak)/(u<peak ? .68 : .28)/(.6+.4*size);
+    if(Math.abs(d)>=1) continue;
+    const flank=1-d*d;
+    const section=d<0?flank*flank:(1-d)*(1-d*d);
+    const taper=1-t*t;
+    // 取外包面，避免两条脊线交会时高度叠加成尖峰。
+    height=Math.max(height,size*taper*taper*section);
+  }
+  return height;
+}
+
+function duneRelief(x,z){
+  const u=.8*x+.6*z,v=.8*z-.6*x;
+  const drift=u+67*(vnoise(u*.0027,v*.0039)-.5);
+  const bend=v+64*(vnoise(v*.0031,u*.0021)-.5);
+  const main=barchans(drift/222,bend/260);
+  const secondary=barchans((drift+.21*bend)/113+43,(bend-.21*drift)/153);
+  return 29*main+9*secondary*(1-main);
+}
 function jungleMask(x,z) {
   if (Math.abs(x-JUNGLE.x)>JUNGLE.r*1.4 || Math.abs(z-JUNGLE.z)>JUNGLE.r*1.4) return 0;
   const d = Math.hypot(x-JUNGLE.x,z-JUNGLE.z)+(fbm(x/WORLD_SCALE*0.006+31,z/WORLD_SCALE*0.006+17,2)-0.5)*185*WORLD_SCALE;
@@ -426,15 +458,7 @@ function baseHeight(x, z) {
   const steppe = zoneWeight(STEPPE,x,z);
   if (steppe) h += steppe*(91+17*Math.sin(u/142)+12*Math.cos(v/98));
   const dry = duneMask(x,z); // 平台外沿的覆沙只改变地表，避免沙丘把近海垫成陆地。
-  if (dry) {
-    // 顺主风向起伏，横向弯曲的脊线连接缓迎风坡和较陡的背风坡。
-    const along=.8*u+.6*v,across=.8*v-.6*u;
-    const bend=fbm(along*.003,across*.008,3);
-    const phase=along*.051+5.8*bend+1.15*Math.sin(.024*across+along*.006);
-    const crest=.5+.5*Math.sin(phase-.42*Math.sin(phase));
-    const amplitude=10+15*vnoise(across*.007,along*.006);
-    h+=dry*smoothstep(0,10,h)*(6+amplitude*Math.pow(crest,1.65));
-  }
+  if (dry) h+=dry*smoothstep(0,10,h)*(7+duneRelief(x,z));
   const savanna = zoneWeight(SAVANNA,x,z);
   if (savanna) h += savanna*(8+16*vnoise(u*0.003,v*0.003));
   const gorge = zoneWeight(CANYON,x,z);
@@ -918,6 +942,23 @@ function karstHeight(h,x,z) {
   return lerp(h,bed+relief*smoothstep(.52,1.11,bank),weight);
 }
 
+// 吉萨台地内也保留低矮沙脊，避开塔基、墓群、狮身像石道、绿洲与营地。
+function plateauDunes(x,z,margin){
+  const dx=x-DESERT.x,dz=z-DESERT.z;
+  let clearance=Math.min(margin-66,
+    Math.hypot(dx-110*DESERT_FACTOR,dz+190*DESERT_FACTOR)-64,
+    Math.hypot(dx-104*DESERT_FACTOR,dz-128*DESERT_FACTOR)-82,
+    distSeg(x,z,GIZA[1].x,GIZA[1].z,SPHINX.x,SPHINX.z)-92);
+  if(clearance<=0) return 0;
+  for(const road of ROADS) for(let i=1;i<road.length;i++){
+    const a=road[i-1],b=road[i];
+    if(x<Math.min(a[0],b[0])-120 || x>Math.max(a[0],b[0])+120 ||
+       z<Math.min(a[1],b[1])-120 || z>Math.max(a[1],b[1])+120) continue;
+    clearance=Math.min(clearance,distSeg(x,z,a[0],a[1],b[0],b[1])-24);
+  }
+  return .46*smoothstep(0,95,clearance)*duneRelief(x,z);
+}
+
 function applySites(h, x, z) {
   h=karstHeight(h,x,z);
   if(z>SITE.karnak.z && z<SITE.luxor.z) h=lerp(32,h,smoothstep(55,130,Math.abs(x-AVENUE.x)));
@@ -931,7 +972,7 @@ function applySites(h, x, z) {
     if (Math.abs(x-s.x) > s.r2 || (s!==SITE.northAirport && Math.abs(z-s.z) > s.r2+(s.seg || 0))) continue;
     // 山寺东坡在园林西侧长廊之前收平，避免山坡穿过长廊台基。
     const w = siteBlend(s, x, z)*(s===SITE.pagoda ? 1-smoothstep(48,65,x-s.x) : 1);
-    if (w > 0) h = lerp(h, s.h, w);
+    if (w > 0) h = lerp(h, s===SITE.desert?s.h+plateauDunes(x,z,margin):s.h, w);
   }
   // 邻近站点的缓坡不延伸到塔基下方，留出一个网格的插值余量。
   if(margin<46) h=lerp(SITE.desert.h,h,smoothstep(22,46,margin));

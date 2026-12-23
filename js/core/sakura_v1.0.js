@@ -6,47 +6,77 @@ const sakuraGroves=new WeakMap();
 
 function sakuraCrown(seed,lod,tips){
   const pos=[],uv=[],colors=[],normals=[],indices=[];
-  const fan=[[-1,-1],[1,-1],[1,1],[-1,1],[0,0]];
-  const rim=fan.slice(0,4);
-  const bend=new THREE.Vector3();
-  const center=new THREE.Vector3(),right=new THREE.Vector3(),up=new THREE.Vector3();
-  const corner=new THREE.Vector3(),normal=new THREE.Vector3();
-  // 每四个末梢共用一个远景花序，保留枝间的空隙。近处花梗从枝端向外舒展。
+  const center=new THREE.Vector3(),axis=new THREE.Vector3(),right=new THREE.Vector3();
+  const up=new THREE.Vector3(),origin=new THREE.Vector3(),point=new THREE.Vector3();
+  const n=new THREE.Vector3(),radial=new THREE.Vector3(),tau=2*Math.PI;
+  function vertex(p,normal,u,v,light,tint){
+    pos.push(p.x,p.y,p.z);
+    uv.push(u,v);
+    normals.push(normal.x,normal.y,normal.z);
+    colors.push(light,light*(.76+.24*tint),light*(.85+.15*tint));
+  }
+  // 花心低于瓣缘。每朵花从花簇表面独立展开，法线沿杯口弯曲。
+  function blossom(root,direction,r,angle,light,pink){
+    const a=new THREE.Vector3().set(-direction.z,0,direction.x).normalize();
+    const b=new THREE.Vector3().crossVectors(direction,a);
+    const start=pos.length/3;
+    vertex(root,direction,40/512,40/512,light*.74,pink);
+    for(let j=0;j<10;j++){
+      const t=tau*j/10+angle,x=Math.cos(t),y=Math.sin(t);
+      radial.copy(a).multiplyScalar(x).addScaledVector(b,y);
+      const curl=.46+.19*Math.cos(3*t+angle)+.1*Math.sin(5*t);
+      point.copy(root).addScaledVector(radial,r).addScaledVector(direction,r*curl);
+      n.copy(direction).addScaledVector(radial,-curl).normalize();
+      vertex(point,n,(40+36*x)/512,(40+36*y)/512,light*1.32,pink);
+      indices.push(start,start+1+j,start+1+(j+1)%10);
+    }
+  }
+  // 顺着枝梢的生长方向交错排列小花束；每束从花柄向外弯曲，单花向不同方向探出。
+  const sides=[6,5,4][lod],sprays=[9,5,3][lod];
+  const stem=new THREE.Vector3(),tip=new THREE.Vector3(),dir=new THREE.Vector3();
   for(let i=0;i<tips.length;i+=lod===2?4:1){
     const rng=mulberry32(seed+456+i*757);
     center.copy(tips[i]);
     if(lod===2) center.add(tips[i+1]).add(tips[i+2]).add(tips[i+3]).multiplyScalar(.25);
-    const a=Math.atan2(center.x,center.z)+rng()*1.8-.9;
-    const scale=(.53+.21*rng())*[1,1.25,2.08][lod];
-    const tone=.73+.29*rng(), pink=rng();
-    const lift=.75+.28*clamp((center.y-4)/5,0,1);
-    for(let k=0;k<(lod===0?4:2);k++){
-      const angle=a+2.4*k, x=Math.sin(angle), z=Math.cos(angle);
-      const tilt=k===0?.16+rng()*.66:k===1?.96+rng()*.54:k===2?1.65+rng()*.65:.37+rng()*1.6;
-      const v=Math.cos(tilt),h=Math.sin(tilt);
-      right.set(z,0,-x).multiplyScalar(scale);
-      up.set(x*h,v,z*h).multiplyScalar(scale);
-      const start=pos.length/3;
-      bend.crossVectors(right,up).normalize();
-      for(const [u,t] of lod===0?fan:rim){
-        corner.copy(center).addScaledVector(right,u).addScaledVector(up,t+.51);
-        if(t===0) corner.addScaledVector(bend,.31*scale);
-        pos.push(corner.x,corner.y,corner.z);
-        uv.push((u+1)*.5,(t+1)*.5);
-        // 花簇法线沿树冠朝外，柔化交叉花片的硬边。
-        normal.set(corner.x*.13+x*.34,.68+v*.38,corner.z*.13+z*.34).normalize();
-        normals.push(normal.x,normal.y,normal.z);
-        const value=tone*lift*(t===1?1.28:.84);
-        colors.push(value,value*(.79+.21*pink),value*(.87+.13*pink));
+    const a=Math.atan2(center.x,center.z)+rng()*2.4-1.2;
+    const tone=(.72+.3*rng())*(.78+.25*clamp((center.y-4)/5,0,1));
+    stem.set(Math.sin(a),rng()*.98-.22,Math.cos(a)).normalize();
+    for(let k=0;k<sprays;k++){
+      const rand=mulberry32(seed+903+i*143+k*739);
+      const angle=a+k*2.4+rand()*.6,x=Math.sin(angle),z=Math.cos(angle);
+      const v=(k*.618+rand()*.22)%1*1.8-.83,h=Math.sqrt(1-v*v);
+      axis.set(x*h,v,z*h).addScaledVector(stem,.49).normalize();
+      right.set(axis.z,0,-axis.x).normalize();
+      up.crossVectors(axis,right);
+      const size=(.34+.16*rand())*[1,1.34,2.5][lod];
+      const tint=rand(),light=tone*(.91+rand()*.28);
+      origin.copy(center).addScaledVector(stem,.16).addScaledVector(axis,(.17+.29*rand())*(lod===2?1.6:1));
+      const start=pos.length/3,phase=rand()*tau;
+      tip.copy(origin).addScaledVector(axis,size*.36);
+      n.copy(axis).addScaledVector(center,.15).normalize();
+      vertex(tip,n,.5,.5,light*(1.07+.15*axis.y),tint);
+      for(let j=0;j<sides;j++){
+        const t=phase+tau*j/sides,u=Math.cos(t),w=Math.sin(t);
+        radial.copy(right).multiplyScalar(u).addScaledVector(up,w);
+        point.copy(origin).addScaledVector(radial,size*(.78+.5*rand()))
+          .addScaledVector(axis,size*(rand()-.5)*.46);
+        n.copy(radial).addScaledVector(axis,.79).addScaledVector(center,.22).normalize();
+        vertex(point,n,.5+.52*u,.5+.52*w,light*(.94+.24*radial.y),tint);
+        indices.push(start,start+1+j,start+1+(j+1)%sides);
       }
       if(lod===0){
-        for(let j=0;j<4;j++) indices.push(start+j,start+(j+1)%4,start+4);
-      }else indices.push(start,start+1,start+2,start,start+2,start+3);
+        for(let j=0;j<2;j++){
+          const index=start+1+(k+j*3)%sides;
+          point.fromArray(pos,index*3).lerp(tip,.28+rand()*.54);
+          dir.fromArray(normals,index*3).addScaledVector(axis,.6).normalize();
+          blossom(point,dir,.057+.042*rand(),tau*rand(),light*1.21,tint);
+        }
+      }
     }
   }
   const geo=new THREE.BufferGeometry();
-  for(const [name,data,n] of [['position',pos,3],['normal',normals,3],['color',colors,3],['uv',uv,2]])
-    geo.setAttribute(name,new THREE.Float32BufferAttribute(data,n));
+  for(const [name,data,width] of [['position',pos,3],['normal',normals,3],['color',colors,3],['uv',uv,2]])
+    geo.setAttribute(name,new THREE.Float32BufferAttribute(data,width));
   geo.setIndex(indices);
   return geo;
 }
@@ -91,18 +121,20 @@ function sakuraMaterials(animated){
         diffuseColor.rgb*=.58+.95*furrow+.37*smoothstep(.71,.94,pore);
       `);
   };
-  // 侧看花序时避免纹理缩小后变成不透光的直线。
-  const base=bloom.onBeforeCompile;
-  bloom.customProgramCacheKey=()=>animated?'sakura-wind':'sakura-studio';
+  // 近乎侧视的花束会被纹理过滤拉成长条，逐渐露出后方花朵。保留单花的卷边。
+  const flowers=bloom.onBeforeCompile;
+  bloom.customProgramCacheKey=()=>animated?'sakura-volume-wind':'sakura-volume-studio';
   bloom.onBeforeCompile=(shader,renderer)=>{
-    base.call(bloom,shader,renderer);
-    shader.vertexShader='varying vec3 blossomEye;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>','#include <project_vertex>\nblossomEye=mvPosition.xyz;');
-    shader.fragmentShader='varying vec3 blossomEye;\n'+shader.fragmentShader.replace(
+    flowers.call(bloom,shader,renderer);
+    shader.vertexShader='varying vec3 flowerEye;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>','#include <project_vertex>\nflowerEye=mvPosition.xyz;');
+    shader.fragmentShader='varying vec3 flowerEye;\n'+shader.fragmentShader.replace(
       '#include <alphatest_fragment>',`
-        vec3 petalFace=normalize(cross(dFdx(blossomEye),dFdy(blossomEye)));
-        float frontAngle=abs(dot(petalFace,normalize(blossomEye)));
-        diffuseColor.a*=smoothstep(.04,.32,frontAngle);
+        vec3 faceDir=normalize(cross(dFdx(flowerEye),dFdy(flowerEye)));
+        float facing=abs(dot(faceDir,normalize(flowerEye)));
+        float closeView=1.-smoothstep(32.,125.,length(flowerEye));
+        float spray=step(.16,max(vUv.x,vUv.y));
+        diffuseColor.a*=mix(1.,smoothstep(.06,.46,facing),closeView*spray);
         #include <alphatest_fragment>`);
   };
   bloom.extensions={derivatives:true};
@@ -164,7 +196,7 @@ function updateSakura(scene,position){
     let changed=false;
     for(const it of stems){
       const d=position.distanceTo(it.root)/it.size;
-      const level=d<(it.level===0?64:55)?0:d<(it.level===1?220:190)?1:d<3100?2:3;
+      const level=d<(it.level===0?36:30)?0:d<(it.level===1?180:155)?1:d<3100?2:3;
       if(level!==it.level){it.level=level;changed=true;}
     }
     if(!changed) continue;

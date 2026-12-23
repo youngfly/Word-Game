@@ -232,11 +232,12 @@ function terrainColor(x, z, h, slope) {
       const cliffs = mix([0.59,0.25,0.16],[0.92,0.58,0.34],layer);
       c = mix(c,mix([0.83,0.54,0.34],cliffs,0.33+0.67*smoothstep(0.18,0.65,slope)),gorge);
     }
-    // 沙漠：沙丘色
+    // 大片浅蜜色细沙间夹着铁锈色的沉积带，细颗粒和明暗交由材质处理。
     const dm = desertMask(x, z);
     if (dm > 0) {
-      const dune = fbm(x * 0.018 + 9, z * 0.018 + 4, 2);
-      c = mix(c, mix([1, .813, .53], [.88, .592, .319], dune), dm);
+      const ochre = fbm((.8*x+.6*z)*.006+9,(.8*z-.6*x)*.002+4,3);
+      const tint = smoothstep(.22,.82,ochre*.84+n*.16);
+      c = mix(c, mix([.995,.815,.575],[.917,.609,.354],tint),dm*smoothstep(.4,5,hr));
     }
     // 热带雨林：更浓更深的绿
     const jm = jungleMask(x, z)*smoothstep(2,8,hr);
@@ -472,6 +473,46 @@ function buildTerrain(scene) {
   return finishStages(buildTerrainStages(scene));
 }
 
+// 只缓存吉萨周围的沙地。低角度日照来自东西两侧，略偏向 +Z。
+// R/G 记录两侧最高遮挡坡度，B 是沙脊相对周围地面的高度，A 排除海滩等非沙丘地面。
+function duneHorizons(sand){
+  // 光照网格按四分之一地形格采样。小沙脊只影响表面明暗，不改变道路或建筑的碰撞高度。
+  const size=960,step=CELL/4,data=new Uint8Array(size*size*4),height=new Float32Array(size*size);
+  const x0=(Math.round(DESERT.x/CELL)-size/8)*CELL,z0=(Math.round(DESERT.z/CELL)-size/8)*CELL;
+  for(let j=0;j<size;j++) for(let i=0;i<size;i++){
+    const x=x0+i*step,z=z0+j*step,k=j*size+i;
+    const h=height[k]=coarseHeight(x,z);
+    if(h<5 || !sand[Math.round((z+HALF)/CELL)*N1+Math.round((x+HALF)/CELL)]) continue;
+    const mask=desertMask(x,z)*smoothstep(5,10,h);
+    if(mask<=0) continue;
+    data[4*k+3]=255*mask;
+    const u=.8*x+.6*z,v=.8*z-.6*x;
+    const ripple=barchans(u/52+.37*vnoise(x*.02,z*.014),v/71+.18*vnoise(x*.011,z*.018));
+    height[k]+=4.6*ripple*mask*smoothstep(.18,.58,vnoise(u*.008,v*.009));
+  }
+  for(let j=12;j<size-14;j++) for(let i=56;i<size-56;i++){
+    const k=j*size+i,p=4*k,h=height[k];
+    if(!data[p+3]) continue;
+    let east=0,west=0;
+    for(let r=1;r<=52;r+=r<8?1:4){
+      const a=k+Math.floor(r/4)*size, f=r*.25%1;
+      const rise=1/(r*step);
+      east=Math.max(east,(lerp(height[a+r],height[a+r+size],f)-h)*rise);
+      west=Math.max(west,(lerp(height[a-r],height[a-r+size],f)-h)*rise);
+    }
+    const local=.25*(height[k-12]+height[k+12]+height[k-12*size]+height[k+12*size]);
+    const lip=h-.25*(height[k-3]+height[k+3]+height[k-3*size]+height[k+3*size]);
+    data[p]=255*Math.min(1,east);
+    data[p+1]=255*Math.min(1,west);
+    data[p+2]=255*clamp(.5+(h-local)/20+lip*.12,0,1);
+  }
+  const map=new THREE.DataTexture(data,size,size);
+  map.minFilter=map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  const area=new THREE.Vector3(x0-step*.5,z0-step*.5,1/(size*step));
+  return {map,area};
+}
+
 function* buildTerrainStages(scene) {
   const seabedColor=DEEP_SEA_COLOR.map(lin);
   const pos = new Float32Array(N1 * N1 * 3), colr = new Float32Array(N1 * N1 * 3);
@@ -534,6 +575,8 @@ function* buildTerrainStages(scene) {
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.91 }));
   const grassMap=meadowTexture();
+  const dunes=duneHorizons(sand);
+  mesh.material.addEventListener('dispose',()=>dunes.map.dispose());
   // 在片元上按海拔生成连续岩层，避免陡壁上相邻顶点跨过数层岩石。
   mesh.material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec3 cover; varying vec3 vCover; attribute float sandstone; varying vec4 vRock;\n' +
@@ -541,7 +584,9 @@ function* buildTerrainStages(scene) {
         vRock = vec4(position, sandstone); vCover=cover;`);
     shader.uniforms.grassMap={value:grassMap};
     shader.uniforms.groundRain=WIND.rain;
-    shader.fragmentShader = 'uniform float groundRain; uniform sampler2D grassMap; varying vec3 vCover; varying vec4 vRock;\n' +
+    shader.uniforms.duneMap={value:dunes.map};
+    shader.uniforms.duneArea={value:dunes.area};
+    shader.fragmentShader = 'uniform float groundRain; uniform sampler2D grassMap; uniform sampler2D duneMap; uniform vec3 duneArea; varying vec3 vCover; varying vec4 vRock;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         // 同一套多尺度噪声，按高度与材质分开采样。远处由 mipmap 消除细纹闪烁。
         // 在材质分支外求导，避免岩石遮罩边缘的相邻像素走不同分支而产生黑线。
@@ -639,7 +684,35 @@ function* buildTerrainStages(scene) {
         float det=dot(dx,tx);
         vec3 grad=(tx*dFdx(relief)+ty*dFdy(relief))*sign(det)/max(abs(det),1.e-8);
         normal=normalize(normal-nearTex*grad*inversesqrt(1.+dot(grad,grad)*2.));
-        roughnessFactor=clamp(.93-.12*vCover.y-.21*vCover.z+.1*fleck.g-.42*moisture,.32,1.);`);
+        roughnessFactor=clamp(.93-.12*vCover.y-.21*vCover.z+.1*fleck.g-.42*moisture,.32,1.);`)
+      .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+        #if NUM_DIR_LIGHTS > 0
+        if(vSand>.001 && vRock.y>4.){
+          vec4 horizon=texture2D(duneMap,(vRock.xz-duneArea.xy)*duneArea.z);
+          vec3 sunRay=inverseTransformDirection(directionalLights[0].direction,viewMatrix);
+          float sunlight=smoothstep(.10,.65,directionalLights[0].color.r)*(1.-groundRain*.8);
+          float ridge=horizon.b-.5;
+          float skyline=mix(horizon.g,horizon.r,smoothstep(-.1,.1,sunRay.x))*abs(sunRay.x);
+          float shadow=smoothstep(-.012,.035,skyline-sunRay.y);
+          float lowSun=1.-smoothstep(.16,.70,sunRay.y);
+          // 使用未叠加沙粒的坡面法线，避免远景投影随近处风纹闪动。
+          float facing=dot(geometryNormal,directionalLights[0].direction);
+          float sunlit=smoothstep(-.06,.43,facing)*(1.-shadow);
+          float mask=horizon.a*vSand;
+          vec3 bounce=mix(vec3(.75,.675,.91),vec3(1.),sunlit);
+          bounce*=1.+ridge*.55+sunlight*(sunlit-.68)*(.4+.44*lowSun);
+          // 让干沙的受光部分留在色调映射的高光拐点以下，避免正午抹平细沙阴影。
+          float exposure=1.-.35*sunlight*(1.-lowSun);
+          bounce*=exposure;
+          reflectedLight.indirectDiffuse*=mix(vec3(1.),bounce,mask);
+          vec3 direct=mix(vec3(1.,.997,.972),vec3(1.29,1.06,.84),lowSun*sunlight);
+          // 脊线朝向太阳的一面形成窄亮边，避免给背光的山脊补光。
+          float lip=smoothstep(.10,.48,ridge)*smoothstep(.02,.36,facing-sunRay.y);
+          direct*=exposure*(1.+.44*ridge+sunlight*(.48*(facing-sunRay.y)+.32*lip));
+          reflectedLight.directDiffuse*=mix(vec3(1.),direct*(1.-.95*shadow),mask);
+          reflectedLight.directSpecular*=1.-mask*shadow;
+        }
+        #endif`);
     shadeSand(shader);
   };
   mesh.receiveShadow = true;
