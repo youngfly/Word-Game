@@ -2,39 +2,69 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>海岛建筑与地貌巡览 · 云端漫游</title>
-<style>
-  * { box-sizing:border-box }
-  body { margin:0; background:#c8dfeb; color:#123d3d; font-family:"Microsoft YaHei",sans-serif; overflow:hidden }
-  canvas { display:block; touch-action:none; cursor:grab }
-  canvas:active { cursor:grabbing }
-  nav,aside { position:fixed; display:flex; align-items:center; gap:8px; background:#fffdf5ed; padding:10px; border-radius:16px; box-shadow:0 5px 28px #17334424 }
-  nav { top:18px; left:50%; transform:translateX(-50%); white-space:nowrap }
-  aside { bottom:18px; left:18px; padding:12px 18px; font-size:13px }
-  button,select,a { font:inherit; color:inherit; padding:9px; border:0; border-radius:9px; background:#e6eee7; cursor:pointer; text-decoration:none }
-  select { background:none; font-weight:bold }
-  button:hover,a:hover { background:#cdded3 }
-  output { font:14px monospace; color:#687c7d; padding:0 6px }
-  a { background:#165e55; color:white }
-  a:hover { background:#237468 }
-  @media(max-width:540px) { output,aside {display:none} nav {gap:4px; font-size:13px} }
-</style>
-<nav aria-label="建筑与地貌巡览">
-  <button id="prev" aria-label="上一处">◀</button>
-  <select id="sites" aria-label="选择建筑或地貌"></select>
-  <output id="counter"></output>
-  <button id="next" aria-label="下一处">▶</button>
-  <button id="reset">复位</button>
-  <a href="index.html">进入游戏</a>
-</nav>
-<aside>拖动旋转 · 滚轮缩放 · A D 或 ← → 切换地点</aside>
+<title>游戏元素审核 · 云端漫游</title>
+<link rel="stylesheet" href="js/review/review.css">
+<body>
+<aside id="library" aria-label="元素目录">
+  <header><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13Z M3 9.5 16 17 29 9.5 M16 17v13 M9.5 5.75l13 7.5"/></svg>
+    <h1>游戏元素审核</h1><a href="index.html">进入游戏 ↗</a></header>
+  <div id="filters">
+    <input type="search" id="search" aria-label="搜索元素" placeholder="搜索名称、类别或关键词…">
+    <nav id="categories" aria-label="元素分类"></nav>
+    <div class="line"><strong id="result"></strong>
+      <select id="filter" aria-label="按审核状态筛选">
+        <option value="">全部状态</option><option>待审核</option><option>已通过</option><option>需修改</option>
+      </select>
+    </div>
+  </div>
+  <div id="sites" aria-label="审核列表"></div>
+  <footer>
+    <div class="line"><strong id="progress"></strong><span id="issues"></span></div>
+    <div class="track"><div id="passed"></div><div id="rework"></div></div>
+    <button id="export">导出审核记录 ↓</button>
+  </footer>
+</aside>
+<button id="shade" hidden aria-label="收起目录"></button>
+<main>
+  <header>
+    <button id="menu" aria-controls="library" aria-expanded="false">☰ 目录</button>
+    <div class="identity"><small id="kind">云端漫游</small><h2 id="name">准备元素目录…</h2></div>
+    <button id="prev" title="上一个 (A)" aria-label="上一个">‹</button>
+    <output id="counter"></output>
+    <button id="next" title="下一个 (D)" aria-label="下一个">›</button>
+  </header>
+  <section id="stage" aria-label="三维预览">
+    <div id="message" role="status">正在准备三维预览…</div>
+    <div id="tools" hidden>
+      <button id="reset">复位</button><button id="flip">转 180°</button>
+      <button id="rotate" aria-pressed="false">自动旋转</button>
+      <button id="night" aria-pressed="false">夜景</button>
+      <select id="detail" aria-label="树木模型精度" hidden><option>近景</option><option>中景</option><option>远景</option></select>
+    </div>
+    <div id="help"></div>
+  </section>
+  <section id="review" aria-label="审核意见">
+    <div class="line">
+      <div id="states" role="group" aria-label="审核状态">
+        <button>待审核</button><button>已通过</button><button>需修改</button>
+      </div>
+      <small id="saved" role="status"></small>
+    </div>
+    <textarea id="note" rows="2" aria-label="审核备注" placeholder="添加审核备注，例如模型比例、材质或穿模位置…"></textarea>
+  </section>
+</main>
 <script src="js/lib/three.min.js"></script>
-<script src="js/core/world_v1.0.js"></script>
+<script data-staged="true" src="js/core/world_v1.0.js"></script>
 <script src="js/core/motion_v1.0.js"></script>
 <script src="js/core/scene_v1.0.js"></script>
 <script src="js/core/sakuraBranches_v1.0.js"></script>
 <script src="js/core/sakuraPetals_v1.0.js"></script>
 <script src="js/core/sakura_v1.0.js"></script>
+<script src="js/core/conifers_v1.0.js"></script>
+<script src="js/core/broadleaf_v1.0.js"></script>
+<script src="js/core/tropical_v1.0.js"></script>
+<script src="js/core/waterside_v1.0.js"></script>
+<script src="js/core/forest_v1.0.js"></script>
 <script src="js/core/sand_v1.0.js"></script>
 <script src="js/buildings/architecture_v1.0.js"></script>
 <script src="js/buildings/haiyan_v1.0.js"></script>
@@ -85,10 +115,15 @@
 <script src="js/vehicles/ship_v1.0.js"></script>
 <script src="js/vehicles/jetboat_v1.0.js"></script>
 <script src="js/vehicles/snowboard_v1.0.js"></script>
+<script src="js/vehicles/plane_v1.0.js"></script>
+<script src="js/vehicles/heli_v1.0.js"></script>
+<script src="js/vehicles/horse_v1.0.js"></script>
+<script src="js/characters/travel_v1.0.js"></script>
 <script>
 'use strict';
-// 视点以站点为原点，记录焦点、距离、方位角和仰角。
-const views = [
+// 目录先读名称，实景生成后再计算依赖地形的视点。
+function reviewViews(ready=false) {
+return [
   ['simbel','阿布辛贝大神庙',7,21.1,0,76,Math.PI/2,-0.237],
   ['simbel','拉美西斯二世 · 巨像',6,25.2,-12,21,1.27,-0.13],
   ['simbel','残像与侧倒的头冠',12,8.65,13,41,1.78,0.04],
@@ -147,6 +182,7 @@ const views = [
   ['source','云霁天池 · 雪山河源',0,0,0,620,1.18,.72],
   ['terraces','五彩池 · 钙华梯田',0,0,0,480,.31,.91],
   ['spill','五彩池 · 层池叠水',0,0,0,24,.34,.48],
+  ['rainbow','五彩大瀑布 · 入湖河谷',0,0,0,189,-1.32,.29],
   ['source','云霁天池 · 河源碎冰',178,0,165,108,1.12,.65],
   ['haiyan','圆明园西洋楼 · 海晏堂',-8,7.8,0,98,-Math.PI/2,0.26],
   ['haiyan','十二生肖 · 正午水法',-20,3.65,0,48,-1.57,0.33],
@@ -158,6 +194,7 @@ const views = [
   ['garden','听松池 · 太湖石',-46,3,-30,34,.14,.47],
   ['garden','映枫池 · 殿东水院',45,3,-30,34,-.21,.52],
   ['garden','五院青石 · 主路',33,.25,92,11,1.38,.46],
+  ['garden','中式园林 · 道旁石灯',8.3,2.2,83.7,7.9,.48,.13],
   ['garden','北门竹林 · 林间石径',80,3.2,-219,14,0,.05],
   ['garden','北门竹林 · 鸟瞰',80,4,-209,213,.12,.66],
   ['garden','园林大殿',0,10,-34,52,0.54,0.27],
@@ -252,6 +289,7 @@ const views = [
   ['starlight','星梦影城乐园 · 彩虹旋转茶杯',-39,3,-20,24,2.55,.58],
   ['starlight','星梦影城乐园 · 嘉年华摊屋',43,3,51,19,3.42,.31],
   ...VILLA_NAMES.map((name,style)=>{
+    if(!ready) return ['metro','乡间别墅 · '+name];
     const p=METRO_FRINGE.lots.find(l=>l.style===style);
     return ['metro','乡间别墅 · '+name,p.x-SITE.metro.x,getHeight(p.x,p.z)+5-SITE.metro.h,
       p.z-SITE.metro.z,25,p.a+.26,.18];
@@ -311,66 +349,71 @@ const views = [
   ['desert','沙丘',414,14,-78,333,1.08,0.32],
   ['savanna','稀树草原',-210,1,215,224,0.31,0.21]
 ];
-const select = document.getElementById('sites');
-views.forEach((v,i)=>select.add(new Option(v[1],i)));
-THREE.ColorManagement.legacyMode = false;
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.outputEncoding = THREE.sRGBEncoding;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
-const canvas = renderer.domElement;
-document.body.appendChild(canvas);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45,1,0.38,16000);
-scene.background = col(0xc3e2f5);
-scene.fog = new THREE.Fog(0xc3e2f5,130,600);
-const sun = new THREE.DirectionalLight(0xfff2dc,0.75);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048,2048);
-Object.assign(sun.shadow.camera,{left:-128,right:128,bottom:-128,top:128,near:1,far:580});
-sun.shadow.camera.updateProjectionMatrix();
-sun.shadow.normalBias = 0.2;
-sun.shadow.bias = -0.00024;
-const previewSkyLight=new THREE.HemisphereLight(0xe2f2ff,0xcac3b2,0.55);
-scene.add(sun,sun.target,previewSkyLight);
-const terrain=buildTerrain(scene);
-const sandstorm=buildSandstorm(scene);
-let lastStormFrame=0;
-const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
-const trees = buildTrees(scene,terrain);
-const {places,buildingDetails,waterClock,waterworks,fountain,launch,qiniandian,volcano}=buildLandmarks(scene);
-const grid=buildObstacleGrid(places);
-const jetboat=createJetboat(scene,grid,JET_BERTH);
-const aside=document.querySelector('aside'),tourHelp=aside.textContent;
-let launchFrame=0;
-const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917*WORLD_SCALE,z:-1376*WORLD_SCALE,h:getHeight(...planPoint(917,-1376))},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...SOURCE_LAKE,h:SOURCE_LAKE.level}};
-previewSites.sphinx={...SPHINX,h:SITE.desert.h};
-previewSites.terraces={...TRAVERTINE,h:106};
-const spill=terraces.falls.find(f=>f.dir===terraces.cols);
-previewSites.spill=spill?{x:terraces.x0+spill.i*terraces.step,z:terraces.z0+spill.j*terraces.step,
-  h:terraces.levels[spill.j*terraces.cols+spill.i]}:previewSites.terraces;
-previewSites.yardang={...YARDANG,h:getHeight(YARDANG.x,YARDANG.z)};
-previewSites.karst={...KARST.water,h:KARST.level};
-previewSites.wuling={...WULING,h:108};
-previewSites.icefield={...NORTH_ICE,h:0};
-previewSites.volcano={x:VOLCANO.x,z:VOLCANO.z,h:0};
-previewSites.gizaStorm=previewSites.sphinx;
-previewSites.simbel={...SITE.simbel,scale:SIMBEL_SCALE};
-for(const start of SKI_STARTS) previewSites[start.id]=start;
-const visitor=buildPerson(scene);
-visitor.group.position.set(SITE.runway.x,previewSites.portrait.h,SITE.runway.z);
-const snowSlide=buildAvalanche(scene);
-const displayBoard=createSnowboard(scene,{canStand:()=>true});
-const target = new THREE.Vector3();
-let distance, yaw, pitch, pending = false;
-function draw() {
-  if (pending) return;
-  pending = true;
-  requestAnimationFrame(ms=>{
-    pending = false;
-    const [key]=views[select.selectedIndex];
-    const panorama=((key==='desert'||key==='volcano') && views[select.selectedIndex][5]>1500) || (key==='garden' && views[select.selectedIndex][5]>400);
+}
+// 单体模型可以直接查看。首次进入实景才分帧生成地形、植被和建筑。
+async function createReviewWorld(renderer,camera,report) {
+  async function build(steps) {
+    let start=performance.now();
+    for(let step=steps.next();;step=steps.next()){
+      if(step.done) return step.value;
+      if(performance.now()-start<65) continue;
+      report(step.value[1]+'…');
+      await new Promise(requestAnimationFrame);
+      start=performance.now();
+    }
+  }
+  await build(terrainSteps);
+  const views=reviewViews(true);
+  const scene = new THREE.Scene();
+  scene.background = col(0xc3e2f5);
+  scene.fog = new THREE.Fog(0xc3e2f5,130,600);
+  const sun = new THREE.DirectionalLight(0xfff2dc,0.75);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-128,right:128,bottom:-128,top:128,near:1,far:580});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.2;
+  sun.shadow.bias = -0.00024;
+  const previewSkyLight=new THREE.HemisphereLight(0xe2f2ff,0xcac3b2,0.55);
+  scene.add(sun,sun.target,previewSkyLight);
+  const terrain=await build(buildTerrainStages(scene));
+  const sandstorm=buildSandstorm(scene);
+  let lastStormFrame=0;
+  const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
+  const trees = await build(buildTreeStages(scene,terrain));
+  const {places,buildingDetails,waterClock,waterworks,fountain,launch,qiniandian,volcano}=await build(buildLandmarkStages(scene));
+  const glow=GLOW.mesh(new THREE.MeshBasicMaterial({vertexColors:true,color:0xffd98a,transparent:true,opacity:.95,depthWrite:false}),false);
+  scene.add(glow);
+  const grid=await build(buildObstacleStages(places));
+  const jetboat=createJetboat(scene,grid,JET_BERTH);
+
+  let launchFrame=0;
+  const previewSites={...SITE,jetboat:JET_BERTH,meadow:{x:917*WORLD_SCALE,z:-1376*WORLD_SCALE,h:getHeight(...planPoint(917,-1376))},portrait:{...SITE.runway,h:SITE.runway.h+.404},source:{...SOURCE_LAKE,h:SOURCE_LAKE.level}};
+  previewSites.sphinx={...SPHINX,h:SITE.desert.h};
+  previewSites.terraces={...TRAVERTINE,h:106};
+  const spill=terraces.falls.find(f=>f.dir===terraces.cols);
+  previewSites.spill=spill?{x:terraces.x0+spill.i*terraces.step,z:terraces.z0+spill.j*terraces.step,
+    h:terraces.levels[spill.j*terraces.cols+spill.i]}:previewSites.terraces;
+  previewSites.yardang={...YARDANG,h:getHeight(YARDANG.x,YARDANG.z)};
+  previewSites.karst={...KARST.water,h:KARST.level};
+  previewSites.wuling={...WULING,h:108};
+  previewSites.icefield={...NORTH_ICE,h:0};
+  previewSites.volcano={x:VOLCANO.x,z:VOLCANO.z,h:0};
+  previewSites.rainbow={...RAINBOW_FALL,h:53};
+  previewSites.gizaStorm=previewSites.sphinx;
+  previewSites.simbel={...SITE.simbel,scale:SIMBEL_SCALE};
+  for(const start of SKI_STARTS) previewSites[start.id]=start;
+  const visitor=buildPerson(scene);
+  visitor.group.position.set(SITE.runway.x,previewSites.portrait.h,SITE.runway.z);
+  const snowSlide=buildAvalanche(scene);
+  const displayBoard=createSnowboard(scene,{canStand:()=>true});
+  const target = new THREE.Vector3();
+  let worldIndex=0;
+  function render(ms,{distance,yaw,pitch,night:nightView}) {
+    const [key]=views[worldIndex];
+    const panorama=((key==='desert'||key==='volcano') && views[worldIndex][5]>1500) || (key==='garden' && views[worldIndex][5]>400);
     const radius = distance*Math.max(1,(panorama?1.52:1.13)/camera.aspect);
+    camera.far=16000;
     camera.near=key==='northAirport'?Math.max(.38,radius*.015):.38;
     camera.updateProjectionMatrix();
     const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : key==='meadow' ? -.3 : .01;
@@ -383,9 +426,8 @@ function draw() {
         launchFrame=ms;
         if(launch.active) launch.watch(camera);
       }
-      aside.textContent=launch.active?launch.phase+' · Esc 复位':'H 发射火箭 · '+tourHelp;
     }
-    const landscape = select.selectedIndex >= views.length-8 || key.startsWith('ski') || key==='metro' || ['wuling','terraces','spill','yardang','karst','garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
+    const landscape = worldIndex >= views.length-8 || key.startsWith('ski') || key==='metro' || ['wuling','terraces','spill','rainbow','yardang','karst','garden','source','launch','desert','gizaStorm','sphinx','mosque','karnak','luxor','simbel','japan','moai','maya','machu','savanna','meadow'].includes(key);
     scene.fog.near = panorama ? radius*.87 : landscape || key==='starlight' || key==='sports' ? 520 : 130;
     if(key==='metro'||key==='nuclear'||key==='northAirport') scene.fog.near=Math.max(520,radius*.94);
     scene.fog.far = panorama ? radius*2 : landscape ? 2150 : 600;
@@ -394,8 +436,9 @@ function draw() {
       scene.fog.near=Math.max(600,radius*.94);
       scene.fog.far=radius+3700;
     }
-    const blowing=views[select.selectedIndex][1]==='吉萨 · 沙尘暴';
-    const nightView=['东方明珠塔 · 夜景灯光','城下町 · 樱花街夜景'].includes(views[select.selectedIndex][1]);
+    const blowing=views[worldIndex][1]==='吉萨 · 沙尘暴';
+    glow.visible=nightView;
+    scene.background.setHex(key==='simbel'?0x325e87:0xc3e2f5);
     metroNight.value=nightView?1:0;
     previewSkyLight.intensity=nightView?.08:.55;
     const t=ms*0.001;
@@ -403,7 +446,7 @@ function draw() {
       volcano.update(t,Math.min(.1,t-lastStormFrame));
       if(!panorama){scene.fog.near=620;scene.fog.far=3100;}
     }
-    const animateWind=(key==='metro' && distance<160) || (key==='desert' && views[select.selectedIndex][1].includes('绿洲')) || (key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
+    const animateWind=(key==='metro' && distance<160) || (key==='desert' && views[worldIndex][1].includes('绿洲')) || (key==='japan' && distance<650) || ['garden','savanna','dashuifa','farm','ski1','meadow','jetboat'].includes(key);
     jetboat.rider.visible=key==='jetboat';
     jetboat.sync(0,animateWind?t:0);
     WIND.time.value=blowing||animateWind||nightView?t:0;
@@ -431,7 +474,7 @@ function draw() {
     waterClock.update(12,t,target);
     places.starlight(t);
     if(key==='northAirport'){
-      const label=views[select.selectedIndex][1];
+      const label=views[worldIndex][1];
       const elapsed=(ms-airportViewStart)*.001;
       const closeup=/客机与廊桥|涡扇与起落架|地勤作业/.test(label);
       places.airportFlights(label.endsWith('起飞滑跑')?71+elapsed%22:
@@ -448,89 +491,50 @@ function draw() {
       const sphere = m.geometry.boundingSphere;
       m.visible = sphere.center.distanceTo(target) < sphere.radius+400;
     }
-    const flowing=key==='wuling' || key==='terraces' || key==='spill' || key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[select.selectedIndex][1].startsWith('峡谷河流');
+    const flowing=key==='rainbow' || key==='wuling' || key==='terraces' || key==='spill' || key==='source' || key==='karst' || key==='icefield' || key==='volcano' || views[worldIndex][1].startsWith('峡谷河流');
     for (const body of waterways) body.update(flowing||animateWind?t:0);
     renderer.render(scene,camera);
-    if (flowing || blowing || animateWind || nightView || launch.active || key==='mosque' || key==='starlight' || key==='nuclear' || key==='northAirport') draw();
-  });
-}
-let airportViewStart=0,windFrame=0;
-function show(i) {
-  airportViewStart=performance.now();
-  if(launch.active || launch.elapsed) launch.reset();
-  aside.textContent=tourHelp;
-  select.selectedIndex = (i+views.length)%views.length;
-  const [key,,x,y,z,d,a,e] = views[select.selectedIndex], site=previewSites[key];
-  const atTicket=key==='starlight' && z===-75;
-  const atTeaShop=key==='japan' && x===23 && z===184;
-  visitor.group.visible=key==='portrait' || atTicket || atTeaShop;
-  if(atTicket) visitor.group.position.set(site.x-9*site.scale,site.h+.16*site.scale,site.z-76.3*site.scale);
-  else if(atTeaShop) visitor.group.position.set(site.x+21,site.h+.06,site.z+190);
-  else if(key==='portrait') visitor.group.position.set(site.x,site.h,site.z);
-  displayBoard.hide();
-  if(key==='ski0') displayBoard.mount(new THREE.Vector3(site.x,site.h,site.z),site.yaw);
-  if(key==='ski1') {
+    return flowing || blowing || animateWind || nightView || launch.active || key==='mosque' || key==='starlight' || key==='nuclear' || key==='northAirport';
+  }
+  let airportViewStart=0,windFrame=0;
+  function show(i) {
+    airportViewStart=performance.now();
+    if(launch.active || launch.elapsed) launch.reset();
+    worldIndex=i;
+    const [key,,x,y,z,d,a,e] = views[worldIndex], site=previewSites[key];
+    const atTicket=key==='starlight' && z===-75;
+    const atTeaShop=key==='japan' && x===23 && z===184;
+    visitor.group.visible=key==='portrait' || atTicket || atTeaShop;
+    if(atTicket) visitor.group.position.set(site.x-9*site.scale,site.h+.16*site.scale,site.z-76.3*site.scale);
+    else if(atTeaShop) visitor.group.position.set(site.x+21,site.h+.06,site.z+190);
+    else if(key==='portrait') visitor.group.position.set(site.x,site.h,site.z);
+    displayBoard.hide();
+    if(key==='ski0') displayBoard.mount(new THREE.Vector3(site.x,site.h,site.z),site.yaw);
+    if(key==='ski1') {
     snowSlide.trigger(site);
     for(let i=0;i<86;i++) snowSlide.update(.1,target);
-  } else snowSlide.reset();
-  const scale=site.scale??1;
-  target.set(site.x+x*scale,site.h+y*scale,site.z+z*scale);
-  sun.target.position.copy(target);
-  const wide=(key==='wuling'||key==='terraces'||key==='northAirport'||key==='desert'||key==='japan'||key==='moai'||key==='garden'||key.startsWith('ski')) && d>380;
-  const panorama=(key==='desert'||key==='volcano'||key==='icefield') && d>1500;
-  const extent=d<10?8:panorama ? 1560*WORLD_SCALE : wide ? 386 : key==='simbel' ? 61*scale : 128*scale;
-  sun.shadow.normalBias=d<10?.012:key==='simbel'?.045:.2;
-  Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:panorama ? 4100*WORLD_SCALE : wide ? 1150 : 580*scale});
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.position.set(124,185,key==='luxor' ? -137 : 137).multiplyScalar(panorama?8*WORLD_SCALE:wide?2.2:scale).add(target);
-  if (key==='simbel') sun.position.set(188,161,-117).multiplyScalar(scale).add(target);
-  scene.background.setHex(key==='simbel'?0x325e87:0xc3e2f5);
-  distance=d*scale; yaw=a; pitch=e;
-  document.getElementById('counter').textContent = (select.selectedIndex+1)+' / '+views.length;
-  draw();
-}
-function resize() {
-  renderer.setSize(innerWidth,innerHeight);
-  camera.aspect = innerWidth/innerHeight;
-  camera.setViewOffset(innerWidth,innerHeight,0,-34,innerWidth,innerHeight);
-  camera.updateProjectionMatrix();
-  draw();
-}
-window.addEventListener('resize',resize);
-select.onchange = ()=>show(select.selectedIndex);
-document.getElementById('prev').onclick = ()=>show(select.selectedIndex-1);
-document.getElementById('next').onclick = ()=>show(select.selectedIndex+1);
-document.getElementById('reset').onclick = ()=>show(select.selectedIndex);
-window.onkeydown = event=>{
-  if(views[select.selectedIndex][0]==='volcano' && event.code==='KeyE' && !event.repeat) volcano.trigger();
-  if(views[select.selectedIndex][0]==='launch') {
-    if(event.code==='KeyH' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault();
-      if(!event.repeat && launch.trigger()) { launchFrame=performance.now(); draw(); }
-      return;
-    }
-    if(event.code==='Escape') { show(select.selectedIndex); return; }
+    } else snowSlide.reset();
+    const scale=site.scale??1;
+    target.set(site.x+x*scale,site.h+y*scale,site.z+z*scale);
+    sun.target.position.copy(target);
+    const wide=(key==='wuling'||key==='terraces'||key==='northAirport'||key==='desert'||key==='japan'||key==='moai'||key==='garden'||key.startsWith('ski')) && d>380;
+    const panorama=(key==='desert'||key==='volcano'||key==='icefield') && d>1500;
+    const extent=d<10?8:panorama ? 1560*WORLD_SCALE : wide ? 386 : key==='simbel' ? 61*scale : 128*scale;
+    sun.shadow.normalBias=d<10?.012:key==='simbel'?.045:.2;
+    Object.assign(sun.shadow.camera,{left:-extent,right:extent,bottom:-extent,top:extent,far:panorama ? 4100*WORLD_SCALE : wide ? 1150 : 580*scale});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.position.set(124,185,key==='luxor' ? -137 : 137).multiplyScalar(panorama?8*WORLD_SCALE:wide?2.2:scale).add(target);
+    if (key==='simbel') sun.position.set(188,161,-117).multiplyScalar(scale).add(target);
+    return {distance:d*scale,yaw:a,pitch:e};
   }
-  if (event.target === select || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === 'ArrowLeft' || event.code === 'KeyA') show(select.selectedIndex-1);
-  if (event.key === 'ArrowRight' || event.code === 'KeyD') show(select.selectedIndex+1);
-};
-canvas.onpointerdown = event=>canvas.setPointerCapture(event.pointerId);
-canvas.onpointermove = event=>{
-  if (!canvas.hasPointerCapture(event.pointerId)) return;
-  yaw -= event.movementX*0.007;
-  const [key]=views[select.selectedIndex];
-  pitch = clamp(pitch+event.movementY*0.006,key==='simbel' ? -.55 : key==='meadow' ? -.3 : .01,1.5);
-  draw();
-};
-canvas.onwheel = event=>{
-  event.preventDefault();
-  const view=views[select.selectedIndex];
-  const start=view[5]*(previewSites[view[0]].scale??1);
-  distance = Math.max(start*0.52,Math.min(start*2.4,distance*Math.exp(event.deltaY*0.001)));
-  draw();
-};
-resize();
-show(Math.max(0,views.findIndex(([key])=>key===location.hash.slice(1))));
+  function action(code) {
+    const key=views[worldIndex][0];
+    if(key==='launch' && code==='KeyH' && launch.trigger()) launchFrame=performance.now();
+    if(key==='volcano' && code==='KeyE') volcano.trigger();
+  }
+  return {target,show,render,action};
+}
 </script>
+<script src="js/review/review.js"></script>
+</body>
 </html>

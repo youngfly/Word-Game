@@ -202,7 +202,7 @@ function terrainColor(x, z, h, slope) {
   const n2 = fbm(x * 0.05 + 40, z * 0.05 + 17, 2);
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const SAND = [0.96, 0.88, 0.64], SAND_WET = [0.80, 0.72, 0.50];
-  const GRASS_A = [0.52, 0.78, 0.35], GRASS_B = [0.38, 0.64, 0.29], FOREST = [0.27, 0.50, 0.27];
+  const GRASS_A = [0.54, 0.745, 0.255], GRASS_B = [0.335, 0.54, 0.21], FOREST = [0.25, 0.48, 0.235];
   const ROCK = [0.58, 0.55, 0.52], ROCK_D = [0.44, 0.42, 0.42], SNOW = [0.98, 0.99, 1.0];
   let c;
   // 相对当地水面的高度：湖里、河里按当地水面算，其余按海面算
@@ -222,10 +222,13 @@ function terrainColor(x, z, h, slope) {
     const prairie = zoneWeight(STEPPE,x,z), savanna = zoneWeight(SAVANNA,x,z);
     const gorge = zoneWeight(CANYON,x,z), forest = forestMask(x,z);
     if (prairie) {
-      const meadow = mix([0.52,0.69,0.31],[0.82,0.79,0.41],n);
+      // 较高的坡肩草色偏黄，低洼处偏深绿。条带沿山势铺开，跨越多个地形格。
+      const swale=vnoise((x+.36*z)*.0027+9,(z-.36*x+h*2.9)*.0075);
+      const sunGrass=smoothstep(.13,.88,swale*.42+n*.34+smoothstep(70,148,h)*.24);
+      const meadow = mix([.325,.50,.235],[.594,.708,.353],sunGrass);
       c = mix(c,mix(meadow,ROCK_D,smoothstep(0.45,0.83,slope)),prairie);
     }
-    if (savanna) c = mix(c,mix([0.38,0.52,0.13],[0.90,0.72,0.31],0.62*n+0.38*n2),savanna);
+    if (savanna) c = mix(c,mix([.455,.56,.21],[.825,.735,.355],.76*n+.24*n2),savanna);
     if (forest) c = mix(c,mix([0.13,0.37,0.22],[0.31,0.53,0.25],n2),forest*(1-smoothstep(86,129,h)));
     if (gorge) {
       const layer = Math.sin((h+4*n)*0.32)*0.5+0.5;
@@ -321,20 +324,29 @@ function terrainColor(x, z, h, slope) {
   return [c[0] * shade, c[1] * shade, c[2] * shade];
 }
 
-// 无缝草皮。每簇从深色叶根向外围画出明暗不同的细叶，远处由 mipmap 合并。
+// R 记录叶根到叶尖的明暗，G 记录同簇嫩叶色差，B 记录零星的浅色草穗。
+let meadowBladeMap;
 function meadowTexture() {
-  const n=512, pixels=new Uint8Array(n*n*4).fill(128),rng=mulberry32(4571);
-  for(let i=0;i<5200;i++) {
-    const x=rng()*n,z=rng()*n,lean=rng()*6.28,shade=rng()*40;
+  if(meadowBladeMap) return meadowBladeMap;
+  const n=512, pixels=new Uint8Array(n*n*4),rng=mulberry32(4571);
+  for(let p=0;p<pixels.length;p+=4){
+    pixels[p]=91; pixels[p+1]=128; pixels[p+3]=255;
+  }
+  for(let i=0;i<6500;i++) {
+    const x=rng()*n,z=rng()*n,shade=rng();
+    const lean=1.1*Math.sin((2*x+z)*2*Math.PI/n)+.7*Math.cos((3*z-x)*2*Math.PI/n)+rng()*1.3;
+    const u0=Math.cos(lean),v0=Math.sin(lean),ear=rng()<.067;
     for(let blade=0;blade<9;blade++) {
-      const a=lean+blade*2.4, u=Math.cos(a),v=Math.sin(a),len=6+rng()*9;
-      const tip=100+shade+rng()*98;
+      const a=lean+blade*2.4, u=Math.cos(a),v=Math.sin(a),len=7+rng()*8;
+      const tip=148+shade*58+rng()*48;
       for(let j=0;j<len;j++) {
-        const t=j/len, bend=4*t*t;
-        const px=Math.floor(x+j*u+bend*Math.cos(lean)) & (n-1);
-        const pz=Math.floor(z+j*v+bend*Math.sin(lean)) & (n-1);
+        const t=j/len, bend=6*t*t;
+        const px=Math.floor(x+j*u+bend*u0) & (n-1);
+        const pz=Math.floor(z+j*v+bend*v0) & (n-1);
         const k=4*(pz*n+px);
-        pixels[k]=lerp(pixels[k],lerp(36,tip,t),.84);
+        pixels[k]=lerp(pixels[k],lerp(46,tip,t),.8);
+        pixels[k+1]=60+shade*135;
+        if(ear && blade<3 && t>.68) pixels[k+2]=245;
       }
     }
   }
@@ -345,6 +357,7 @@ function meadowTexture() {
   map.magFilter=THREE.LinearFilter;
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.needsUpdate=true;
+  meadowBladeMap=map;
   return map;
 }
 
@@ -414,15 +427,36 @@ function refinePillarFaces(geo) {
   }
 }
 
-function buildPeakSurface(scene,patch,material,name) {
+function buildPeakSurface(scene,patch,material,name,source) {
   const {cols,rows,step,heights,x0,z0}=patch;
   const count=cols*rows,xyz=new Float32Array(3*count),colors=new Float32Array(3*count);
   const cover=new Uint8Array(3*count),empty=new THREE.BufferAttribute(new Uint8Array(count),1,true);
+  const sand=source && new Uint8Array(count),skirt=source && new Uint8Array(count);
   const indices=new Uint32Array((cols-1)*(rows-1)*6);
   let n=0;
   for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
     const a=j*cols+i,x=x0+step*i,z=z0+step*j,h=heights[a];
     xyz[3*a]=x;xyz[3*a+1]=h;xyz[3*a+2]=z;
+    if(i!==cols-1 && j!==rows-1){
+      const b=a+1,c0=a+cols,d=c0+1;
+      indices[n++]=a;indices[n++]=c0;indices[n++]=b;
+      indices[n++]=b;indices[n++]=c0;indices[n++]=d;
+    }
+    if(source){
+      // 沙海细分后按原三角面插值，保留路肩、岩窟与草地过渡的遮罩。
+      const tx=(x+HALF)/CELL,tz=(z+HALF)/CELL,fx=tx%1,fz=tz%1;
+      const k=Math.floor(tz)*N1+Math.floor(tx);
+      const upper=fx+fz<=1,base=upper?k:k+N1+1;
+      const u=upper?fx:1-fz,v=upper?fz:1-fx;
+      const sample=(array,m=1,c=0)=>array[m*base+c]*(1-u-v)+array[m*(k+1)+c]*u+array[m*(k+N1)+c]*v;
+      sand[a]=sample(source.sand.array);
+      skirt[a]=sample(source.sandstone.array);
+      for(let c=0;c<3;c++){
+        colors[3*a+c]=sample(source.color.array,3,c);
+        cover[3*a+c]=sample(source.cover.array,3,c);
+      }
+      continue;
+    }
     const slope=getSlope(x,z),c=terrainColor(x,z,h,slope);
     // 岩顶之下的岸坡也处在阴影里，随进深压暗，避免洞内露出日照亮斑。
     const shade=patch===peakLand ? smoothstep(-3,14,QINGXI_CAVE.z-z)*
@@ -445,16 +479,16 @@ function buildPeakSurface(scene,patch,material,name) {
       cover[3*a+1]*=1-snow;
       cover[3*a+2]=255*snow;
     }
-    if(i===cols-1 || j===rows-1) continue;
-    const b=a+1,c0=a+cols,d=c0+1;
-    indices[n++]=a;indices[n++]=c0;indices[n++]=b;
-    indices[n++]=b;indices[n++]=c0;indices[n++]=d;
   }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.BufferAttribute(xyz,3));
   geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
   geo.setAttribute('cover',new THREE.BufferAttribute(cover,3,true));
   geo.setAttribute('sand',empty);geo.setAttribute('sandstone',empty);
+  if(source){
+    geo.setAttribute('sand',new THREE.BufferAttribute(sand,1,true));
+    geo.setAttribute('sandstone',new THREE.BufferAttribute(skirt,1,true));
+  }
   if(patch===wulingGrid) {
     const cliff=new Uint8Array(count);
     for(let i=0;i<count;i++) cliff[i]=cover[3*i+1]*wulingWeight(xyz[3*i],xyz[3*i+2]);
@@ -476,19 +510,25 @@ function buildTerrain(scene) {
 // 只缓存吉萨周围的沙地。低角度日照来自东西两侧，略偏向 +Z。
 // R/G 记录两侧最高遮挡坡度，B 是沙脊相对周围地面的高度，A 排除海滩等非沙丘地面。
 function duneHorizons(sand){
-  // 光照网格按四分之一地形格采样。小沙脊只影响表面明暗，不改变道路或建筑的碰撞高度。
-  const size=960,step=CELL/4,data=new Uint8Array(size*size*4),height=new Float32Array(size*size);
-  const x0=(Math.round(DESERT.x/CELL)-size/8)*CELL,z0=(Math.round(DESERT.z/CELL)-size/8)*CELL;
+  // 按四分之一地形格采样，包含已细分的次级沙脊。
+  const size=1024,step=CELL/4,data=new Uint8Array(size*size*4),height=new Float32Array(size*size);
+  const x0=(Math.round((DESERT.x+300)/CELL)-size/8)*CELL,z0=(Math.round(DESERT.z/CELL)-size/8)*CELL;
   for(let j=0;j<size;j++) for(let i=0;i<size;i++){
     const x=x0+i*step,z=z0+j*step,k=j*size+i;
-    const h=height[k]=coarseHeight(x,z);
-    if(h<5 || !sand[Math.round((z+HALF)/CELL)*N1+Math.round((x+HALF)/CELL)]) continue;
-    const mask=desertMask(x,z)*smoothstep(5,10,h);
+    const h=height[k]=getHeight(x,z);
+    // 复用已计算的沙地覆盖率，不在每个光照采样点重算所有地域和建筑边界。
+    const cover=sand[Math.round((z+HALF)/CELL)*N1+Math.round((x+HALF)/CELL)];
+    if(h<5 || !cover) continue;
+    const mask=cover/255*smoothstep(5,10,h);
     if(mask<=0) continue;
-    data[4*k+3]=255*mask;
-    const u=.8*x+.6*z,v=.8*z-.6*x;
-    const ripple=barchans(u/52+.37*vnoise(x*.02,z*.014),v/71+.18*vnoise(x*.011,z*.018));
-    height[k]+=4.6*ripple*mask*smoothstep(.18,.58,vnoise(u*.008,v*.009));
+    data[4*k+3]=255*mask*smoothstep(56,80,Math.min(i,j,size-1-i,size-1-j));
+  }
+  // 抹平三角面交线给远景投影带来的锯齿，单独保留真实地形用于行走与碰撞。
+  const row=new Float32Array(size);
+  for(const stride of [1,size]) for(let j=0;j<size;j++){
+    const start=stride===1?j*size:j;
+    for(let i=0;i<size;i++) row[i]=height[start+i*stride];
+    for(let i=1;i<size-1;i++) height[start+i*stride]=.25*(row[i-1]+2*row[i]+row[i+1]);
   }
   for(let j=12;j<size-14;j++) for(let i=56;i<size-56;i++){
     const k=j*size+i,p=4*k,h=height[k];
@@ -576,7 +616,7 @@ function* buildTerrainStages(scene) {
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.91 }));
   const grassMap=meadowTexture();
   const dunes=duneHorizons(sand);
-  mesh.material.addEventListener('dispose',()=>dunes.map.dispose());
+  mesh.material.addEventListener('dispose',()=>{dunes.map.dispose();grassMap.dispose();});
   // 在片元上按海拔生成连续岩层，避免陡壁上相邻顶点跨过数层岩石。
   mesh.material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec3 cover; varying vec3 vCover; attribute float sandstone; varying vec4 vRock;\n' +
@@ -611,16 +651,25 @@ function* buildTerrainStages(scene) {
           relief+=lime*(.012*rings-.006*pores);
           diffuseColor.rgb*=1.+lime*(.19*groundPatch.r+nearTex*(.24*rings-.12-.28*pores+.17*grit.r));
         }
-        if(vCover.x>.001) {
-          vec2 tuftUV=field+groundPatch.gb*1.6+driftUV*12.;
-          float shortGrass=texture2D(grassMap,tuftUV/14.).r-.5;
-          float meadow=texture2D(grassMap,vec2(tuftUV.x+tuftUV.y,tuftUV.y-tuftUV.x)/127.).r-.5;
-          float mottling=groundPatch.g*.84+fleck.g*.72+grit.g*.23+
-            shortGrass*.86+meadow*mix(.24,1.05,smoothstep(20.,100.,distance(vRock.xyz,cameraPosition)));
-          diffuseColor.rgb*=1.+vCover.x*(mottling+groundPatch.b*vec3(.42,.26,.13));
-          float straw=smoothstep(.13,.42,groundPatch.b*.6+fleck.g+shortGrass*.24);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.215,.065)*(1.+shortGrass),vCover.x*straw*.34);
-          relief+=vCover.x*(.033*shortGrass+.017*fleck.g+.009*grit.g);
+        float meadowCover=vCover.x*(1.-vSand)*(1.-vRock.w);
+        if(meadowCover>.001) {
+          vec2 tuftUV=field+groundPatch.gb*.77+driftUV*8.;
+          vec3 blades=texture2D(grassMap,tuftUV/9.).rgb;
+          vec2 crossSlope=vec2(field.x+.36*field.y,field.y-.36*field.x+vRock.y*1.7);
+          vec3 clumps=texture2D(grassMap,crossSlope/vec2(83.,53.)+driftUV*.19).rgb;
+          // 山坡上细碎的草穗沿浅沟聚集，远处只保留随地势起伏的柔和色带。
+          float swath=texture2D(sandMap,crossSlope*vec2(.0012,.0044)+driftUV*.16).g-.5;
+          float detail=blades.r-.46;
+          float leaf=clumps.r-.46;
+          float hue=swath*.66+groundPatch.b*.19+(clumps.g-.5)*.33+(blades.g-.5)*.17;
+          float tone=groundPatch.g*.53+fleck.g*.43+grit.g*.13+detail*.57+leaf*.51+swath*.54;
+          vec3 grass=diffuseColor.rgb*(1.+tone+hue*vec3(.68,.26,-.04));
+          // 近处草根之间的遮蔽，和远处整体受光的草坡连续过渡。
+          grass*=mix(vec3(.47,.63,.59),vec3(1.),smoothstep(3.,20.,length(vViewPosition)));
+          float heads=smoothstep(.005,.32,swath+groundPatch.g+.16*fleck.g);
+          grass+=vec3(.39,.365,.21)*heads*(.61*blades.b+.46*clumps.b+.1*max(0.,leaf));
+          diffuseColor.rgb=mix(diffuseColor.rgb,grass,meadowCover);
+          relief+=meadowCover*(.021*detail+.018*leaf+.012*fleck.g+.004*grit.g);
         }
         if(vCover.y>.001) {
           // 三向投影，避免岩壁与纹理方向平行时纹理被拉成长条。
@@ -687,16 +736,26 @@ function* buildTerrainStages(scene) {
         roughnessFactor=clamp(.93-.12*vCover.y-.21*vCover.z+.1*fleck.g-.42*moisture,.32,1.);`)
       .replace('#include <aomap_fragment>',`#include <aomap_fragment>
         #if NUM_DIR_LIGHTS > 0
+        if(meadowCover>.001){
+          // 依据真实光向增强草坡明暗。逆光的草尖透出暖色，阴坡仍保留天光。
+          vec3 grassSun=directionalLights[0].direction;
+          float rise=dot(geometryNormal,grassSun)-inverseTransformDirection(grassSun,viewMatrix).y;
+          float facing=smoothstep(-.22,.22,rise)-.5;
+          float rim=pow(max(0.,dot(-normalize(vViewPosition),grassSun)),4.);
+          vec3 lit=vec3(1.+.64*facing)+vec3(.44,.33,.11)*rim;
+          reflectedLight.directDiffuse*=mix(vec3(1.),lit,meadowCover*(1.-groundRain*.65));
+        }
         if(vSand>.001 && vRock.y>4.){
           vec4 horizon=texture2D(duneMap,(vRock.xz-duneArea.xy)*duneArea.z);
           vec3 sunRay=inverseTransformDirection(directionalLights[0].direction,viewMatrix);
           float sunlight=smoothstep(.10,.65,directionalLights[0].color.r)*(1.-groundRain*.8);
           float ridge=horizon.b-.5;
           float skyline=mix(horizon.g,horizon.r,smoothstep(-.1,.1,sunRay.x))*abs(sunRay.x);
-          float shadow=smoothstep(-.012,.035,skyline-sunRay.y);
+          float shadow=smoothstep(-.025,.065,skyline-sunRay.y);
           float lowSun=1.-smoothstep(.16,.70,sunRay.y);
           // 使用未叠加沙粒的坡面法线，避免远景投影随近处风纹闪动。
-          float facing=dot(geometryNormal,directionalLights[0].direction);
+          float facing=dot(geometryNormal,directionalLights[0].direction)
+                       +.46*(horizon.g-horizon.r)*sunRay.x;
           float sunlit=smoothstep(-.06,.43,facing)*(1.-shadow);
           float mask=horizon.a*vSand;
           vec3 bounce=mix(vec3(.75,.675,.91),vec3(1.),sunlit);
@@ -708,7 +767,7 @@ function* buildTerrainStages(scene) {
           vec3 direct=mix(vec3(1.,.997,.972),vec3(1.29,1.06,.84),lowSun*sunlight);
           // 脊线朝向太阳的一面形成窄亮边，避免给背光的山脊补光。
           float lip=smoothstep(.10,.48,ridge)*smoothstep(.02,.36,facing-sunRay.y);
-          direct*=exposure*(1.+.44*ridge+sunlight*(.48*(facing-sunRay.y)+.32*lip));
+          direct*=exposure*max(.12,1.+.44*ridge+sunlight*(.48*(facing-sunRay.y)+.32*lip));
           reflectedLight.directDiffuse*=mix(vec3(1.),direct*(1.-.95*shadow),mask);
           reflectedLight.directSpecular*=1.-mask*shadow;
         }
@@ -719,6 +778,7 @@ function* buildTerrainStages(scene) {
   scene.add(mesh);
   yield [34,'细化山脊与岩层'];
   buildPeakSurface(scene,peakLand,mesh.material,'青溪峰林 · 溶蚀山脊');
+  buildPeakSurface(scene,sandGrid,mesh.material,'吉萨沙海 · 新月沙丘',g.attributes);
   yield [34.2,'塑造五彩池与瀑布河谷'];
   buildPeakSurface(scene,terraces,mesh.material,'五彩池 · 钙华滩');
   buildPeakSurface(scene,rainbowGrid,mesh.material,'五彩大瀑布 · 河谷');
@@ -2486,6 +2546,7 @@ function buildSky(scene) {
   const hemi = new THREE.HemisphereLight(0xe2f2ff, 0xbfa67e, 0.52);
   const light = new THREE.DirectionalLight(0xfff0d2, 0.62);
   const shadowRight=new THREE.Vector3(),shadowUp=new THREE.Vector3();
+  const shadowDelta=new THREE.Vector3();
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
   const sc = light.shadow.camera;
@@ -2579,6 +2640,8 @@ function buildSky(scene) {
       }
 
       // 主光：白天跟着太阳，夜里跟着月亮
+      // 上一帧已对齐的光照中心作为局部原点，避免太阳转动时栅格绕全岛原点扫过地面。
+      shadowDelta.subVectors(focus,light.target.position);
       light.target.position.copy(focus);
       if (sh > -0.06) {
         light.position.copy(focus).addScaledVector(sunDir, 850);
@@ -2596,7 +2659,7 @@ function buildSky(scene) {
       shadowUp.crossVectors(dir,shadowRight).normalize();
       const texel=(sc.right-sc.left)/light.shadow.mapSize.x;
       for(const axis of [shadowRight,shadowUp]){
-        const offset=focus.dot(axis);
+        const offset=shadowDelta.dot(axis);
         const shift=Math.round(offset/texel)*texel-offset;
         light.position.addScaledVector(axis,shift);
         light.target.position.addScaledVector(axis,shift);
@@ -2763,6 +2826,40 @@ function buildWeather(scene, random=Math.random) {
 // R 通道存放重叠叶片及中脉，G 通道存放纵向树皮。树冠摇动时纹理随局部坐标移动。
 let leafBarkMap;
 function shadePlants(shader,grass) {
+  if(grass==='meadow'){
+    // 局部 UV 横向从 -1 到 1，纵向沿叶身。只有近看才显现叶缘和中脉。
+    const varying='varying vec2 meadowUV;\n';
+    shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nmeadowUV=uv;');
+    if(!shader.fragmentShader) return;
+    shader.uniforms.meadowRain=WIND.rain;
+    shader.fragmentShader=varying+'uniform float meadowRain;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        float leafT=meadowUV.y;
+        float sunTip=smoothstep(.15,.97,leafT);
+        float closeLeaf=1.-smoothstep(3.,14.,length(vViewPosition));
+        float crossLeaf=abs(meadowUV.x);
+        float vein=(1.-smoothstep(.025,.18,crossLeaf))*(1.-smoothstep(.74,.98,leafT));
+        float rim=smoothstep(.74,.99,crossLeaf);
+        diffuseColor.rgb*=mix(vec3(.22,.36,.31),vec3(1.16,1.14,.96),sunTip);
+        diffuseColor.rgb*=1.+closeLeaf*(.21*vein+.25*rim+.095*meadowUV.x);
+        diffuseColor.rgb*=1.-.11*meadowRain;`)
+      .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+        // 薄叶两面均有透光，越远越接近整片草坪的受光方向，压低闪烁。
+        vec3 leafUp=viewMatrix[1].xyz;
+        normal=normalize(leafUp+normal*(.35+.37*closeLeaf));`)
+      .replace('#include <output_fragment>',`
+        // 高光取自直射光，树影下、夜间都随光照衰减。
+        #if NUM_DIR_LIGHTS > 0
+          vec3 halfDir=normalize(vViewPosition)+directionalLights[0].direction;
+          halfDir*=inversesqrt(max(.001,dot(halfDir,halfDir)));
+          float glint=pow(max(0.,dot(normal,halfDir)),12.);
+          outgoingLight+=reflectedLight.directDiffuse.g*vec3(.94,1.,.81)*closeLeaf*
+            (.045*vein+.12*rim+(.16+.32*meadowRain)*glint)*sunTip;
+        #endif
+        #include <output_fragment>`);
+    return;
+  }
   if(!grass && !leafBarkMap) {
     const n=256, pixels=new Uint8Array(n*n*4).fill(128), rng=mulberry32(78156);
     for(let i=0;i<1800;i++) {
@@ -2834,7 +2931,7 @@ function bambooWind(material) {
       transformed.xz+=direction*bend*1.38;
       transformed.y-=bend*bend*.14;
       float ripple=phase+leafFlex.y+windTime*7.6;
-      float flutter=leafFlex.x*(.28+.72*gust)*min(speed*.33,1.6);
+      float flutter=${material.isMeshDepthMaterial?'0.':'leafFlex.x*(.28+.72*gust)*min(speed*.33,1.6)'};
       transformed.y+=flutter*(.15*sin(ripple)+.052*sin(ripple*2.35));
       transformed.xz+=flutter*(direction*.12+vec2(-direction.y,direction.x)*.105*cos(ripple));
     `);
@@ -2845,10 +2942,27 @@ function bambooWind(material) {
 
 function windBend(material,grass=false) {
   material.userData.grassWind=grass;
-  material.customProgramCacheKey=()=>grass?'grass-wind':'tree-wind';
+  material.customProgramCacheKey=()=>grass==='meadow'?'meadow-wind':grass?'grass-wind':'tree-wind';
   material.onBeforeCompile=shader=>{
     shader.uniforms.windTime=WIND.time;
     shader.uniforms.windSpeed=WIND.vector;
+    if(grass==='meadow'){
+      shader.vertexShader='uniform vec2 windSpeed; uniform float windTime;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+          vec2 root=modelMatrix[3].xz+instanceMatrix[3].xz;
+          vec2 axis=normalize(instanceMatrix[0].xz);
+          vec2 localWind=vec2(dot(axis,windSpeed),dot(vec2(-axis.y,axis.x),windSpeed));
+          float speed=length(localWind);
+          float phase=dot(root,vec2(.31,.17))-windTime*1.87;
+          float wave=.52+.24*sin(phase)+.17*sin(phase*1.68+.48*root.y)
+            +.07*sin(position.x*5.+position.z*3.+axis.y*6.-windTime*4.3);
+          float tip=uv.y*uv.y*position.y;
+          float flex=.56*wave/(speed+4.);
+          transformed.xz+=localWind*flex*tip;
+          transformed.y-=.5*tip*speed*speed*flex*flex;`);
+      if(!material.isMeshDepthMaterial) shadePlants(shader,grass);
+      return;
+    }
     const bend=grass?'0.21*h*h':'0.005*h*h+0.012*h';
     shader.vertexShader='uniform vec2 windSpeed; uniform float windTime;\n'+
       shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -2856,7 +2970,7 @@ function windBend(material,grass=false) {
         float h=max(position.y,0.0);
         float phase=dot(root,vec2(0.072,0.039))-windTime*2.06;
         float gust=0.48+0.25*sin(phase)+0.18*sin(phase*1.76+root.x*0.28)
-                   +0.09*sin(position.x*2.3+position.z+windTime*4.1);
+                   ${material.isMeshDepthMaterial?'':'+0.09*sin(position.x*2.3+position.z+windTime*4.1)'};
         vec2 axis=normalize(instanceMatrix[0].xz);
         vec2 localWind=vec2(dot(axis,windSpeed),dot(vec2(-axis.y,axis.x),windSpeed));
         transformed.xz+=localWind*(${bend})*gust*0.34;`);
@@ -3096,111 +3210,6 @@ class CrownBuilder extends CurvedBuilder {
   }
 }
 
-function treeGeos() {
-  const pine = new CurvedBuilder().at(0, 0, 0);
-  pine.cyl(0.45, 0.6, 2.6, 0, 0, 0, P.trunk, 5);
-  pine.cone(3.2, 4.6, 0, 2.0, 0, P.pine, 6).cone(2.5, 4.2, 0, 4.6, 0, P.pine, 6).cone(1.7, 3.8, 0, 7.0, 0, P.pineL, 6);
-  const round = new CrownBuilder().at(0, 0, 0);
-  round.cyl(0.5, 0.7, 3.4, 0, 0, 0, P.trunk, 5);
-  round.ball(3.0, 0, 5.6, 0, P.leaf, 1, 0.9, 1).ball(2.1, 1.6, 7.2, 0.6, P.leafL, 1, 1, 1, 0).ball(1.9, -1.5, 6.8, -0.8, P.leaf, 1, 1, 1, 0);
-  // 雨林乔木：高树干、宽树冠、垂下的藤蔓
-  const jungle = new CrownBuilder().at(0, 0, 0);
-  jungle.cyl(0.7, 1.15, 9.5, 0, 0, 0, P.woodD, 6);
-  jungle.ball(6.6, 0, 11, 0, col(0x2f7d3a), 1.3, 0.55, 1.3, 1);
-  jungle.ball(4.0, 3.4, 12.6, 1.6, col(0x43964a), 1, 0.7, 1, 0).ball(3.6, -3.2, 13.0, -1.4, col(0x286b33), 1, 0.7, 1, 0);
-  jungle.cyl(0.13, 0.13, 5, 2.6, 5.2, 1.4, col(0x3f8a3f), 4).cyl(0.13, 0.13, 4.2, -2.8, 6, -0.9, col(0x3f8a3f), 4);
-  // 雨林灌木与花
-  const acacia = new CrownBuilder(), bark=col(0x634531);
-  acacia.cyl(0.37,0.69,4.7,0,0,0,bark,6);
-  for (let k=0; k<3; k++) {
-    const x=Math.cos(k*2.094)*2.6, z=Math.sin(k*2.094)*2.6;
-    beam(acacia,[0,3.3,0],[x,6+k*0.64,z],0.52,bark);
-    acacia.ball(4.45,x,6.35+k*0.64,z,k===2 ? col(0x879438) : col(0x667c32),1,0.34,1,0);
-  }
-  const bush = new CrownBuilder().at(0, 0, 0);
-  bush.ball(2.2, 0, 1.3, 0, col(0x3a8f45), 1.2, 0.75, 1.2, 0).ball(1.4, 1.5, 1.6, 0.6, col(0x55a84f), 1, 0.8, 1, 0);
-  bush.ball(0.55, -0.8, 2.5, 0.9, col(0xff5f7a), 1, 1, 1, 0).ball(0.5, 1.2, 2.3, -0.7, col(0xffd23f), 1, 1, 1, 0);
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.094, x = Math.sin(a), z = Math.cos(a);
-    round.add(new THREE.CylinderGeometry(0.15, 0.32, 2.8, 5), P.trunk, round.xf(x, 3, z, a, 0.8));
-    round.ball(1.65, 2.1*x, 4.6 + i*0.46, 2.1*z, i === 2 ? P.leafL : col(0x478e46), 1, 0.88, 1, 0);
-    pine.cone(1.25, 3.6, x*1.95, 1.65+i*0.45, z*1.95, i === 1 ? P.pineL : P.pine, 5, a);
-  }
-  const birch=new CrownBuilder(), mapleBase=new CrownBuilder(), willow=new CrownBuilder(), cypress=new CrownBuilder();
-  const ivory=col(0xdfd8c2), leaf=col(0x80ad43), pink=col(0xf9b7bf), cedar=col(0x225c44);
-  birch.cyl(0.13,0.39,9.5,0,0,0,ivory,8);
-  mapleBase.cyl(0.32,0.58,3.2,0,0,0,bark,7);
-  willow.cyl(0.4,0.71,4.7,0,0,0,P.trunk,7);
-  cypress.cyl(0.18,0.48,6,0,0,0,P.trunk,6);
-  for(let i=0;i<9;i++) {
-    const a=i*2.4, x=Math.sin(a), z=Math.cos(a);
-    // 白桦的深色横纹、斜枝和疏落叶簇
-    const y=3.4+i*0.67, r=2.1-i*0.13;
-    birch.ball(0.23,0.3*x,i*0.6+0.6,0.3*z,P.woodD,0.94,0.32,0.94,0);
-    beam(birch,[0,y,0],[x*r,y+1.7,z*r],0.125,ivory);
-    birch.ball(1.54,x*r,y+1.98,z*r,i%3?leaf:col(0xadca59),1,1.21,1,0);
-    cypress.ball(1.64-i*0.105,x*0.27,3.1+i*1.21,z*0.27,i%2?cedar:P.pine,1,1.6+i*0.13,1,0);
-    // 红枫的分枝和冠层，下方统一调整秋叶颜色。
-    const h=4.4+i*0.35, w=3.4-i*0.24;
-    beam(mapleBase,[0,2.2,0],[x*w,h,z*w],0.37,bark);
-    beam(mapleBase,[x*w*0.7,h-0.86,z*w*0.7],[x*w-z,h+0.45,z*w+x],0.17,bark);
-    mapleBase.ball(2.18,x*w,h,z*w,i%2?pink:col(0xea909c),1,0.66,1,1);
-    mapleBase.ball(1.24,x*w-z,h+0.95,z*w+x,col(0xffd9d4),1,0.78,1,0);
-    beam(willow,[0,3.4,0],[x*2.8,6.4,z*2.8],0.29,bark);
-    willow.ball(2.48,x*2.42,6.68+i%3*0.49,z*2.42,i%2?leaf:P.leaf,1,0.74,1,0);
-    for(let k=0;k<3;k++) {
-      const t=a+k*0.24, u=Math.sin(t), v=Math.cos(t);
-      const len=2.8+Math.sin(i*6.84+k)*1.4, d=4.28+0.37*Math.sin(i+k);
-      willow.ball(0.51,u*d,6-len/2,v*d,k%2?leaf:col(0x679d41),1,1.9+len,1,0);
-    }
-    // 云杉横向轮枝和阔叶树冠外围的嫩梢
-    beam(pine,[0,3.2+i*0.43,0],[x*r*1.37,2.6+i*0.44,z*r*1.37],0.16,P.trunk);
-    pine.cone(0.51*r,2.24,x*r*1.19,2.2+i*0.44,z*r*1.19,i%2?P.pine:P.pineL,5,a);
-    round.ball(0.96,x*2.65,5.54+i%4*0.66,z*2.65,i%3?P.leaf:P.leafL,1,1,1,0);
-    if(i%2===0) for(const g of [round,pine,jungle,acacia,mapleBase,willow]) {
-      beam(g,[0,1.07,0],[1.34*x,0.1,1.34*z],0.35,P.trunk);
-    }
-  }
-  const bamboo=new GeoBuilder(), jade=col(0x547c39), node=col(0x96af62);
-  // 竹秆向梢端逐节收尖，竹节只绘制外环，减少整片竹林的隐藏端面。
-  const radius=y=>.176-.0147*y;
-  bamboo.cyl(radius(10.6),radius(0),10.6,0,0,0,jade,7);
-  const flex=[];
-  const leaves=[0x326735,0x558b41,0x699943,0x89b552].map(col);
-  for(let j=1;j<=13;j++) {
-    const y=j*.78, a=j*2.4, r=radius(y);
-    bamboo.add(new THREE.CylinderGeometry(r+.013,r+.018,.048,7,1,true),node,bamboo.xf(0,y,0));
-    if(j<5) continue;
-    const length=1.13+.98*Math.sin((j-5)*Math.PI/8);
-    const point=(f,side=0)=>{
-      const u=length*f,v=side;
-      return [Math.sin(a)*u+Math.cos(a)*v,y+f*(1.57-1.05*f),Math.cos(a)*u-Math.sin(a)*v];
-    };
-    beam(bamboo,point(0),point(.5),.045,jade);
-    beam(bamboo,point(.5),point(1),.027,jade);
-    for(let i=0;i<12;i++) {
-      const f=.23+.067*i,side=i%2?1:-1;
-      const base=point(f),t=a+side*(1.1-.57*f+.21*Math.sin(i*7+j));
-      const len=.58+.18*Math.sin(i*1.82+j)+.34*f;
-      const tip=[base[0]+Math.sin(t)*len,base[1]-.18-.48*f,base[2]+Math.cos(t)*len];
-      const mid=sign=>[lerp(base[0],tip[0],.44)+sign*.102*Math.cos(t),
-        base[1]+.095-.15*f,lerp(base[2],tip[2],.44)-sign*.102*Math.sin(t)];
-      const color=leaves[(i+j)%4];
-      // 与 panel 的两个三角形顶点顺序对应，叶柄固定在枝上。
-      while(flex.length<bamboo.p.length/3*2) flex.push(0,0);
-      const phase=i*1.37+j*2.4;
-      for(const weight of [0,.36,1,0,1,.36]) flex.push(weight,phase);
-      panel(bamboo,base,mid(1),tip,mid(-1),color);
-    }
-  }
-  const maple=mapleBase.geometry(), colors=maple.attributes.color;
-  for(let i=0;i<colors.count;i++) if(colors.getX(i)>.25)
-    colors.setXYZ(i,.92*colors.getX(i),.064+colors.getY(i)*.22,.023);
-  const cane=bamboo.geometry();
-  cane.setAttribute('leafFlex',new THREE.Float32BufferAttribute(flex,2));
-  return { bamboo:cane,maple,birch:birch.geometry(),willow:willow.geometry(),cypress:cypress.geometry(),acacia:acacia.geometry(), pine: pine.geometry(), round: round.geometry(), jungle: jungle.geometry(), bush: bush.geometry() };
-}
-
 function palmTree(b, x, y, z, ry, h, distant=false) {
   if(b.plant) return b.plant('palm',x,y,z,h/8,ry);
   b.at(x, y, z, ry);
@@ -3242,10 +3251,46 @@ function palmTree(b, x, y, z, ry, h, distant=false) {
   }
 }
 
-// 把实例按地块分组，便于视锥剔除
+// 小于阴影纹素的花瓣和竹叶合并成簇投影。可见模型切换精度时不替换这层轮廓。
+function canopyShadow(scene,shape,matrices,bamboo=false){
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',shape.attributes.position);
+  if(bamboo) geometry.setAttribute('leafFlex',shape.attributes.leafFlex);
+  const material=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:THREE.DoubleSide});
+  const caster=new THREE.InstancedMesh(geometry,material,matrices.length);
+  const bounds=new THREE.Box3(),root=new THREE.Vector3();
+  let scale=0;
+  matrices.forEach((matrix,i)=>{
+    caster.setMatrixAt(i,matrix);
+    bounds.expandByPoint(root.setFromMatrixPosition(matrix));
+    scale=Math.max(scale,matrix.getMaxScaleOnAxis());
+  });
+  geometry.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+  geometry.boundingSphere.radius+=scale*14;
+  caster.name=bamboo?'竹林 · 投影':'樱树 · 投影';
+  caster.frustumCulled=caster.castShadow=true;
+  const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+  caster.customDepthMaterial=bamboo?bambooWind(depth):windBend(depth);
+  // r149 的阴影阶段先于常规渲染，且不调用这两个回调。主画面跳过代理实例。
+  caster.onBeforeRender=()=>{caster.count=0;};
+  caster.onAfterRender=()=>{caster.count=caster.instanceMatrix.count;};
+  scene.add(caster);
+}
+
+// 把实例按地块分组，便于视锥剔除。
 function scatter(scene, geo, mat, items, lod, distant = null, chunk = 680) {
   const shadow=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
-  const depth=mat.userData.bambooWind?bambooWind(shadow):windBend(shadow,mat.userData.grassWind);
+  const bamboo=mat.userData.bambooWind && distant;
+  const depth=bamboo?null:windBend(shadow,mat.userData.grassWind);
+  // 竹叶的实心投影适当内收，保留林间光斑，不缩细竹秆。
+  const bambooHull=bamboo?distant.clone():null;
+  if(bambooHull){
+    const p=bambooHull.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i),z=p.getZ(i);
+      if(x*x+z*z>.04) p.setXYZ(i,x*.83,p.getY(i),z*.83);
+    }
+  }
   const groups = new Map();
   for (const it of items) {
     const key = Math.floor((it.x + HALF) / chunk) + ',' + Math.floor((it.z + HALF) / chunk);
@@ -3254,7 +3299,7 @@ function scatter(scene, geo, mat, items, lod, distant = null, chunk = 680) {
   }
   const d = new THREE.Object3D(), c = new THREE.Color();
   for (const list of groups.values()) {
-    const g = geo.clone();
+    const g = treeBuffer(geo);
     const mesh = new THREE.InstancedMesh(g, mat, list.length);
     const box = new THREE.Box3();
     let maxS = 0;
@@ -3267,37 +3312,69 @@ function scatter(scene, geo, mat, items, lod, distant = null, chunk = 680) {
     const sph = new THREE.Sphere();
     box.getBoundingSphere(sph); sph.radius += 20 * maxS;
     g.boundingSphere = sph;
-    mesh.castShadow = true; mesh.receiveShadow = true;
-    mesh.customDepthMaterial=depth;
+    mesh.receiveShadow = true;
+    if(bambooHull){
+      const matrices=list.map((_,i)=>{
+        const matrix=new THREE.Matrix4();
+        mesh.getMatrixAt(i,matrix);
+        return matrix;
+      });
+      canopyShadow(scene,bambooHull,matrices,true);
+    }else{
+      mesh.castShadow=true;
+      mesh.customDepthMaterial=depth;
+    }
     mesh.frustumCulled = true;
     scene.add(mesh);
     // 实例坐标已在世界空间，远近模型复用相同矩阵和颜色。
-    const far = distant?.clone();
+    const far = distant ? treeBuffer(distant) : null;
     if (far) far.boundingSphere = sph;
-    lod.push({mesh,near:g,far,sph});
+    lod.push({mesh,near:g,far,sph,stems:list});
   }
 }
 
 // 草叶由深色叶根过渡到浅色叶尖。远处用同一丛草的简化叶片。
-function meadowTuft(simple) {
-  const b=new GeoBuilder(), rng=mulberry32(872);
-  for(let i=0;i<(simple?6:11);i++) {
-    const a=i*2.4,r=rng()*.29,h=.48+.52*rng(),u=Math.sin(a),v=Math.cos(a);
-    const w=(.025+.023*rng())*(simple?1.7:1),lean=.16+rng()*.26;
-    const point=(t,side)=>[u*(r+t*t*lean)+v*side*w,h*t,v*(r+t*t*lean)-u*side*w];
-    const l=point(0,-1),p=point(0,1),tip=point(1,0);
-    const color=col(i%4===0?0xffefae:0xf7ffe2);
-    if(simple) b.tri(l,p,tip,color);
-    else {
-      const m=point(.58,.64),n=point(.58,-.64);
-      b.tri(l,p,m,color).tri(l,m,n,color).tri(n,m,tip,color);
+function meadowTuft(simple,fill=false) {
+  const rng=mulberry32(fill?1493:872),pos=[],uv=[],colors=[],normals=[],indices=[];
+  const across=new THREE.Vector3(),tangent=new THREE.Vector3(),normal=new THREE.Vector3();
+  // 矮草层混排弯叶和新芽，在相近的三角面预算下填满长叶之间的空隙。
+  for(let i=0;i<(fill?36:simple?7:14);i++){
+    const shoot=fill && i>=16;
+    const a=i*2.4+.52*rng(),r=.32*Math.sqrt(rng()),x=r*Math.sin(a),z=r*Math.cos(a);
+    const tilt=a+(fill?4.1:1.5)*(rng()-.5),u=Math.sin(tilt),v=Math.cos(tilt);
+    const h=(.56+.47*rng())*(shoot?.72:1),lean=(.1+.23*rng())*(shoot?.63:1),twist=1.12*(rng()-.5);
+    const w=(.018+.013*rng())*(simple?1.88:fill?.69:1);
+    const k=.81+.32*rng(),lime=rng();
+    const start=pos.length/3;
+    // 叶身渐弯，叶尖沿叶轴扭转；两侧法线向外倾斜，形成纵向折脊。
+    function row(t,width){
+      const angle=tilt+t*twist;
+      across.set(Math.cos(angle),0,-Math.sin(angle));
+      tangent.set(2*u*lean*t,h*(1.17-.34*t),2*v*lean*t);
+      for(let side=width?-1:0;side<=1;side+=2){
+        const d=w*side*width;
+        const offset=lean*t*(fill?.42+.58*t:t);
+        pos.push(x+u*offset+across.x*d,h*t*(1.17-.17*t),z+v*offset+across.z*d);
+        normal.crossVectors(across,tangent).normalize().addScaledVector(across,.29*side).normalize();
+        normals.push(normal.x,normal.y,normal.z);
+        colors.push(k*(.78+.37*lime),k,k*(1.03-.33*lime));
+        uv.push(side,t);
+      }
     }
+    row(0,.86);
+    let j=start;
+    if(!simple && !shoot){
+      row(fill?.52:.37,fill?.85:1);
+      if(!fill) row(.73,.61);
+      for(;j<pos.length/3-2;j+=2) indices.push(j,j+1,j+2,j+2,j+1,j+3);
+    }
+    row(1,0);
+    indices.push(j,j+1,j+2);
   }
-  const geo=b.geometry(), colors=geo.attributes.color;
-  for(let i=0;i<colors.count;i++) {
-    const k=.28+1.02*geo.attributes.position.getY(i);
-    colors.setXYZ(i,colors.getX(i)*k,colors.getY(i)*k,colors.getZ(i)*k);
-  }
+  const geo=new THREE.BufferGeometry();
+  for(const [key,data,size] of [['position',pos,3],['normal',normals,3],['uv',uv,2],['color',colors,3]])
+    geo.setAttribute(key,new THREE.Float32BufferAttribute(data,size));
+  geo.setIndex(indices);
   return geo;
 }
 
@@ -3323,14 +3400,28 @@ function meadowBloom() {
 
 function buildMeadow(scene,terrain,material) {
   const pavement=pavementIndex(scene);
-  const near=meadowTuft(false),far=meadowTuft(true),bloom=meadowBloom();
-  const size=32, count=2304, chunks=new Map();
+  const near=meadowTuft(false),far=meadowTuft(true),fill=meadowTuft(false,true),bloom=meadowBloom();
+  const blockSize=32,fineSize=8,rows=23,chunks=new Map();
+  const fadeEnd=13;
+  const leafMaterial=windBend(material.clone(),'meadow');
+  // 脚边的矮草固定在世界坐标上。按每株草根到镜头的距离收回地面，避免整块跳变。
+  const fillMaterial=windBend(material.clone(),'meadow');
+  const bend=fillMaterial.onBeforeCompile;
+  fillMaterial.customProgramCacheKey=()=>'meadow-fill';
+  fillMaterial.onBeforeCompile=shader=>{
+    bend(shader);
+    shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+      float rootDistance=length((modelViewMatrix*instanceMatrix[3]).xyz);
+      transformed*=1.-smoothstep(5.,${fadeEnd.toFixed(1)},rootDistance);
+      #include <project_vertex>`);
+  };
   const dummy=new THREE.Object3D(),tint=new THREE.Color();
-  const green=col(0x62a338),lime=col(0xc6d85e),shade=col(0x34754a);
+  const green=col(0x418f30),lime=col(0xaac856),shade=col(0x34754a);
   const olive=col(0x859637), straw=col(0xf3bd60);
   const petals=[0xfffbee,0xffcf44,0xff86a1,0xb5a0ff,0xfffbeb].map(c=>col(c));
   const cover=terrain.geometry.attributes.cover.array;
   for(const geo of [near,far,bloom]) geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(),44);
+  fill.boundingSphere=new THREE.Sphere(new THREE.Vector3(),11);
 
   // 直接采样地表材质的草地权重。与地形网格使用同一条三角形对角线。
   function pasture(x,z) {
@@ -3362,12 +3453,13 @@ function buildMeadow(scene,terrain,material) {
     return siteDistance(SITE.qiniandian,x,z)<55.8 ||
       grid.top(x,z,1.35,y-.04,y+1.25,true)>-Infinity;
   }
-  function create(ix,iz) {
+  function create(ix,iz,close=false) {
+    const size=close?fineSize:blockSize,count=close?rows*rows:2304;
     const cx=(ix+.5)*size,cz=(iz+.5)*size,cy=getHeight(cx,cz);
     // 完全在城市铺装内的块不需要逐株生成草地再对建筑和道路逐一排除。
     if(Math.max(Math.abs(cx-SITE.metro.x),Math.abs(cz-SITE.metro.z))+size/2<=CITY_EDGE) return null;
     if(cy<-25 || snowCover(cx,cz,cy)>.97 && cy>250) return null;
-    const rng=mulberry32(Math.imul(ix,73856093)^Math.imul(iz,19349663)^713);
+    const rng=mulberry32(Math.imul(ix,73856093)^Math.imul(iz,19349663)^(close?317:713));
     const dry=zoneWeight(SAVANNA,cx,cz), alpine=zoneWeight(STEPPE,cx,cz);
     const forest=Math.max(forestMask(cx,cz),jungleMask(cx,cz));
     const trails=inariDistance(cx,cz)<30;
@@ -3378,7 +3470,7 @@ function buildMeadow(scene,terrain,material) {
     }
     const grassName=dry>.18?'稀树草原 · 风动草丛':'海岛 · 风动草丛';
     function batch(geo,n,name) {
-      const mesh=new THREE.InstancedMesh(geo,material,n);
+      const mesh=new THREE.InstancedMesh(geo,geo===bloom?material:close?fillMaterial:leafMaterial,n);
       mesh.position.set(cx,cy,cz);
       mesh.name=name;
       mesh.receiveShadow=mesh.frustumCulled=true;
@@ -3391,9 +3483,10 @@ function buildMeadow(scene,terrain,material) {
     function grow(grid,level) {
       const end=count>>level;
       while(used<end) {
-        const stop=used?used*2:count>>5;
+        const stop=close?count:used?used*2:count>>5;
         for(;used<stop;used++) {
-          const x=(ix+rng())*size,z=(iz+rng())*size;
+          const x=ix*size+(close?(used%rows+rng())/rows:rng())*size;
+          const z=iz*size+(close?(Math.floor(used/rows)+rng())/rows:rng())*size;
           const weight=pasture(x,z);
           if(terraceDistance(x,z)<1.08) continue;
           if(weight<.36 || desertMask(x,z)>.38 || zoneWeight(CANYON,x,z)>.36) continue;
@@ -3404,31 +3497,33 @@ function buildMeadow(scene,terrain,material) {
           if(roads.some(([a,b,u,v])=>distSeg(x,z,a,b,u,v)<6.15) || (trails && inariDistance(x,z)<4.4)) continue;
           if(paved(grid,x,y,z)) continue;
           const patch=vnoise(x*.14,z*.14);
-          if(rng()>weight*(.54+patch)) continue;
+          if(rng()>weight*(close?.81+.52*patch:.54+patch)) continue;
           const meadow=vnoise(x*.036,z*.036);
           const scale=.68+patch*.45+rng()*.38;
-          const tall=lerp(.53+.11*alpine,.98,dry);
+          const trim=.64+.36*smoothstep(615,735,siteDistance(SITE.metro,x,z));
+          const tall=lerp(.53+.11*alpine,.98,dry)*trim;
           dummy.position.set(x-cx,y-.09-cy,z-cz);
           dummy.rotation.y=rng()*Math.PI*2;
           const spread=scale*(1-.6*slope);
-          dummy.scale.set(spread,scale*tall,spread);
+          dummy.scale.set(spread,scale*tall*(close?.78:1),spread);
           dummy.updateMatrix();
-          if(!grass) grass=batch(near,count,grassName);
+          if(!grass) grass=batch(close?fill:near,count,grassName);
           grass.setMatrixAt(tufts,dummy.matrix);
-          tint.copy(green).lerp(lime,meadow*.65+rng()*.19).lerp(shade,forest*.77)
+          tint.copy(green).lerp(lime,meadow*.57+rng()*.22).lerp(shade,forest*.77)
             .lerp(olive,dry).lerp(straw,dry*smoothstep(.22,.95,meadow+rng()*.22));
           grass.setColorAt(tufts++,tint.multiplyScalar(.73+rng()*.42));
 
           // 花色按花斑分布，林荫下和干旱处开花稀疏，高地草甸更繁密。
+          if(close) continue;
           const patchiness=vnoise(x*.096+73,z*.096-21);
           const chance=(.014+.19*smoothstep(.52,.82,patchiness))*(1+.52*alpine-.48*forest-.65*dry);
-          if(rng()<chance && buds<count/4) {
+          if(rng()<chance*trim && buds<count/4) {
             if(!flowers) flowers=batch(bloom,count/4,'海岛 · 野花');
-            dummy.scale.setScalar(scale*(.79+rng()*.32+.32*dry));
+            dummy.scale.setScalar(scale*trim*(.79+rng()*.32+.32*dry));
             dummy.updateMatrix();
             flowers.setMatrixAt(buds,dummy.matrix);
             const color=vnoise(x*.082+8,z*.082+44)+rng()*.12;
-            flowers.setColorAt(buds++,petals[Math.min(4,Math.floor(color*4.6))]);
+            flowers.setColorAt(buds++,petals[Math.min(4,Math.floor(color*(4.6+3.6*alpine)))]);
           }
         }
         levels[Math.log2(count/stop)]=[tufts,buds];
@@ -3442,11 +3537,11 @@ function buildMeadow(scene,terrain,material) {
     return {
       update(grid,d) {
         // 同一地块逐渐抽稀，往返时始终使用同一批植株。
-        const density=clamp((d-33)/16,0,5.99),level=Math.floor(density);
+        const density=close?0:clamp((d-33)/16,0,5.99),level=Math.floor(density);
         const [n,f]=grow(grid,level);
         const t=density-level;
         if(grass) {
-          grass.geometry=d<48?near:far;
+          if(!close) grass.geometry=d<36?near:far;
           grass.count=Math.round(lerp(n,levels[level+1]?.[0]??0,t));
           grass.visible=grass.count>0;
         }
@@ -3468,15 +3563,21 @@ function buildMeadow(scene,terrain,material) {
     if(!active && !chunks.size) return;
     lastX=active?x:Infinity;lastY=y;lastZ=z;
     const wanted=new Set();
-    if(active) for(let i=Math.floor(x/size)-4;i<=Math.floor(x/size)+4;i++) {
-      for(let j=Math.floor(z/size)-4;j<=Math.floor(z/size)+4;j++) {
-        const distance=Math.hypot(x-(i+.5)*size,z-(j+.5)*size,Math.max(0,altitude-15)*.84);
-        if(distance>122) continue;
-        const key=i+','+j;
+    function visit(size,radius,height,close) {
+      const ix=Math.floor(x/size),iz=Math.floor(z/size),span=Math.ceil(radius/size);
+      for(let i=ix-span;i<=ix+span;i++) for(let j=iz-span;j<=iz+span;j++) {
+        const distance=Math.hypot(x-(i+.5)*size,z-(j+.5)*size,height);
+        if(distance>radius) continue;
+        const key=(close?'fine':'')+i+','+j;
         wanted.add(key);
-        if(!chunks.has(key)) chunks.set(key,create(i,j));
+        if(!chunks.has(key)) chunks.set(key,create(i,j,close));
         chunks.get(key)?.update(grid,distance);
       }
+    }
+    if(active) {
+      visit(blockSize,122,Math.max(0,altitude-15)*.84,false);
+      // 叶片淡出距离 + 分块半对角线 + 相机更新间隔。
+      if(altitude<fadeEnd+6) visit(fineSize,fadeEnd+fineSize*Math.SQRT1_2+1.5,0,true);
     }
     for(const [key,piece] of chunks) if(!wanted.has(key)) {
       piece?.dispose();
@@ -3605,15 +3706,10 @@ function* buildTreeStages(scene,terrain) {
     acacias.push({x,y:h-0.28,z,ry:rng()*6.28,s:0.86+rng()*0.8,tint:0.77+rng()*0.32});
   }
   const geos = treeGeos();
-  const palmGeo = new CurvedBuilder();
-  palmTree(palmGeo, 0, 0, 0, 0, 8);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   windBend(mat);
   const lod=[];
-  const pineSilhouette = new GeoBuilder().cone(3.4,10.1,0,0.8,0,P.pine,5).geometry();
-  const broadSilhouette = new GeoBuilder().ball(3.9,0,5.7,0,P.leaf,1,1,1,0).geometry();
-  const canopy = new GeoBuilder().ball(7.8,0,11,0,col(0x2f7d3a),1,0.63,1,0).geometry();
-  scatter(scene,geos.acacia,mat,acacias,lod,geos.acacia);
+  plantForest(scene,'acacia',acacias);
   yield [50,'划分林带与树种'];
   // 保留原来的碰撞点和随机序列，依水系、区域及海拔分群。
   const stands={birch:[],cherry:[],willow:[],cypress:[],pine:[],round:[]};
@@ -3699,22 +3795,17 @@ function* buildTreeStages(scene,terrain) {
       }
     }
   }
-  scatter(scene,wulingPine(false),mat,cliffPines,lod,wulingPine(true),310);
+  plantForest(scene,'cliff',cliffPines);
   const scrub=new GeoBuilder().ball(4.6,0,0,0,col(0x336c35),1,.83,1,0).geometry();
   scatter(scene,scrub,mat,shrubs,lod,scrub);
-  const spire=new GeoBuilder().cone(2.1,13,0,1,0,col(0x225c44),6).geometry();
   yield [52,'生成远近树冠'];
   for(const [species,items] of Object.entries(stands)) {
     if(species==='cherry'){plantSakura(scene,species,items);continue;}
-    const far={pine:pineSilhouette,cypress:spire}[species] || broadSilhouette;
-    scatter(scene,geos[species],mat,items,lod,far);
+    plantForest(scene,species,items);
   }
-  scatter(scene,geos.jungle,mat,jungles,lod,canopy);
-  scatter(scene,geos.bush,mat,bushes,lod);
-  const farPalm=new GeoBuilder();
-  palmTree(farPalm,0,0,0,0,8,true);
-  const palmMat=windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
-  scatter(scene,palmGeo.geometry(),palmMat,palms,lod,farPalm.geometry());
+  plantForest(scene,'jungle',jungles);
+  plantForest(scene,'bush',bushes);
+  plantForest(scene,'palm',palms);
 
   const grassMat=windBend(mat.clone(),true);
   grassMat.side=THREE.DoubleSide;
@@ -3724,15 +3815,24 @@ function* buildTreeStages(scene,terrain) {
   // 只保留每类的一个观察点，优先选择便于步行接近的平缓地面。
   const lastTreeView=new THREE.Vector3();
   const plantSamples={};
-  for(const [kind,items] of Object.entries({...stands,palm:palms,jungle:jungles,bush:bushes,acacia:acacias})) {
+  for(const [kind,items] of Object.entries({...stands,cliff:cliffPines,palm:palms,jungle:jungles,bush:bushes,acacia:acacias})) {
     plantSamples[kind]=items.find(p=>getSlope(p.x,p.z)<.12) || items[0];
   }
   return {
     plantSamples,
+    // 等建筑、植被和载具碰撞都就绪后，再选能落脚的峰顶。
+    selectCliffPine(walker) {
+      const pine=cliffPines.find(p=>{
+        const spot=drySpot(walker,p.x,p.z,5,0,11);
+        return spot && Math.abs(getHeight(spot.x,spot.z)-p.y)<3;
+      });
+      if(pine) plantSamples.cliff=pine;
+    },
     geos,
     // 图鉴远程取景只切换树冠细节，不生成玩家脚下的草地。
     previewTrees(position) {
       updateSakura(scene,position);
+      updateForest(scene,position,true);
       const changed=[];
       for (const {mesh,near,far,sph} of lod) {
         const d=position.distanceTo(sph.center)-sph.radius;
@@ -3741,17 +3841,18 @@ function* buildTreeStages(scene,terrain) {
         mesh.visible=true;
         mesh.geometry=far && d>430?far:near;
       }
-      return ()=>{updateSakura(scene,lastTreeView);for(const [mesh,visible,geometry] of changed) Object.assign(mesh,{visible,geometry});};
+      return ()=>{updateSakura(scene,lastTreeView);updateForest(scene,lastTreeView,true);for(const [mesh,visible,geometry] of changed) Object.assign(mesh,{visible,geometry});};
     },
     update(position,grid) {
       lastTreeView.copy(position);
       updateSakura(scene,position);
+      updateForest(scene,position);
       updateGrass(position,grid);
       for (const {mesh,near,far,sph} of lod) {
         const d = position.distanceTo(sph.center)-sph.radius;
         mesh.visible = d<(far ? 3550 : 195);
         mesh.geometry = far && d>430 ? far : near;
-        mesh.castShadow = d<320;
+        mesh.castShadow = d<(mesh.castShadow?335:315);
       }
     },
     species:Object.fromEntries(Object.entries(stands).map(([id,items])=>[id,items.length])),

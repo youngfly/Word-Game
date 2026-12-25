@@ -50,10 +50,5 @@ function buildPagoda(b, s) {
   b.at(s.x, y, s.z + 26, 0);
   b.cyl(0.6, 0.7, 9, -6, 0, 0, P.wallRed, 8); b.cyl(0.6, 0.7, 9, 6, 0, 0, P.wallRed, 8);
   b.box(17, 0.9, 1.2, 0, 8.2, 0, P.wallRed); b.box(14, 0.7, 1, 0, 6.6, 0, P.wallRed); b.box(18, 0.5, 1.6, 0, 9.1, 0, P.dark);
-  // 石灯
   tiledRoof(b,9.55,19,5.4,14,0.5,2.4,P.roofTeal,P.woodD,0.72,true);
-  for (const sx of [-10, 10]) {
-    b.box(1.2, 0.5, 1.2, sx, 0, -8, P.stoneD); b.box(0.6, 2.2, 0.6, sx, 0.5, -8, P.stoneD);
-    b.box(1.4, 1.2, 1.4, sx, 2.7, -8, P.lamp); b.cone(1.2, 0.9, sx, 3.9, -8, P.stoneD, 4, Math.PI / 4);
-  }
 }

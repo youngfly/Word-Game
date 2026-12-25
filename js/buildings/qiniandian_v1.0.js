@@ -70,15 +70,6 @@ function buildQiniandian(b,s,scene) {
       if(i===0 || i%3===0) continue;
       b.plant('cypress',s.x+side*64*Math.sin(a),s.h,s.z+64*Math.cos(a),1.04+.12*Math.sin(i),a);
     }
-    for(const z of [56,69]) {
-      const x=side*7;
-      b.box(1.1,.46,1.1,x,0,z,trim);
-      b.cyl(.22,.33,1.82,x,.46,z,stone,8);
-      b.box(1.04,.17,1.04,x,2.28,z,trim);
-      b.glowBox(.68,.8,.68,x,2.45,z,col(0xffbb58));
-      b.cyl(.18,.96,.55,x,3.25,z,tile,4,Math.PI/4);
-      b.ball(.15,x,3.84,z,P.gold);
-    }
   }
 
   // 远景保留低面数轮廓，首次进入近景才构建细部，后续往返复用同一个对象。

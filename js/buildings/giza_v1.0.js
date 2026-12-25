@@ -267,39 +267,6 @@ function camel(b, x, y, z, ry) {
   for (const [lx, lz] of [[-0.5, 1.5], [0.5, 1.5], [-0.5, -1.5], [0.5, -1.5]]) b.box(0.4, 2.6, 0.4, lx, 0, lz, CD);
 }
 
-// 枣椰的叶轴沿抛物线展开，两列羽片分别向外下垂。
-function datePalmGeometry() {
-  const g=new GeoBuilder();
-  for(let j=0;j<24;j++) {
-    const r=.51-.005*j;
-    g.cyl(r+.04,r-.06,.35,0,j/3,0,col([0x91623b,0x795135,0x946d45][j%3]),9);
-  }
-  for(let j=0;j<21;j++) {
-    const a=j*2.4,level=j%3,L=5.4-.75*level;
-    const point=(u,v=0,drop=0)=>{
-      const r=L*u;
-      return [Math.cos(a)*r-Math.sin(a)*v,7.86+u*(3.6+level*1.85)-5.48*u*u-drop,Math.sin(a)*r+Math.cos(a)*v];
-    };
-    const leaf=col([0x35643a,0x548035,0x82a344][level]);
-    for(let k=0;k<12;k++) {
-      const u=k/12, w=.17+.69*Math.sin(Math.PI*u);
-      const root=point(u),next=point(u+1/12);
-      for(const side of [-1,1]) {
-        const edge=point(u+.105,side*w,.42*w);
-        g.tri(root,next,edge,leaf);
-        g.tri(next,point(u+.164,side*w*.83,.61*w),edge,leaf);
-      }
-    }
-  }
-  for(let j=0;j<5;j++) {
-    const a=j*1.257,x=.82*Math.cos(a),z=.82*Math.sin(a);
-    beam(g,[0,7.9,0],[x,7.42,z],.075,P.wood);
-    for(let k=0;k<11;k++) g.ball(.13,x+.17*Math.sin(k*2.4),7.44-.069*k,z+.17*Math.cos(k*2.4),
-      col(k%2?0xc66724:0xe6a038),1,1.45,1,0);
-  }
-  return g.geometry();
-}
-
 // 吉萨台地上的浅泉。水色、滩地、植被和涉水边界共用同一条岸线。
 function buildGizaOasis(b,scene,ox,y,oz) {
   const rng=mulberry32(7189), n=144, tau=2*Math.PI;

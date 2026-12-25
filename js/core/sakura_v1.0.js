@@ -2,6 +2,7 @@
 'use strict';
 const sakuraKinds=new Set(['cherry','sakuraWhite','sakuraPink']);
 const sakuraModels=new Map();
+const sakuraShadows=new Map();
 const sakuraGroves=new WeakMap();
 
 function sakuraCrown(seed,lod,tips){
@@ -86,6 +87,20 @@ function sakuraModel(shape,lod){
   if(!sakuraModels.has(id)){
     const seed=[221,786,1359][shape];
     const {geometry,tips}=sakuraBranches(seed,lod);
+    if(lod===2){
+      // 保留主干和分枝。每四个相邻花梢只投一团疏密不等的影子，枝间保留透光缝。
+      const crown=new GeoBuilder(),center=new THREE.Vector3();
+      for(let i=0;i<tips.length;i+=4){
+        center.copy(tips[i]).add(tips[i+1]).add(tips[i+2]).add(tips[i+3]).multiplyScalar(.25);
+        let radius=0;
+        for(let j=0;j<4;j++) radius=Math.max(radius,center.distanceTo(tips[i+j]));
+        crown.ball(.53+.63*radius,center.x,center.y,center.z,P.white,1,.78,1,0);
+      }
+      for(const value of geometry.attributes.position.array) crown.p.push(value);
+      const hull=new THREE.BufferGeometry();
+      hull.setAttribute('position',new THREE.Float32BufferAttribute(crown.p,3));
+      sakuraShadows.set(shape,hull);
+    }
     sakuraModels.set(id,[geometry,sakuraCrown(seed,lod,tips)]);
   }
   return sakuraModels.get(id);
@@ -154,9 +169,6 @@ function plantSakura(scene,kind,items){
   if(!sakuraGroves.has(scene)) sakuraGroves.set(scene,[]);
   const groups=sakuraGroves.get(scene);
   const materials=sakuraMaterials(true);
-  const depth=materials.map(mat=>windBend(new THREE.MeshDepthMaterial({
-    depthPacking:THREE.RGBADepthPacking,side:mat.side,map:mat.map,alphaTest:mat.alphaTest
-  })));
   const forms=[[],[],[]],transform=new THREE.Object3D();
   for(const it of items){
     const random=mulberry32(Math.floor(it.x*997+it.z*1777));
@@ -177,14 +189,19 @@ function plantSakura(scene,kind,items){
       geo.boundingSphere=new THREE.Sphere();
       const mesh=new THREE.InstancedMesh(geo,materials[i],stems.length);
       mesh.name=kind+(i?' · 花簇':' · 树干')+' LOD'+lod;
-      mesh.castShadow=lod!==2;
       mesh.receiveShadow=true;
-      mesh.customDepthMaterial=depth[i];
       mesh.frustumCulled=true;
       mesh.visible=false;
       scene.add(mesh);
       return mesh;
     }));
+    const cells=new Map();
+    for(const {matrix,root} of stems){
+      const cell=Math.floor(root.x/240)+','+Math.floor(root.z/240);
+      if(!cells.has(cell)) cells.set(cell,[]);
+      cells.get(cell).push(matrix);
+    }
+    for(const matrices of cells.values()) canopyShadow(scene,sakuraShadows.get(shape),matrices);
     groups.push({stems,batches});
   });
 }

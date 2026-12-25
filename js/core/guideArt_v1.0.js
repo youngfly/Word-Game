@@ -34,6 +34,7 @@ function guideCamera({site,name,tag}){
   if(lake) view=[0,0,0,lake.r*2.34,.54+LAKES.indexOf(lake),.76];
   if(tag==='神庙大道') view=[0,4,0,120,.09,.23];
   if(tag==='森林') view=[0,8,0,72,.53,.32];
+  if(tag==='沙漠') view=[0,-8,85,154,2.92,.31];
   if(name===RAINBOW_FALL.name){
     origin={...RAINBOW_FALL,h:53};
     view=[0,0,0,189,-1.32,.29];
@@ -99,16 +100,6 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
     }
   }
 
-  function plant(kind){
-    if(trees.geos[kind]) return trees.geos[kind];
-    if(kind==='sugi') return sugiGeometry();
-    if(kind==='datePalm') return datePalmGeometry();
-    if(kind==='palm'){
-      const b=new GeoBuilder();
-      palmTree(b,0,0,0,0,8);
-      return b.geometry();
-    }
-  }
 
   function studio(source,category,ctx){
     const scene=new THREE.Scene(),model=source.clone();
@@ -144,10 +135,9 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
         finally {for(const part of tree.children) part.material.dispose();}
         return;
       }
-      const geo=plant(entry.kind);
+      const geo=trees.geos[entry.kind];
       if(!geo) return guideIllustration(ctx,entry);
-      try {studio(new THREE.Mesh(geo,MAT),category,ctx);}
-      finally {if(!trees.geos[entry.kind]) geo.dispose();}
+      studio(new THREE.Mesh(geo,MAT),category,ctx);
     } else if(entry.site) landscape(entry,ctx);
     else if(entry.model||entry.id) studio(models[entry.model||entry.id],category,ctx);
     else guideIllustration(ctx,entry);

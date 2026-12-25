@@ -5,7 +5,7 @@ function buildNuclearStation(b,s,scene) {
   b.updateWindFarm=buildStationWindFarm(b,scene);
   const enamel=col(0xe4ebe9),pearl=col(0xf7f8f3),concrete=col(0xb4bdbe),steel=col(0x596e7c);
   const blue=col(0x226585),aqua=col(0x29acb2),glass=col(0x35718c),amber=col(0xf8a438);
-  const asphalt=col(0x52616a),lawn=col(0x7da963);
+  const asphalt=col(0x52616a),lawn=col(0x7db447);
   const graphite=col(0x344a59),alloy=col(0x93a9b4),safety=col(0xffbc47);
   const signs=streetLettering(scene,s,[['星 环 核 电 站','#17455d'],['星环  ·  01','#195672'],
     ['能源展厅','#226568'],['汽轮机厂房','#225774']],'星环核电站 · 标识');
@@ -38,7 +38,7 @@ function buildNuclearStation(b,s,scene) {
       if(k<=0 || k>=3) marks.box(.25,.04,5,side*(k<=0?40:20),.2,k*10,pearl);
     }
     beam(marks,[side*32,.24,14],[side*28,.24,19],.25,pearl,.04);
-    b.box(110,.09,19,side*69,.09,-88,lawn);
+    b.lawn(110,.09,19,side*69,.09,-88,lawn);
     for(let k=0;k<10;k++) {
       const x=side*(22+k*10);
       b.plant(k%3?'cypress':'round',s.x+x,s.h+.12,s.z-89,.69,k);

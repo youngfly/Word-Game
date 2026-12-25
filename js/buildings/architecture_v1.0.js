@@ -1,6 +1,47 @@
 /* 建筑构件。局部 +Z 为外立面，Y 为离地高度。 */
 'use strict';
 
+// 修剪方向交替的草坪。公园与球场共用草纤维，条带宽度按场地大小调整。
+function lawnUniforms(shader){
+  shader.uniforms.lawnBlades={value:meadowTexture()};
+  shader.uniforms.lawnNoise=SAND.noise;
+}
+const lawnSurfaceGLSL=`
+  uniform sampler2D lawnNoise,lawnBlades;
+  vec3 cutLawn(vec2 p,float width,vec3 grass){
+    vec2 soil=texture2D(lawnNoise,p*.022).gb-.5;
+    float blade=texture2D(lawnBlades,p*vec2(.195,.124)).r-.5;
+    float tuft=texture2D(lawnBlades,(p.yx+vec2(p.x,-p.y))*.029).r-.5;
+    float lane=p.x/width+.032*soil.r+.012*blade;
+    // 机位升高或贴地远望时，先柔化交界，再合并小于像素的条带。
+    float footprint=fwidth(p.x)/width;
+    float feather=.043+min(1.,footprint)*1.6;
+    float cut=smoothstep(-feather,feather,sin(lane*3.141593))-.5;
+    cut*=1.-smoothstep(.25,1.,footprint);
+    vec3 base=grass*vec3(.74,.82,1.04)*(1.+vec3(.61,.40,.29)*cut);
+    base*=1.+.77*blade+.37*tuft+.17*soil.x+.1*soil.y;
+    return base*vec3(1.+.28*soil.r,1.,1.-.13*soil.r);
+  }
+`;
+
+function parkLawnMaterial(){
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91});
+  mat.name='园区 · 修剪草坪';
+  mat.onBeforeCompile=shader=>{
+    lawnUniforms(shader);
+    const vary='varying vec4 vLawn;\n';
+    shader.vertexShader=vary+'attribute vec4 lawnPatch;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nvLawn=lawnPatch;');
+    shader.fragmentShader=vary+lawnSurfaceGLSL+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      vec2 local=vLawn.xy;
+      float margin=min(vLawn.z-abs(local.x),vLawn.w-abs(local.y));
+      vec3 clipped=cutLawn(local,clamp(vLawn.z*.25,2.25,5.),diffuseColor.rgb);
+      diffuseColor.rgb=mix(diffuseColor.rgb*.68,clipped,smoothstep(.02,.36,margin));`);
+  };
+  return mat;
+}
+
 // 细部按街区合批，避免窗棂、瓦垄和高架拱顶扩大地面碰撞范围。
 class SolidGeometry extends GeoBuilder {
   constructor() { super(); this.bottom=[]; }
@@ -21,8 +62,22 @@ class BuildingBuilder extends SolidGeometry {
     this.upper = new GeoBuilder();
     this.flight = new GeoBuilder();
     this.collision = new SolidGeometry();
+    this.lawnFloor=new SolidGeometry();
+    this.lawnFloor.patches=[];
     this.plants = new Map();
     this.plantSamples = {};
+  }
+  // 每块绿地沿用原盒体。局部坐标以长边为横轴，使条带对齐边界。
+  lawn(w,h,d,x,y,z,color){
+    const floor=this.localBuilder(this.lawnFloor,x,y,z,0);
+    const start=floor.p.length,c=Math.cos(floor.ry),s=Math.sin(floor.ry);
+    floor.box(w,h,d,0,0,0,color);
+    for(let i=start;i<floor.p.length;i+=3){
+      const dx=floor.p[i]-floor.ox,dz=floor.p[i+2]-floor.oz;
+      const u=(dx*c-dz*s)/floor.unit,v=(dx*s+dz*c)/floor.unit;
+      if(w>=d) floor.patches.push(u,v,w*.5,d*.5);
+      else floor.patches.push(v,u,d*.5,w*.5);
+    }
   }
   // 参数相对当前建筑原点，y 为可通行顶面，slope 为沿局部 X 的坡度。
   deck(w,l,x,y,z,angle=0,slope=0,steps=0,lip=0) {
@@ -53,22 +108,11 @@ class BuildingBuilder extends SolidGeometry {
     return stem;
   }
   addPlants(scene) {
-    const geos=treeGeos(), palm=new GeoBuilder();
-    palmTree(palm,0,0,0,0,8);
-    geos.palm=palm.geometry();
-    geos.datePalm=datePalmGeometry();
-    geos.sugi=sugiGeometry();
-    geos.willow=gardenWillow();
-    const mat=windBend(new THREE.MeshLambertMaterial({vertexColors:true}));
     for(const [name,items] of this.plants) {
-      this.plantSamples[name]??=items[0];
+      this.plantSamples[name==='willow'?'garden':name]??=items[0];
       if(sakuraKinds.has(name)){plantSakura(scene,name,items);continue;}
-      const isBamboo=name==="bamboo";
-      const batches=[];
-      if(isBamboo) this.bambooLeaves=fallingBambooLeaves(scene,items,batches);
-      const material=isBamboo?bambooWind(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):
-        (name==='datePalm' || name==='palm')?windBend(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})):mat;
-      scatter(scene,geos[name],material,items,batches,isBamboo?distantBamboo():null,isBamboo?64:800);
+      if(name==='bamboo') this.bambooLeaves=fallingBambooLeaves(scene,items);
+      plantForest(scene,name==='willow'?'garden':name,items);
     }
     this.plants.clear();
   }
@@ -543,12 +587,16 @@ function* buildLandmarkStages(scene) {
   const mills = buildWindmills(places, SITE.windmill, scene);
   yield [74,'合并建筑模型'];
   scene.add(places.mesh(MAT));
+  const lawn=places.lawnFloor.mesh(parkLawnMaterial(),false);
+  lawn.geometry.setAttribute('lawnPatch',new THREE.Float32BufferAttribute(places.lawnFloor.patches,4));
+  lawn.name='园区 · 修剪草坪';
+  scene.add(lawn);
   yield [75,'布置住宅与庭院绿植'];
   addVillas(places,scene);
   places.addPlants(scene);
-  // 球场和城市道路单独渲染，仅在此并入地面碰撞和铺装索引。
+  // 球场、城市道路和人工草坪单独渲染，仅在此并入地面碰撞和铺装索引。
   yield [76,'整理铺装与建筑轮廓'];
-  for(const key of ['sportsFloor','metroFloor']){
+  for(const key of ['sportsFloor','metroFloor','lawnFloor']){
     const floor=places[key],floorStart=places.p.length/9;
     floor.bottom.forEach((y,i)=>places.bottom[floorStart+i]=y);
     for(const v of floor.p) places.p.push(v);

@@ -964,6 +964,7 @@ async function boot() {
     plane:group,car:car.group,moto:moto.group,heli:heli.group,ship:ship.group,jetboat:jetboat.group,
     horse:horse.group,board:board.group,canopy,lakeBoat:lakeBoat.mesh
   });
+  trees.selectCliffPine(walker);
   const bag = createGuide($, BAG, worldMap, summon, travel, {...places.plantSamples,...trees.plantSamples}, wardrobe,guideArt);
 
   // 飞机要放得下：周围一小圈都得是平地、没有水、没有建筑和树，也没有别的载具

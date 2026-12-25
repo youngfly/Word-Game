@@ -714,7 +714,7 @@ function metroCafe(b,s,x,z,signs) {
 function cityOuterBlocks(b,s,glass,trim,frames,bake) {
   const random=mulberry32(7309);
   const colors=[0xba6748,0xe6ceb0,0x6796ad,0x48677e,0x76a3a4,0xe2dad0].map(col);
-  const rim=col(0xe7ddcd),slate=col(0x354752),grass=col(0x759956);
+  const rim=col(0xe7ddcd),slate=col(0x354752),grass=col(0x86b83e);
   function apartment(x,z,w,d,levels,c) {
     const h=.38+7*Math.max(3,Math.round(levels));
     w=Math.min(w*1.09,w<20?20.4:42);
@@ -785,7 +785,7 @@ function cityOuterBlocks(b,s,glass,trim,frames,bake) {
     const levels=Math.max(Math.abs(i+.5),Math.abs(j+.5))===CITY_HALF-.5
       ? 4+Math.floor(stories*.52) : 5+stories;
     if((i*3+j*7)%9===0) {
-      b.box(40,.1,40,x,.38,z,grass);
+      b.lawn(40,.1,40,x,.38,z,grass);
       for(const a of [-13,0,13]) for(const d of [-13,13])
         b.plant('round',s.x+x+a,s.h+.46,s.z+z+d,1.24,random()*6);
     } else if((i+j)%2===0) {
@@ -829,7 +829,7 @@ function* buildMetroStages(b,s,scene) {
   const glass=new GeoBuilder(),trim=new GeoBuilder();
   const chalk=col(0xf6f1dc),steel=col(0x354052),brass=col(0xdca357),stone=col(0xd4ccb9);
   const palette=[0x40849b,0x5b7289,0xe6cfaa,0x64989f,0x974f38,0xc5d8de,0x305677].map(col);
-  const lawn=col(0x72a454),walk=col(0xb2b3b0);
+  const lawn=col(0x8cbe42),walk=col(0xb2b3b0);
   b.at(s.x,s.h,s.z);
   const tree=(x,z,k)=>{
     bake.tree(x,z);
@@ -1085,7 +1085,7 @@ function* buildMetroStages(b,s,scene) {
       metroCafe(b,s,x,z,signs);
       street.at(s.x+x,s.h,s.z+z);
       for(const u of [-1,1]) for(const v of [-1,1]) {
-        b.box(18,.12,18,x+u*12.4,.38,z+v*12.4,lawn);
+        b.lawn(18,.12,18,x+u*12.4,.38,z+v*12.4,lawn);
         for(let n=0;n<4;n++) tree(x+u*(7+n%2*9),z+v*(7+Math.floor(n/2)*9),.95+rng()*.42);
         for(let m=-2;m<=2;m++) street.box(4,.11,.17,u*11,.94,v*2.6+.2*m,P.wood);
         for(let m=0;m<3;m++) street.box(4,.16,.14,u*11,1.12+m*.22,v*3,P.woodD);

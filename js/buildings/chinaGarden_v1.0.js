@@ -2,32 +2,6 @@
 'use strict';
 
 // ---------- 中式园林：大殿、亭、长廊、池塘、九曲桥、月洞门、假山、竹林 ----------
-// 仅用于园内的近景柳树，枝条先向外伸展再垂落，细叶沿长枝交错生长。
-function gardenWillow() {
-  const g=new GeoBuilder(),rng=mulberry32(522),bark=col(0x634934);
-  const greens=[0x497439,0x659343,0x8bb74c,0xa3be59].map(col);
-  g.cyl(.33,.59,3.6,0,0,0,bark,12);
-  for(let i=0;i<16;i++) {
-    const a=i*2.4,h=6+rng()*2.8,r=2.3+rng()*2.36;
-    const pos=(u,v,t=a)=>[u*Math.cos(t),v,u*Math.sin(t)];
-    const elbow=pos(r*.42,h*.73);
-    beam(g,[0,2.7,0],elbow,.26,bark);
-    beam(g,elbow,pos(r*.78,h),.14,bark);
-    g.ball(1.68,...pos(r*.66,h),greens[i%2],1,.57,1,1);
-    for(let j=-2;j<=2;j++) {
-      const t=a+.16*j,len=2.6+3*rng(),end=r+rng()*.95;
-      const point=u=>pos(r*.72+(end-r*.72)*Math.sin(1.76*u),h+.39*Math.sin(u*4.1)-len*u*u,t+.055*Math.cos(5*u));
-      for(let k=0;k<5;k++) beam(g,point(k/5),point((k+1)/5),.037,greens[0]);
-      for(let k=0;k<25;k++) {
-        const u=k/25,p=point(u),q=point(u+.068),side=k%2?1:-1;
-        const dx=Math.sin(t)*side,dz=-Math.cos(t)*side;
-        const tip=[q[0]+dx*.37,q[1]-.26,q[2]+dz*.37];
-        for(const sign of [-1,1]) g.tri(p,[p[0]+dx*.23+dz*.098*sign,p[1]-.21,p[2]+dz*.23-dx*.098*sign],tip,greens[1+(k+i)%3]);
-      }
-    }
-  }
-  return g.geometry();
-}
 
 // 园林细部均使用庭院局部坐标。贴面与矮植被不写入碰撞网格。
 function gardenCourt(b,s,scene) {
@@ -107,26 +81,13 @@ function gardenCourt(b,s,scene) {
     }
   }
   // 分层的迎客松以同一棵原型实例化，随园林风场摆动。
-  const pine=new GeoBuilder(),pines=[],bark=col(0x593f30);
-  const stem=[[0,0,0],[.4,2.5,.3],[-.6,4.6,0],[.6,6.1,-.3],[.25,8.1,0]];
-  for(let i=1;i<stem.length;i++) beam(pine,stem[i-1],stem[i],.84-i*.126,bark);
-  for(let j=0;j<10;j++) {
-    const a=j*2.4,r=4.1-j*.36,x=Math.cos(a)*r,z=Math.sin(a)*r,h=3.5+j*.58;
-    const elbow=[x*.64,h-.83,z*.6];
-    beam(pine,stem[1+Math.floor(j/3)],elbow,.27,bark);
-    beam(pine,elbow,[x,h,z],.19,bark);
-    for(let k=0;k<9;k++) {
-      const u=x+Math.sin(k*2.4)*1.54,v=z+Math.cos(k*2.4)*1.36;
-      pine.ball(1.27,u,h+.25*Math.cos(k*4),v,col([0x214e39,0x35704c,0x4e7e4c][k%3]),1.24,.48,.96,0);
-    }
-    pine.ball(1.8,x,h+.33,z,col(0x508048),1.2,.5,1,1);
-  }
+  const pines=[],bark=col(0x593f30);
   for(const [x,z,k] of [[-30,-37,1.22],[30,-42,1.25],[-59,53,1.14],[-56,-52,1.06],[-23,15,.84],[62,43,1.12],[27,-55,1.2]]) {
     plant(pines,x,z,k,.64);
     b.collision.at(s.x+x,y+.46,s.z+z).cyl(.44*k,.56*k,4*k,0,0,0,bark,8);
     b.flight.at(s.x+x,y+.46,s.z+z).cyl(2.9*k,.88*k,9*k,0,0,0,bark,8);
   }
-  scatter(scene,pine.geometry(),windBend(new THREE.MeshLambertMaterial({vertexColors:true})),pines,[]);
+  plantForest(scene,'cliff',pines);
   for(const [x,z,k] of [[-60,-39,1.12],[44,-46,.93],[-54,45,.84],[61,-29,1.1],[-34,14,.85],[-38,-56,.86],[66,51,.91]]) {
     b.plant('maple',s.x+x,y+.62,s.z+z,k,rng()*6.28);
   }
@@ -469,7 +430,7 @@ function distantBamboo() {
   return geometry;
 }
 
-function fallingBambooLeaves(scene,stems,batches) {
+function fallingBambooLeaves(scene,stems) {
   const rng=mulberry32(7183), capacity=320, leaf=new GeoBuilder();
   const root=[-.25,0,0],tip=[.32,-.032,0],ridge=[-.025,.033,0];
   for(const sign of [-1,1]) {
@@ -495,10 +456,6 @@ function fallingBambooLeaves(scene,stems,batches) {
     if(cameraPos.distanceToSquared(anchor)>36) {
       if(cameraPos.distanceToSquared(anchor)>50*50) mesh.count=0;
       anchor.copy(cameraPos);
-      for(const {mesh,near,far,sph} of batches) {
-        const limit=sph.radius+(mesh.geometry===near?112:94);
-        mesh.geometry=anchor.distanceToSquared(sph.center)<limit*limit?near:far;
-      }
       nearby.length=0;
       for(const stem of stems) {
         const dx=stem.x-anchor.x,dz=stem.z-anchor.z;
@@ -697,19 +654,7 @@ function buildChinaCourt(b,scene) {
       plant(['pine','maple','bamboo','cypress','pine'][i%5],u,v,.85+.66*rng());
     }
   }
-  // 连续石灯为夜间步行标出分支口。
-  for(const [x,z] of [[-205,92],[-150,92],[-42,92],[0,92],[105,92],[178,92],[-42,225],[-125,225]]) {
-    for(const side of [-1,1]) for(const sign of [-1,1]) {
-      const u=c.x+x+8.3*side,v=c.z+z+8.3*sign;
-      b.at(u,getHeight(u,v),v);
-      b.box(1.22,.46,1.22,0,0,0,P.stoneD);
-      b.cyl(.27,.39,1.78,0,.46,0,P.stoneL,8);
-      b.box(1.32,.24,1.32,0,2.22,0,P.stoneD);
-      b.glowBox(.86,1,.86,0,2.46,0,col(0xffc86a));
-      b.cone(1.22,.76,0,3.46,0,roof,4,Math.PI/4);
-      b.ball(.19,0,4.26,0,P.stoneD,1,1.3,1,0);
-    }
-  }
+  buildCourtLanterns(b,scene);
 }
 
 // 太湖石按不规则轮廓挤出，两面贯通的孔洞与石脊形成明暗层次。

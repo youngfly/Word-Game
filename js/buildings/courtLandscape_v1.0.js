@@ -38,6 +38,214 @@ function courtStoneMaterial() {
   return material;
 }
 
+// 五院青石灯。半径以六角外接圆为准，每一面都留有真实的圆窗和内退的灯纸。
+function courtLanternGeometry(fine){
+  const g=new GeoBuilder(),sixth=Math.PI/3;
+  const stone=col(0x908f82),edge=col(0xaaa797),shade=col(0x635f53),recess=col(0x514e42);
+  const cap=col(0x64665f),lip=col(0x808078),soot=col(0x41433d),bronze=col(0x483624);
+  function turn(profile,color,n=fine?28:10){
+    const points=profile.map(([r,y])=>new THREE.Vector2(r,y));
+    const surface=new THREE.LatheGeometry(points,n);
+    g.add(surface,color,g.xf(0,0,0,n===6?sixth/2:0));
+  }
+  // 六角须弥座、鼓形柱础、收分柱身和两层承盘。
+  turn([[0,-.08],[.76,-.08],[.81,.025],[.81,.18],[.77,.225],[.73,.225]],stone,6);
+  turn([[.74,.222],[.74,.247],[.685,.25],[.49,.477],[.39,.495]],shade,6);
+  turn(fine?[[.36,.46],[.412,.48],[.44,.514],[.44,.55],[.408,.584],[.35,.59],
+    [.39,.618],[.393,.65],[.36,.68],[.316,.695],[.288,1.45],[.31,1.458],[.31,1.5],
+    [.345,1.515],[.376,1.567],[.37,1.61],[.292,1.65],[.298,1.71]]:
+    [[.42,.45],[.42,.63],[.32,.68],[.29,1.47],[.37,1.56],[.3,1.72]],stone);
+  turn([[.28,1.67],[.4,1.73],[.58,1.79],[.736,1.914],[.756,1.96]],shade,6);
+  turn([[.72,1.925],[.807,1.975],[.807,2.173],[.767,2.218],[0,2.218]],stone,6);
+  turn([[.55,2.218],[.604,2.24],[.604,2.288],[.571,2.306],[.571,2.34]],edge,6);
+  turn([[.567,3.104],[.609,3.132],[.609,3.195],[.7,3.23],[.7,3.28]],shade,6);
+  if(fine){
+    turn([[.315,.7],[.321,.713],[.321,.731],[.315,.735]],edge);
+    turn([[.29,1.405],[.3,1.412],[.3,1.429],[.289,1.436]],shade);
+    turn([[.73,1.934],[.794,1.96],[.798,1.974]],edge,6);
+  }
+  // 六瓣攒尖顶。檐口中央下垂，脊线向角上挑出，檐下封底。
+  const rows=fine?[[.16,3.894],[.31,3.857],[.44,3.795],[.57,3.65],[.71,3.48],
+    [.844,3.391],[.963,3.351],[1.072,3.35],[1.146,3.37]]:[[.16,3.894],[.47,3.78],[.79,3.42],[1.146,3.37]];
+  const columns=fine?10:4;
+  function tile([r,y],t){
+    const rise=Math.pow(Math.abs(t),3.2)*Math.pow(r/1.146,2.2);
+    return [r*.5*t,y+.168*rise,r*Math.cos(sixth/2)];
+  }
+  for(let i=0;i<6;i++){
+    g.at(0,0,0,i*sixth);
+    for(let j=0;j<columns;j++){
+      const u=j*2/columns-1,v=(j+1)*2/columns-1;
+      for(let k=1;k<rows.length;k++){
+        const a=rows[k-1],b=rows[k];
+        panel(g,tile(a,u),tile(b,u),tile(b,v),tile(a,v),cap);
+      }
+      const a=tile(rows.at(-1),u),b=tile(rows.at(-1),v);
+      const under=p=>[p[0]*.976,p[1]-.102,p[2]*.976];
+      const bevel=p=>[p[0]*1.008,p[1]-.022,p[2]*1.008];
+      panel(g,a,bevel(a),bevel(b),b,lip);
+      panel(g,bevel(a),under(a),under(b),bevel(b),cap);
+      g.tri(under(a),[0,3.151,0],under(b),soot);
+    }
+    if(fine){
+      for(let k=1;k<rows.length;k++){
+        const crown=(r,side)=>{const p=tile(r,side);p[1]+=.023;return p;};
+        const a=rows[k-1],b=rows[k];
+        panel(g,tile(a,.915),tile(b,.915),crown(b,1),crown(a,1),lip);
+        panel(g,crown(a,-1),crown(b,-1),tile(b,-.915),tile(a,-.915),cap);
+      }
+      // 翘角上的滴水瓦当。
+      g.at(0,0,0,(i+.5)*sixth);
+      g.ball(.078,0,3.475,1.135,cap,1,1.08,.43,1);
+      g.ball(.041,0,3.475,1.165,lip,1,1,.3,1);
+      g.at(0,0,0,i*sixth);
+      // 承盘的回纹边框与连菱纹。
+      g.box(.651,.142,.01,0,2.005,.699,recess);
+      g.box(.611,.109,.012,0,2.021,.705,edge);
+      g.box(.586,.087,.012,0,2.032,.712,shade);
+      for(let j=-3;j<=3;j++){
+        const u=j*.079;
+        for(const s of [-1,1]){
+          beam(g,[u-.04,2.075,.721],[u,2.075+s*.031,.721],.011,edge);
+          beam(g,[u,2.075+s*.031,.721],[u+.04,2.075,.721],.011,edge);
+        }
+      }
+      // 斜座上的如意卷草，沿石面起伏。
+      const scroll=(u,y)=>[u,y,.602-.742*(y-.25)];
+      for(const s of [-1,1]){
+        let last=scroll(0,.407);
+        for(let j=0;j<=13;j++){
+          const a=2.64+j*.46,r=.099-.0056*j;
+          const p=scroll(s*(.149+r*Math.cos(a)),.354+r*Math.sin(a)*.78);
+          beam(g,last,p,.023,stone);
+          last=p;
+        }
+      }
+    }
+
+    const face=.4945,y=2.726,n=fine?32:12;
+    const ring=(a,r,z)=>[Math.cos(a)*r,y+Math.sin(a)*r*1.13,z];
+    function wall(a){
+      const x=Math.cos(a),h=Math.sin(a),r=1/Math.max(Math.abs(x),Math.abs(h));
+      return [.286*r*x,y+.389*r*h,face];
+    }
+    for(let j=0;j<n;j++){
+      const a=j*2*Math.PI/n,b=(j+1)*2*Math.PI/n;
+      panel(g,wall(a),wall(b),ring(b,.233,face),ring(a,.233,face),stone);
+      panel(g,ring(a,.233,face),ring(b,.233,face),ring(b,.213,.484),ring(a,.213,.484),edge);
+      panel(g,ring(a,.213,.484),ring(b,.213,.484),ring(b,.213,.44),ring(a,.213,.44),recess);
+    }
+    if(fine){
+      for(const s of [-1,1]){
+        g.box(.044,.771,.046,s*.255,2.342,.503,edge);
+        g.box(.465,.037,.037,0,y+s*.34-.0185,.507,edge);
+        // 窗内铜棂，中央攒成六角，端头埋进窗洞。
+        g.box(.013,.484,.016,s*.058,y-.242,.463,bronze);
+        for(const k of [-1,1]){
+          beam(g,[s*.058,y,.463],[s*.17,y+k*.156,.463],.014,bronze);
+        }
+      }
+      g.box(.443,.015,.017,0,y-.0075,.464,bronze);
+      for(const s of [-1,1]) g.box(.233,.012,.016,0,y+s*.079-.006,.462,bronze);
+    }
+  }
+  g.at(0,0,0);
+  // 宝珠、覆莲、束腰，分别收出轮廓。
+  turn([[0,3.856],[.25,3.856],[.25,3.907],[.18,3.968],[.17,4.026],[.2,4.07],
+    [.155,4.14],[.132,4.171],[.189,4.2],[.21,4.255],[.188,4.323],[.117,4.39],
+    [.056,4.43],[.068,4.467],[.047,4.514],[0,4.532]],cap);
+  if(fine) for(let j=0;j<12;j++){
+    const a=j*Math.PI/6;
+    g.ball(.087,.172*Math.sin(a),4.074,.172*Math.cos(a),lip,.86,1.08,.86,1);
+  }
+  // 最后一次写入六面灯纸，单独标记发光范围，不让夜光盖住石框及铜棂。
+  const start=g.p.length/3;
+  g.cyl(.519,.519,.627,0,2.414,0,col(0xffe1ab),6,sixth/2);
+  const geo=g.geometry(),paper=new Uint8Array(geo.attributes.position.count);
+  paper.fill(1,start);
+  geo.setAttribute('paper',new THREE.BufferAttribute(paper,1));
+  return geo;
+}
+
+function courtLanternMaterial(){
+  const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,flatShading:true});
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.courtNight=metroNight;
+    shader.uniforms.courtGrain=SAND.noise;
+    shader.vertexShader='attribute float paper; varying vec4 lampPos;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\n lampPos=vec4(position,paper);');
+    shader.fragmentShader='uniform sampler2D courtGrain; uniform float courtNight; varying vec4 lampPos;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec3 lp=lampPos.xyz;
+        // 按面法线混合三向石粒，柱身和檐口都保持同样的颗粒尺度。
+        vec3 weight=abs(cross(dFdx(lp),dFdy(lp)));
+        weight*=weight;
+        weight/=max(1.e-18,dot(weight,vec3(1.)));
+        vec3 pores=texture2D(courtGrain,lp.zy*.51).rgb*weight.x
+                  +texture2D(courtGrain,lp.xz*.51).rgb*weight.y
+                  +texture2D(courtGrain,lp.xy*.51).rgb*weight.z-.5;
+        float stain=texture2D(courtGrain,(lp.xy+lp.z*vec2(.71,-.33))*.19).g-.5;
+        float weathering=1.+pores.r*.73+pores.g*.51+stain*.32-.24*smoothstep(.25,.435,-pores.r);
+        float damp=(1.-smoothstep(0.,.8,lp.y))*smoothstep(-.1,.24,stain+.2*pores.g);
+        diffuseColor.rgb*=weathering*mix(vec3(1.),vec3(.65,.74,.52),damp);
+        // 檐下与承盘下方的反照比朝天石面暗。
+        float underEave=smoothstep(2.75,3.25,lp.y)*(1.-smoothstep(3.25,3.36,lp.y));
+        diffuseColor.rgb*=1.-.36*underEave-.24*smoothstep(1.36,1.83,lp.y)*(1.-smoothstep(1.86,1.98,lp.y));
+      `).replace('#include <output_fragment>',`
+        if(lampPos.w>.5){
+          float radius=length(vec2(sqrt(max(0.,dot(lp.xz,lp.xz)-.202)),lp.y-2.725));
+          float center=1.-smoothstep(.015,.26,radius);
+          vec3 amber=mix(vec3(1.55,.68,.12),vec3(4.,2.87,1.07),center);
+          outgoingLight=mix(vec3(.95,.61,.25)*(.72+.28*center),amber,courtNight)*(1.+pores.g*.15);
+        }else{
+          float spill=1.-smoothstep(.18,.69,abs(lp.y-2.72));
+          outgoingLight+=vec3(.24,.104,.024)*spill*courtNight*diffuseColor.rgb;
+        }
+        #include <output_fragment>`);
+  };
+  return mat;
+}
+
+function buildCourtLanterns(b,scene){
+  const material=courtLanternMaterial(),near=courtLanternGeometry(true),far=courtLanternGeometry(false);
+  const group=new THREE.Group();
+  group.name='中式园林 · 六角石灯';
+  scene.add(group);
+  // 每处路口共用一次实例绘制，远处只保留灯窗、分层台座和翘檐轮廓。
+  function cluster(x,z,offsets,k,platform){
+    const lod=new THREE.LOD();
+    lod.position.set(x,platform??getHeight(x,z),z);
+    const matrices=[];
+    for(const [u,v] of offsets){
+      const wx=x+u,wz=z+v,h=platform??getHeight(wx,wz);
+      matrices.push(new THREE.Matrix4().makeScale(k,k,k).setPosition(u,h-lod.position.y,v));
+      const c=b.collision.at(wx,h,wz,0,k);
+      c.cyl(.76,.8,.48,0,0,0,P.stone,6,Math.PI/6);
+      c.cyl(.31,.37,1.42,0,.46,0,P.stone,8);
+      c.cyl(.68,.8,1.43,0,1.85,0,P.stone,6,Math.PI/6);
+      c.cyl(.22,1.13,.64,0,3.25,0,P.stone,6,Math.PI/6);
+      c.cyl(.07,.24,.64,0,3.89,0,P.stone,8);
+      // 内芯同时给全岛光照图登记周围地面反光。
+      GLOW.at(wx,h,wz,0,k).box(.32,.42,.32,0,2.52,0,P.white);
+    }
+    for(const [geo,range] of [[near,0],[far,115]]){
+      const mesh=new THREE.InstancedMesh(geo,material,matrices.length);
+      matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));
+      mesh.name=range?'石灯 · 远景':'石灯 · 近景';
+      mesh.castShadow=mesh.receiveShadow=true;
+      lod.addLevel(mesh,range);
+    }
+    group.add(lod);
+  }
+  const c=CHINA_COURT;
+  for(const [x,z] of [[-205,92],[-150,92],[-42,92],[0,92],[105,92],[178,92],[-42,225],[-125,225]])
+    cluster(c.x+x,c.z+z,[[-8.3,-8.3],[-8.3,8.3],[8.3,-8.3],[8.3,8.3]],1);
+  const q=SITE.qiniandian,p=SITE.pagoda;
+  cluster(q.x,q.z+62.5,[[-7,-6.5],[-7,6.5],[7,-6.5],[7,6.5]],.9);
+  // 山寺上层台面半径 17 米，底座完整落在台面上，避开中央石阶。
+  cluster(p.x,p.z+14.55,[[-5.65,0],[5.65,0]],1,p.h+2);
+}
+
 function buildCourtStones(scene) {
   const g=new GeoBuilder(),c=CHINA_COURT;
   const base=col(0xb5b8ae),rim=col(0x596461),cream=col(0xe2d8bc);

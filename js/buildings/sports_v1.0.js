@@ -26,6 +26,7 @@ function sportsFloorMaterial(s) {
   const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:12,specular:0x282828});
   mat.addEventListener('dispose',()=>grain.dispose());
   mat.onBeforeCompile=shader=>{
+    lawnUniforms(shader);
     shader.uniforms.sportGrain={value:grain};
     shader.uniforms.sportOrigin={value:new THREE.Vector2(s.x,s.z)};
     const vary='varying vec2 vGround; varying float vFinish;\n';
@@ -33,7 +34,7 @@ function sportsFloorMaterial(s) {
       shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vGround=position.xz-sportOrigin;
         vFinish=finish;`);
-    shader.fragmentShader=vary+'uniform sampler2D sportGrain;\n'+
+    shader.fragmentShader=vary+lawnSurfaceGLSL+'uniform sampler2D sportGrain;\n'+
       shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         vec2 p=vGround;
         vec4 grit=texture2D(sportGrain,p*.097)-.5;
@@ -54,9 +55,8 @@ function sportsFloorMaterial(s) {
           diffuseColor.rgb*=1.+.34*grit.r+.16*mottling-.095*smoothstep(.12,.48,min(lane,1.-lane));
         }else if(vFinish<2.5){
           vec2 field=p+vec2(78.,0.);
-          float cut=clamp(7.*sin(field.y*.28082),-1.,1.)*.105+clamp(6.*cos(field.x*.3366),-1.,1.)*.045;
           float fibre=texture2D(sportGrain,field*vec2(.13,.038)).b-.5;
-          diffuseColor.rgb*=1.+cut+.31*fibre+.14*mottling+.15*grit.r;
+          diffuseColor.rgb=cutLawn(field.yx,8.8,vec3(.211,.44,.043));
           float goal=length(vec2(field.x,abs(field.y)-88.)/vec2(11.,5.));
           float worn=1.-smoothstep(.12,1.1,goal+.25*mottling+.18*fibre);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.35,.245,.095),.52*worn);

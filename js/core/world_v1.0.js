@@ -943,7 +943,7 @@ function karstHeight(h,x,z) {
 }
 
 // 吉萨台地内也保留低矮沙脊，避开塔基、墓群、狮身像石道、绿洲与营地。
-function plateauDunes(x,z,margin){
+function plateauClearance(x,z,margin){
   const dx=x-DESERT.x,dz=z-DESERT.z;
   let clearance=Math.min(margin-66,
     Math.hypot(dx-110*DESERT_FACTOR,dz+190*DESERT_FACTOR)-64,
@@ -956,7 +956,7 @@ function plateauDunes(x,z,margin){
        z<Math.min(a[1],b[1])-120 || z>Math.max(a[1],b[1])+120) continue;
     clearance=Math.min(clearance,distSeg(x,z,a[0],a[1],b[0],b[1])-24);
   }
-  return .46*smoothstep(0,95,clearance)*duneRelief(x,z);
+  return smoothstep(0,95,clearance);
 }
 
 function applySites(h, x, z) {
@@ -972,7 +972,7 @@ function applySites(h, x, z) {
     if (Math.abs(x-s.x) > s.r2 || (s!==SITE.northAirport && Math.abs(z-s.z) > s.r2+(s.seg || 0))) continue;
     // 山寺东坡在园林西侧长廊之前收平，避免山坡穿过长廊台基。
     const w = siteBlend(s, x, z)*(s===SITE.pagoda ? 1-smoothstep(48,65,x-s.x) : 1);
-    if (w > 0) h = lerp(h, s===SITE.desert?s.h+plateauDunes(x,z,margin):s.h, w);
+    if (w > 0) h = lerp(h, s===SITE.desert?s.h+.46*plateauClearance(x,z,margin)*duneRelief(x,z):s.h, w);
   }
   // 邻近站点的缓坡不延伸到塔基下方，留出一个网格的插值余量。
   if(margin<46) h=lerp(SITE.desert.h,h,smoothstep(22,46,margin));
@@ -1579,7 +1579,44 @@ function buildWulingGrid(){
   }
   return {x0,x1,z0,z1,step,cols,rows,heights,peaks};
 }
+// 主沙海的网格间距约 5.2 米。站点、路边和边界沿用原三角面，其余地形平滑过渡。
+function refineDunes(){
+  const x0=136*CELL,x1=292*CELL,z0=-26*CELL,z1=138*CELL;
+  const width=(x1-x0)/CELL,depth=(z1-z0)/CELL,stride=width+2;
+  const step=CELL/3,cols=1+width*3,rows=1+depth*3;
+  const heights=new Float32Array(cols*rows),blend=new Float32Array(stride*(depth+2));
+  function weight(x,z){
+    if(nearRoad(x,z,30) || gizaMargin(x,z)<76 || simbelDistance(x,z)<1) return 0;
+    for(const s of SITES) if(s!==SITE.desert && siteDistance(s,x,z)<s.r1+50) return 0;
+    const clear=siteBlend(SITE.desert,x,z)>0?plateauClearance(x,z,gizaMargin(x,z)):1;
+    return clear*smoothstep(.28,.93,duneMask(x,z))*smoothstep(6,18,coarseHeight(x,z))
+      *smoothstep(0,50,Math.min(x-x0,x1-x,z-z0,z1-z));
+  }
+  function simbelDistance(x,z){
+    return Math.hypot((x-SITE.simbel.x)/380,(z-SITE.simbel.z)/315);
+  }
+  for(let j=0;j<=depth;j++) for(let i=0;i<=width;i++)
+    blend[j*stride+i]=weight(x0+i*CELL,z0+j*CELL);
+  function along(k,t){return catmull(H[k-1],H[k],H[k+1],H[k+2],t);}
+  for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+    const x=x0+i*step,z=z0+j*step,h=coarseHeight(x,z);
+    const a=(z0+HALF)/CELL+Math.floor(j/3),b=(x0+HALF)/CELL+Math.floor(i/3);
+    const k=a*N1+b,u=i%3/3,v=j%3/3;
+    const m=Math.floor(j/3)*stride+Math.floor(i/3);
+    const w=lerp(lerp(blend[m],blend[m+1],u),lerp(blend[m+stride],blend[m+stride+1],u),v);
+    heights[j*cols+i]=h;
+    if(!w) continue;
+    const crest=catmull(along(k-N1,u),along(k,u),along(k+N1,u),along(k+2*N1,u),v);
+    const s=.8*x+.6*z,t=.8*z-.6*x;
+    const ripple=barchans(s/52+.37*vnoise(x*.02,z*.014),t/71+.18*vnoise(x*.011,z*.018));
+    const secondary=3.1*ripple*smoothstep(.18,.58,vnoise(s*.008,t*.009));
+    heights[j*cols+i]=lerp(h,crest+secondary,w);
+  }
+  return {x0,x1,z0,z1,cols,rows,step,heights};
+}
+
 function peakGrid(x,z){
+  if(x>=sandGrid.x0 && x<sandGrid.x1 && z>=sandGrid.z0 && z<sandGrid.z1) return sandGrid;
   if(x>=rainbowGrid.x0 && x<rainbowGrid.x1 && z>=rainbowGrid.z0 && z<rainbowGrid.z1) return rainbowGrid;
   if(x>=wulingGrid.x0 && x<wulingGrid.x1 && z>=wulingGrid.z0 && z<wulingGrid.z1) return wulingGrid;
   if(x>=terraces.x0 && x<terraces.x1 && z>=terraces.z0 && z<terraces.z1) return terraces;
@@ -1744,7 +1781,7 @@ function planMetroFringe() {
   }
   return {lanes,lots,fields};
 }
-let peakLand,peakBay,fjordGrid,volcanicTiles,terraces,rainbowGrid,wulingGrid,METRO_FRINGE;
+let peakLand,peakBay,fjordGrid,volcanicTiles,terraces,rainbowGrid,wulingGrid,sandGrid,METRO_FRINGE;
 function* generateTerrainStages(){
   // 按原顺序填充网格，整坡和局部加密都依赖完整的高度与河床数据。
   const batches=16;
@@ -1768,6 +1805,7 @@ function* generateTerrainStages(){
   rainbowGrid=buildRainbowValley();
   yield [23,'细化武陵峰林'];
   wulingGrid=buildWulingGrid();
+  sandGrid=refineDunes();
   // 局部网格全部就绪后才可使用 getHeight。
   VOLCANO.floor=getHeight(VOLCANO.x,VOLCANO.z);
   VOLCANO.rim=0;
