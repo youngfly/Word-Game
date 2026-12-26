@@ -54,6 +54,35 @@ class SolidGeometry extends GeoBuilder {
     return this;
   }
 }
+// 原始三角形顺序供碰撞和屋顶高度索引使用。渲染按区域分组，
+// 让相机和太阳的视锥各自剔除整片看不到的建筑。
+function addBuildingRegions(scene,builder){
+  const geometry=builder.geometry(),p=geometry.attributes.position.array;
+  const cells=new Map(),side=1280;
+  for(let i=0;i<p.length;i+=9){
+    const x=Math.floor((p[i]+p[i+3]+p[i+6])/(3*side));
+    const z=Math.floor((p[i+2]+p[i+5]+p[i+8])/(3*side));
+    const key=x+256*z;
+    let cell=cells.get(key);
+    if(!cell) cells.set(key,cell={indices:[],bounds:new THREE.Box3()});
+    const a=i/3;
+    cell.indices.push(a,a+1,a+2);
+    for(let j=i;j<i+9;j+=3){
+      cell.bounds.expandByPoint(_v.fromArray(p,j));
+    }
+  }
+  for(const {indices,bounds} of cells.values()){
+    const tile=new THREE.BufferGeometry();
+    for(const [key,attr] of Object.entries(geometry.attributes)) tile.setAttribute(key,attr);
+    tile.setIndex(indices);
+    // Three.js 默认对整个共享顶点缓冲求包围球，此处只包住该区实际引用的顶点。
+    tile.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+    const mesh=new THREE.Mesh(tile,MAT);
+    mesh.castShadow=mesh.receiveShadow=true;
+    scene.add(mesh);
+  }
+}
+
 class BuildingBuilder extends SolidGeometry {
   constructor() {
     super();
@@ -132,7 +161,7 @@ class BuildingBuilder extends SolidGeometry {
   }
   addDetails(scene) {
     this.cityKit?.finish();
-    if (this.upper.p.length) scene.add(this.upper.mesh(MAT));
+    if (this.upper.p.length) addBuildingRegions(scene,this.upper);
     this.roofPoints=this.upper.p;
     for(const n of this.flight.p) this.roofPoints.push(n);
     this.flight=null;
@@ -586,7 +615,7 @@ function* buildLandmarkStages(scene) {
   const volcano = buildVolcano(places, scene);
   const mills = buildWindmills(places, SITE.windmill, scene);
   yield [74,'合并建筑模型'];
-  scene.add(places.mesh(MAT));
+  addBuildingRegions(scene,places);
   const lawn=places.lawnFloor.mesh(parkLawnMaterial(),false);
   lawn.geometry.setAttribute('lawnPatch',new THREE.Float32BufferAttribute(places.lawnFloor.patches,4));
   lawn.name='园区 · 修剪草坪';

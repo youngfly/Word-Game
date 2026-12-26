@@ -138,8 +138,8 @@ function cityShowcases(){
   for(let id=0;id<6;id++){
     g.save();g.translate(id%3*512,Math.floor(id/3)*512);
     rect(0,0,512,512,colors[id]);
-    g.fillStyle='#ffeac2';g.font='bold 39px "Microsoft YaHei",sans-serif';g.textAlign='center';
-    g.fillText(names[id],256,64,462);
+    g.fillStyle='#ffeac2';
+    gameLettering(g,names[id],256,53,462,40);
     rect(0,103,512,409,'#19222c');
     rect(28,134,456,332,'#493734');
     for(let j=0;j<3;j++){
@@ -174,9 +174,10 @@ function cityShowcases(){
     g.restore();
   }
   const map=new THREE.CanvasTexture(canvas);
-  map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
+  useSRGB(map);map.anisotropy=4;
   const mat=new THREE.MeshLambertMaterial({map});
   mat.customProgramCacheKey=()=>'jinghu-shop';
+  if(THREE.TSL) mat.userData.shop=true;
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{shopNight:metroNight,shopSky:waterSky});
     shader.vertexShader='varying vec3 shopEye;\n'+shader.vertexShader.replace('#include <project_vertex>',

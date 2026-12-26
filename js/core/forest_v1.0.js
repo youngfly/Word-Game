@@ -7,7 +7,13 @@ const treeModels=new Map(), forestScenes=new WeakMap();
 function distantTree(kind){
   if(kind==='bamboo') return distantBamboo();
   if(kind==='cliff') return wulingPine(true);
-  if(kind==='sugi') return sugiGeometry();
+  if(kind==='sugi'){
+    const g=new GeoBuilder();
+    g.cyl(.23,.6,9,0,0,0,P.trunk,5);
+    g.cone(3.94,6.8,0,5.7,0,col(0x194934),7);
+    g.cone(2.88,7.5,0,8.9,0,col(0x226344),7);
+    return g.geometry();
+  }
   if(kind==='palm'||kind==='datePalm'){
     const b=new GeoBuilder();
     palmTree(b,0,0,0,0,8,true);
@@ -130,6 +136,7 @@ function updateForest(scene,eye,force=false){
         const geometry=n===2?treeBuffer(treeModel(kind)):cell.near;
         geometry.boundingSphere=sph;
         const part=new THREE.InstancedMesh(geometry,mesh.material,stems.length);
+        if(THREE.TSL) part.boundingSphere=sph;
         part.count=0;
         part.frustumCulled=part.receiveShadow=true;
         part.castShadow=kind!=='bamboo';

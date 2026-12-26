@@ -486,13 +486,14 @@ function outfitThumbnails(renderer,models) {
   const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-3.05,3.05,1.98,-1.98,.1,30);
   camera.position.set(0,2.6,10);
   camera.lookAt(0,1.76,0);
-  const light=new THREE.DirectionalLight(0xfff3df,.83);
+  const scale=renderer.isWebGPURenderer?Math.PI:1;
+  const light=new THREE.DirectionalLight(0xfff3df,.83*scale);
   light.position.set(4,7,5);
-  scene.add(light,new THREE.HemisphereLight(0xfffaff,0xf5d9c8,.73));
+  scene.add(light,new THREE.HemisphereLight(0xfffaff,0xf5d9c8,.73*scale));
   scene.background=new THREE.Color(0xdcebe9);
   const w=320,h=208, pixels=new Uint8Array(w*h*4);
   const target=new THREE.WebGLRenderTarget(w,h);
-  target.texture.encoding=THREE.sRGBEncoding;
+  useSRGB(target.texture);
   const previous=renderer.getRenderTarget();
   try {
     renderer.setRenderTarget(target);
@@ -505,11 +506,17 @@ function outfitThumbnails(renderer,models) {
       back.scale.setScalar(.91);
       scene.add(front,back);
       renderer.render(scene,camera);
-      renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
+      const readback=renderer.isWebGPURenderer?renderer.readRenderTargetPixelsAsync(target,0,0,w,h):null;
+      if(!readback) renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
       scene.remove(front,back);
       const image=document.createElement('canvas');
       image.width=w;image.height=h;
       const ctx=image.getContext('2d'),data=ctx.createImageData(w,h);
+      if(readback) return readback.then(bytes=>{
+        data.data.set(bytes);
+        ctx.putImageData(data,0,0);
+        return image;
+      });
       for(let y=0;y<h;y++) data.data.set(pixels.subarray(y*w*4,(y+1)*w*4),(h-1-y)*w*4);
       ctx.putImageData(data,0,0);
       return image;
@@ -560,7 +567,12 @@ function createWardrobe(renderer,characters) {
       const slots=grid.querySelectorAll('canvas[data-outfit]');
       if(!slots.length) return;
       thumbnails??=outfitThumbnails(renderer,items.map(modelFor));
-      slots.forEach((canvas,i)=>canvas.getContext('2d').drawImage(thumbnails[canvas.dataset.outfit??i],0,0));
+      slots.forEach((canvas,i)=>{
+        const image=thumbnails[canvas.dataset.outfit??i];
+        const paint=source=>canvas.getContext('2d').drawImage(source,0,0);
+        if(renderer.isWebGPURenderer) image.then(paint).catch(console.error);
+        else paint(image);
+      });
     }
   };
 }

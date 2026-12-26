@@ -14,7 +14,7 @@ function sceneCategory(key,name){
   if(key==='portrait') return '人物';
   if(['gizaStorm','ski1'].includes(key)||/樱吹雪/.test(name)) return '特效';
   if(['jetboat','ski0'].includes(key)||/起飞滑跑|进近着陆|客机与廊桥|涡扇与起落架|行李牵引车/.test(name)) return '载具';
-  if(['yardang','volcano','icefield','source','terraces','spill','rainbow','karst','wuling','meadow','ski2'].includes(key)
+  if(['yardang','volcano','icefield','snow','source','terraces','spill','rainbow','karst','wuling','meadow','ski2'].includes(key)
     ||/绿洲|风积沙纹|吉萨高原|火山锥|峡谷河流|^赤岩峡谷$|高地草原|沙丘|稀树草原/.test(name)) return '地貌';
   if(/云杉林海|热带雨林|北门竹林|三季作物|玉米与麦田|南瓜藤/.test(name)) return '树木';
   if(['sports','starlight','launch'].includes(key)||/石灯|喷泉|生肖铜像|机群|站亭/.test(name)) return '设施';

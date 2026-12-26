@@ -23,7 +23,7 @@ function mosqueMarbleFloor() {
     pixels[p+3]=255;
   }
   const map=new THREE.DataTexture(new Uint8Array(pixels.buffer),size,size);
-  map.encoding=THREE.sRGBEncoding;
+  useSRGB(map);
   map.wrapS=map.wrapT=THREE.RepeatWrapping;
   map.repeat.set(36/4,29/4);
   map.generateMipmaps=true;

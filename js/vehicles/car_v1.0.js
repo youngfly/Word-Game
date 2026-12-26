@@ -243,7 +243,7 @@ function addHeadlights(group, lamps, poolW, poolD, poolZ) {
   const g2 = cv.getContext('2d'), grad = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
   grad.addColorStop(0, 'rgba(255,244,200,1)'); grad.addColorStop(0.5, 'rgba(255,238,180,0.5)'); grad.addColorStop(1, 'rgba(255,238,180,0)');
   g2.fillStyle = grad; g2.fillRect(0, 0, 64, 64);
-  const poolTex = new THREE.CanvasTexture(cv); poolTex.encoding = THREE.sRGBEncoding;
+  const poolTex = new THREE.CanvasTexture(cv); useSRGB(poolTex);
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const LEN = 34;
   const coneGeo = new THREE.ConeGeometry(5.6, LEN, 16, 1, true).translate(0, -LEN / 2, 0).rotateX(-Math.PI / 2);   // 顶点在原点、开口朝车头 +Z

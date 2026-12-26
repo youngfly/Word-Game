@@ -333,18 +333,13 @@ function qinianDetails() {
     const canvas=document.createElement('canvas');
     canvas.width=512; canvas.height=1536;
     const ctx=canvas.getContext('2d');
-    ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.font='512px KaiTi, STKaiti, serif';
     ctx.shadowColor='#713e08';ctx.shadowOffsetY=9;ctx.shadowBlur=4;
     ctx.fillStyle='#ffd273';
-    ctx.strokeStyle=ctx.fillStyle;
-    ctx.lineWidth=5;
     [...root.name].forEach((ch,i)=>{
-      ctx.strokeText(ch,256,256+i*512,500);
-      ctx.fillText(ch,256,256+i*512,500);
+      gameLettering(ctx,ch,256,256+i*512,448,418,448/418,640);
     });
     const map=new THREE.CanvasTexture(canvas);
-    map.encoding=THREE.sRGBEncoding;
+    useSRGB(map);
     const plaque=new THREE.Mesh(new THREE.PlaneGeometry(1.02,3.06),
       new THREE.MeshLambertMaterial({map,transparent:true,alphaTest:.08}));
     plaque.position.set(0,24.72,12.46);

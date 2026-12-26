@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>游戏元素审核 · 云端漫游</title>
+<link rel="stylesheet" href="fonts/noto-sans-sc.css">
 <link rel="stylesheet" href="js/review/review.css">
 <body>
 <aside id="library" aria-label="元素目录">
@@ -54,6 +55,7 @@
   </section>
 </main>
 <script src="js/lib/three.min.js"></script>
+<script src="js/core/typography_v1.0.js"></script>
 <script data-staged="true" src="js/core/world_v1.0.js"></script>
 <script src="js/core/motion_v1.0.js"></script>
 <script src="js/core/scene_v1.0.js"></script>
@@ -66,6 +68,7 @@
 <script src="js/core/waterside_v1.0.js"></script>
 <script src="js/core/forest_v1.0.js"></script>
 <script src="js/core/sand_v1.0.js"></script>
+<script src="js/core/snowSurface_v1.0.js"></script>
 <script src="js/buildings/architecture_v1.0.js"></script>
 <script src="js/buildings/haiyan_v1.0.js"></script>
 <script src="js/buildings/qiniandian_v1.0.js"></script>
@@ -77,6 +80,7 @@
 <script src="js/buildings/simbel_v1.0.js"></script>
 <script src="js/buildings/grottoes_v1.0.js"></script>
 <script src="js/buildings/cityCraft_v1.0.js"></script>
+<script src="js/buildings/metroVehicles_v1.0.js"></script>
 <script src="js/buildings/metro_v1.0.js"></script>
 <script src="js/buildings/sports_v1.0.js"></script>
 <script src="js/buildings/metroFringe_v1.0.js"></script>
@@ -171,6 +175,7 @@ return [
   ['portrait','旅行者 · 行囊',0,1.84,0,4.57,3.74,.2],
   ['ski0','白笠山 · 滑雪板',0,1.4,0,9.5,-.46,.23],
   ['ski1','云霁雪山 · 雪崩',158,-94,-50,389,.54,.41],
+  ['snow','云霁雪山 · 雪面晶粒与脚印',0,0,0,2.15,2.72,.68],
   ['icefield','云霁冰原 · 弧形冰岸',0,65,0,2860,3.33,.72],
   ['icefield','冰舌 · 蓝冰断面',65,20,-654,420,3.48,.14],
   ['icefield','冰原 · 回望云霁雪山',0,145,220,860,3.17,.19],
@@ -381,6 +386,7 @@ async function createReviewWorld(renderer,camera,report) {
   let lastStormFrame=0;
   const waterways=[buildWater(scene),buildLakes(scene),buildRiver(scene)];
   const trees = await build(buildTreeStages(scene,terrain));
+  await gameFontReady;
   const {places,buildingDetails,waterClock,waterworks,fountain,launch,qiniandian,volcano}=await build(buildLandmarkStages(scene));
   const glow=GLOW.mesh(new THREE.MeshBasicMaterial({vertexColors:true,color:0xffd98a,transparent:true,opacity:.95,depthWrite:false}),false);
   scene.add(glow);
@@ -398,6 +404,7 @@ async function createReviewWorld(renderer,camera,report) {
   previewSites.karst={...KARST.water,h:KARST.level};
   previewSites.wuling={...WULING,h:108};
   previewSites.icefield={...NORTH_ICE,h:0};
+  previewSites.snow={x:-870,z:-3765,h:getHeight(-870,-3765)};
   previewSites.volcano={x:VOLCANO.x,z:VOLCANO.z,h:0};
   previewSites.rainbow={...RAINBOW_FALL,h:53};
   previewSites.gizaStorm=previewSites.sphinx;
@@ -414,7 +421,7 @@ async function createReviewWorld(renderer,camera,report) {
     const panorama=((key==='desert'||key==='volcano') && views[worldIndex][5]>1500) || (key==='garden' && views[worldIndex][5]>400);
     const radius = distance*Math.max(1,(panorama?1.52:1.13)/camera.aspect);
     camera.far=16000;
-    camera.near=key==='northAirport'?Math.max(.38,radius*.015):.38;
+    camera.near=key==='northAirport'?Math.max(.38,radius*.015):key==='snow'?.035:.38;
     camera.updateProjectionMatrix();
     const minPitch=key==='simbel' ? Math.asin(clamp((previewSites[key].h+1-target.y)/radius,-1,1)) : key==='meadow' ? -.3 : .01;
     camera.position.setFromSphericalCoords(radius,Math.PI/2-Math.max(pitch,minPitch),yaw).add(target);
@@ -502,6 +509,14 @@ async function createReviewWorld(renderer,camera,report) {
     if(launch.active || launch.elapsed) launch.reset();
     worldIndex=i;
     const [key,,x,y,z,d,a,e] = views[worldIndex], site=previewSites[key];
+    if(key==='snow' && !snowTracks.texture.value){
+      // 仅审核页展示一段示例足迹，与玩家走路时使用相同的鞋底和压雪材质。
+      for(let i=-4;i<=4;i++){
+        const side=i%2===0?1:-1;
+        snowTracks.imprint(site.x+side*.23,site.z+i*1.45,0,side,.28);
+      }
+      snowTracks.paint(site.x,site.z);
+    }
     const atTicket=key==='starlight' && z===-75;
     const atTeaShop=key==='japan' && x===23 && z===184;
     visitor.group.visible=key==='portrait' || atTicket || atTeaShop;

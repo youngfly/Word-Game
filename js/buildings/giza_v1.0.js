@@ -295,6 +295,7 @@ function buildGizaOasis(b,scene,ox,y,oz) {
     }
   }
   const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:65,specular:0x95d3db});
+  if(THREE.TSL) mat.userData.oasis=true;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.oasisTime=WIND.time;
     shader.vertexShader='varying vec2 springXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',

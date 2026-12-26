@@ -239,6 +239,8 @@ function metroPanes(kind) {
   }[kind];
   const mat=islandFinish('masonry'),baseCompile=mat.onBeforeCompile;
   mat.name='镜湖窗面 · '+kind;
+  if(THREE.TSL) mat.userData.panes={first:col(first),second:col(second),
+    dimensions:[width,height,base,['villa','shop','civic'].includes(kind)?1:0]};
   mat.onBeforeCompile=shader=>{
     baseCompile(shader);
     Object.assign(shader.uniforms,{paneA:{value:col(first)},paneB:{value:col(second)},
@@ -281,6 +283,7 @@ function metroPanes(kind) {
 // 每个立面用世界坐标分格，在远处逐渐隐去窗框，避免为每扇窗生成网格。
 function metroFacade() {
   const mat=new THREE.MeshStandardMaterial({roughness:.86,vertexColors:true});
+  mat.userData.cityFacade=true;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.cityNight=metroNight;
     Object.assign(shader.uniforms,{
@@ -345,9 +348,8 @@ function streetLettering(scene,s,labels,name) {
     const x=i%2*512,y=Math.floor(i/2)*128;
     ctx.fillStyle=color;ctx.fillRect(x,y,512,128);
     ctx.strokeStyle='#f9e8bf';ctx.lineWidth=3;ctx.strokeRect(x+9,y+9,494,110);
-    ctx.font='bold 54px "Microsoft YaHei",sans-serif';
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff6e2';
-    ctx.fillText(text,x+256,y+66,458);
+    ctx.fillStyle='#fff6e2';
+    gameLettering(ctx,text,x+256,y+64,458,58);
   });
   const pos=[],uv=[];
   function add(id,x,y,z,w,h,a=0) {
@@ -362,7 +364,7 @@ function streetLettering(scene,s,labels,name) {
     geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     const tex=new THREE.CanvasTexture(cv);
-    tex.encoding=THREE.sRGBEncoding;
+    useSRGB(tex);
     const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex}));
     mesh.position.set(s.x,s.h,s.z);
     mesh.name=name;
@@ -401,6 +403,7 @@ function metroIrradiance() {
 
 function metroPavement(scene,s,bake) {
   const mat=new THREE.MeshLambertMaterial();
+  if(THREE.TSL) mat.streetBake=bake.texture;
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{streetBake:{value:bake.texture},streetNight:metroNight,
       streetRain:WIND.rain,streetSky:waterSky});
@@ -617,7 +620,7 @@ function metroParkArt(g,scene,s,x,z,i,j,clocks) {
           gl_FragColor=vec4(mix(vec3(.8,.97,1.),vec3(.26,.81,1.),night),falloff*alpha*.84);
         }`
     });
-    const water=new THREE.Points(geom,mat);
+    const water=new IslandPoints(geom,mat);
     water.position.set(s.x+x,s.h,s.z+z);
     water.name='镜湖新城 · 铜盘喷泉';
     scene.add(water);
@@ -1146,11 +1149,10 @@ function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
     cv.width=768;cv.height=128;
     const ctx=cv.getContext('2d');
     ctx.fillStyle=bg;ctx.fillRect(0,0,768,128);
-    ctx.font='bold 92px "Microsoft YaHei",sans-serif';
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=fg;
-    ctx.fillText(text,384,69,728);
+    ctx.fillStyle=fg;
+    gameLettering(ctx,text,384,64,704,83,w/height*(704/768)/(83/128),710);
     const tex=new THREE.CanvasTexture(cv);
-    tex.encoding=THREE.sRGBEncoding;
+    useSRGB(tex);
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,height),new THREE.MeshBasicMaterial({map:tex}));
     mesh.position.set(p.x+x,h+y,p.z+z+.025);
     mesh.name=p.name+' · 门牌';
@@ -1222,36 +1224,13 @@ function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
     for(const u of [-6.6,6.6]) b.cyl(.24,.28,5.15,x+u,.38,z+4,c,10);
   }
   function vehicle(x,z,kind) {
-    const fire=kind==='fire',police=kind==='police',c=fire?red:white;
-    const w=fire?8:police?5.8:6.6;
-    fine.box(.16,.47,2.41,x-w/2,.99,z,steel);
-    fine.box(.17,.38,1.43,x-w/2,1.51,z,steel);
-    for(const side of [-1,1]) {
-      fine.box(.24,.28,.49,x-w/2,1.54,z+side*.93,gold);
-      fine.box(.43,.35,.3,x-w/2+.43,2.29,z+side*1.39,steel);
-      fine.box(.11,.54,.33,x+w/2,1.26,z+side*.99,red);
-      fine.box(.36,.091,.09,x-w/2+1.85,1.91,z+side*1.35,steel);
-    }
-    b.box(w,1.17,2.56,x,.95,z,c);
-    box(w-2.1,police?.94:1.92,2.48,x+.91,2.1,z,c);
-    box(1.84,1,2.47,x-w/2+1.13,2,z,col(0x30667f));
-    box(2.12,.19,2.63,x-w/2+1.2,3,z,c);
-    for(const side of [-1,1]) {
-      const f=z+side*1.25;
-      box(w,.32,.14,x,1.74,f,police?blue:fire?gold:red);
-      for(const u of [-1,1]) {
-        g.ball(.68,x+u*w*.32,1.04,f,steel,1,1,.47);
-        g.ball(.33,x+u*w*.32,1.04,f+side*.24,white,1,1,.4);
-      }
-      if(fire) for(let j=0;j<3;j++) box(1.49,1.6,.16,x-.9+1.72*j,2.2,f,walkGrey);
-      if(!police&&!fire) cross(x+1.2,3.05,f+side*.07,.35);
-      if(police) box(3.23,.66,.17,x+.54,2.21,f,col(0x30667f));
-      box(.68,.3,.6,x-w/2+1.33,3.18,z+side*.35,side>0?red:blue);
-    }
-    if(fire) {
-      for(const v of [-.52,.52]) box(7,.2,.17,x,4.08,z+v,white);
-      for(let j=-5;j<=5;j++) box(.14,.15,1.07,x+j*.61,4.11,z,white);
-    }
+    const car=metroServiceVehicle(kind);
+    car.position.set(p.x+x,h+.38,p.z+z);
+    scene.add(car);
+    // 只将车身包络加入碰撞，轮辐、车梯与后视镜不阻塞行人。
+    const hit=b.collision.at(car.position.x,car.position.y,car.position.z);
+    for(const [front,rear,width,top] of car.userData.hulls)
+      hit.box(rear-front,top,width,(front+rear)/2,0,0,steel);
   }
   function cross(x,y,z,k) {
     box(k,3*k,.18,x,y-1.5*k,z,red);
@@ -1274,7 +1253,8 @@ function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
     signs.add(9,g.ox+14,3.02,g.oz+18.18,7.8,1.69);
     b.box(8,1.8,.3,14,2.14,18,steel);
     for(const side of [-1,1]) b.box(.19,2,.21,14+side*3.6,.38,18,steel);
-    for(let j=0;j<5;j++) fine.box(.43,.04,4.9,-14+j*2,.4,19,white);
+    for(const side of [-1,1]) fine.box(8.6,.015,.12,-10,.381,19+side*1.82,white);
+    fine.box(.12,.015,3.76,-5.76,.381,19,white);
     for(let j=0;j<12;j++) {
       const a=j*Math.PI/6;
       fine.cyl(.13,.21,.42,8.23*Math.sin(a),roof+1.06,-9+8.23*Math.cos(a),gold,8);
@@ -1332,7 +1312,7 @@ function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
     vehicle(8,16,'fire');
     for(let i=0;i<4;i++) {
       const x=-17.9+i*12;
-      fine.box(.46,.045,12.4,x,.39,14.5,white);
+      fine.box(.17,.016,i===2?5.2:12.4,x,.381,i===2?10.9:14.5,white);
       for(let j=0;j<8;j++) fine.box(.91,.42,.36,x,.42+j*.42,8.13,j%2?steel:gold);
     }
     signs.add(10,g.ox-12,3.09,g.oz+8.52,7.8,1.26);
@@ -1350,8 +1330,9 @@ function metroPublicBuilding(b,g,scene,p,h,signs,bake) {
     vehicle(11,18,'police');
     for(const u of [-1,1]) {
       fine.box(.47,40,.7,u*5.42,.39,9,white);
-      fine.box(3.5,.08,9,u*14,.39,16,steel);
-      for(let n=0;n<4;n++) fine.box(3.5,.03,.1,u*14,.47,12+n*2.75,white);
+      const px=u<0?-14:11;
+      for(let n=0;n<4;n++) fine.box(7,.015,.1,px,.381,13.2+n*3.2,white);
+      fine.box(.1,.015,9.7,px+u*3.5,.381,18,white);
     }
     g.add(new THREE.CylinderGeometry(1.68,1.68,.45,8),gold,g.xf(0,12,9.32,0,Math.PI/2));
     g.add(new THREE.CylinderGeometry(1.22,1.22,.47,8),blue,g.xf(0,12,9.39,0,Math.PI/2));

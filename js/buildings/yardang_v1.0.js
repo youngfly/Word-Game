@@ -139,6 +139,7 @@ function buildYardangs(b,scene) {
     }
   }
   const mat=new THREE.MeshStandardMaterial({roughness:.86,vertexColors:true,side:THREE.DoubleSide});
+  if(THREE.TSL) mat.userData.yardang=true;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.strata=SAND.noise;
     shader.vertexShader='varying vec3 cliff;\n'+shader.vertexShader.replace('#include <begin_vertex>',

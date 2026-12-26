@@ -60,7 +60,7 @@ function powderPoints(scene,count,size,name) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',
       '#include <color_fragment>\ndiffuseColor.a*=1.-smoothstep(.06,.5,length(gl_PointCoord-.5));');
   };
-  const mesh=new THREE.Points(g,mat);
+  const mesh=new IslandPoints(g,mat);
   mesh.frustumCulled=false;
   mesh.name=name;
   mesh.visible=false;

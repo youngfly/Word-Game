@@ -37,7 +37,7 @@ function createTimeDial(camera) {
       const a=turn*i/60, major=i%5===0;
       line(a,major?109:116,121,major?3:1.5,major?'#816049':'#cfb699');
       if(major) {
-        ctx.fillStyle='#543f33'; ctx.font='bold 19px sans-serif';
+        ctx.fillStyle='#543f33'; ctx.font=gameFont(19);
         ctx.fillText(String(i/5||12),Math.sin(a)*94,-Math.cos(a)*94+1);
       }
     }

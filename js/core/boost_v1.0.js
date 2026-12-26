@@ -28,7 +28,7 @@ function createBoostJet(group,name,x,y,z,size,water=false) {
   const sparks=new THREE.BufferGeometry();
   const dots=new THREE.BufferAttribute(new Float32Array(12*3),3);
   sparks.setAttribute('position',dots);
-  const spray=new THREE.Points(sparks,new THREE.PointsMaterial({
+  const spray=new IslandPoints(sparks,new THREE.PointsMaterial({
     color:water?0xeaffff:0xffce62,size:size*(water ? .13 : .065),transparent:true,depthWrite:false
   }));
   spray.frustumCulled=false;
@@ -79,6 +79,7 @@ function createBoostView(camera) {
   });
   screen.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),material));
   return {
+    strength,
     update(dt,power,enabled) {
       const target=power>0 ? .35+.65*Math.sqrt(power) : 0;
       const k=enabled ? 1-Math.exp(-dt*(target>0?10:8)) : 1;

@@ -24,6 +24,7 @@ function finishAirportSurfaces(scene,s,panes,windows,trim,batches){
   });
   const material=new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,
     specular:0x6d8794,shininess:66});
+  if(THREE.TSL) material.airportGlass={target,strength,origin:new THREE.Vector3(s.x,s.h,s.z)};
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{airportSky:waterSky,airportLight:waterLight,airportWet:WIND.rain,
       airportNight:metroNight,airportMirror:{value:target.texture},mirrorAmount:strength,
@@ -64,7 +65,7 @@ function finishAirportSurfaces(scene,s,panes,windows,trim,batches){
   };
   const curtain=panes.mesh(material,false);
   curtain.name='镜湖北机场 · 玻璃幕墙';
-  curtain.onBeforeRender=(renderer,world,camera)=>{
+  const reflectTerminal=(renderer,world,camera)=>{
     const pos=camera.position,dx=pos.x-s.x-68;
     const range=Math.hypot(dx,pos.y-s.h,Math.max(0,Math.abs(pos.z-s.z)-114));
     strength.value=0;
@@ -80,7 +81,13 @@ function finishAirportSurfaces(scene,s,panes,windows,trim,batches){
       renderer.setClearAlpha(alpha);
     }
   };
-  const glazing=windows.mesh(material,false);
+  // WebGPU 在主场景之前完成反射，避免在同一个渲染通道内嵌套绘制。
+  if(THREE.TSL) material.airportGlass.reflect=reflectTerminal;
+  else curtain.onBeforeRender=reflectTerminal;
+  // 天窗与塔台无需镜面通道，单独绑定光照，避免与主幕墙共享绘制状态。
+  const skylight=THREE.TSL?material.clone():material;
+  if(THREE.TSL) skylight.airportGlass={target,strength:{value:0},origin:material.airportGlass.origin};
+  const glazing=windows.mesh(skylight,false);
   glazing.name='镜湖北机场 · 天窗与塔台玻璃';
   const frame=trim.mesh(new THREE.MeshPhongMaterial({vertexColors:true,specular:0x89949c,shininess:47}));
   frame.name='镜湖北机场 · 铝合金与钢构件';

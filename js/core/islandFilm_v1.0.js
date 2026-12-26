@@ -104,6 +104,10 @@ function installIslandLighting(places,roots,ground){
     if(seen.has(mat) || !(mat.isMeshStandardMaterial || mat.isMeshPhongMaterial) ||
        mat.transparent || mat.name.startsWith('镜湖窗面')) return;
     seen.add(mat);
+    if(THREE.TSL){
+      mat.islandAtlas={...uniforms,glass,ground:mat===ground};
+      return;
+    }
     const compile=mat.onBeforeCompile,cache=mat.customProgramCacheKey();
     mat.customProgramCacheKey=()=>cache+(mat===ground?'-ground-contact':'-island-roofs');
     mat.onBeforeCompile=function(shader,renderer){
@@ -171,8 +175,8 @@ function installIslandLighting(places,roots,ground){
         }
         #include <output_fragment>
         #ifdef ISLAND_GROUND
-          // 254/255 标记沙地，避开积水路面使用的 alpha 区间。
-          if(vSand>.18 && vRock.y>5.) gl_FragColor.a=254./255.;
+          // 254/255 标记沙地和雪地，避开积水路面使用的 alpha 区间。
+          if((vSand>.18 && vRock.y>5.) || vCover.z>.5) gl_FragColor.a=254./255.;
         #endif`);
     };
   }
@@ -318,9 +322,9 @@ function createIslandFilm(renderer,camera){
       // 不透明路面的 alpha 保存积水覆盖率，晴天和普通像素跳过反射采样。
       if(waterLevelRoad>.04 && z<155. && surfaceColor.a<.99 && surfaceColor.a>.15)
         src=roadMirror(src,z,min(1.,(1.-surfaceColor.a)*1.25));
-      // 沙丘已有地平线遮蔽，深度差会把连续坡面的网格折角误画成黑线。
-      bool dune=surfaceColor.a>.993 && surfaceColor.a<.998;
-      float ao=z<340. && !dune?contacts(d,z):0.;
+      // 沙丘与积雪已有单独的遮蔽，深度差会把连续坡面的网格折角误画成黑线。
+      bool groundShaded=surfaceColor.a>.993 && surfaceColor.a<.998;
+      float ao=z<340. && !groundShaded?contacts(d,z):0.;
       vec3 c=src*(1.-ao*vec3(.88,.81,.69));
       vec3 bloom=texture2D(bright,p).rgb*.055+texture2D(halo,p).rgb*.16;
       c+=bloom*(.68+.75*night);

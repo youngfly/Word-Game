@@ -24,6 +24,7 @@ function sportsFloorMaterial(s) {
   grain.minFilter=THREE.LinearMipmapLinearFilter;
   grain.generateMipmaps=grain.needsUpdate=true;
   const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:12,specular:0x282828});
+  if(THREE.TSL) mat.sportGrain=grain;
   mat.addEventListener('dispose',()=>grain.dispose());
   mat.onBeforeCompile=shader=>{
     lawnUniforms(shader);

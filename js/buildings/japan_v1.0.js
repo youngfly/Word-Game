@@ -441,6 +441,18 @@ function inariGates(scene,b) {
   mesh.name='千本鸟居 · 朱红回廊';
   mesh.castShadow=mesh.receiveShadow=true;
   mesh.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(INARI.x-87,INARI_PATH[204].h,INARI.z-127),220);
+  // 远眺时保留红柱和黑色笠木，省去每座鸟居的金饰与环箍。
+  const silhouette=new GeoBuilder();
+  for(const side of [-1,1]){
+    silhouette.cyl(.4,.45,8.53,side*3.31,-.72,0,red,5);
+    silhouette.cyl(.48,.48,3.35,side*3.31,-1.56,0,black,5);
+  }
+  silhouette.box(8.34,.43,.44,0,6.16,0,red);
+  silhouette.box(10.2,.42,.77,0,7.72,0,red);
+  silhouette.box(10.2,.48,1.01,0,8.13,0,black);
+  const far=silhouette.geometry();
+  far.boundingSphere=mesh.geometry.boundingSphere;
+  addIslandLevels(scene,mesh,far.boundingSphere,[[560,far]]);
   mesh.frustumCulled=true;
   scene.add(mesh);
   const end=INARI_PATH[INARI_PATH.length-1];

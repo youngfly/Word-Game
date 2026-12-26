@@ -42,6 +42,7 @@ class RockCarver extends GeoBuilder {
 function nubianMaterial(limestone=false,grainScale=1) {
   const mat=new THREE.MeshStandardMaterial({roughness:.86,side:THREE.DoubleSide,vertexColors:true});
   mat.customProgramCacheKey=()=>limestone?'giza-limestone':'nubian-rock';
+  if(THREE.TSL) mat.userData.nubia={limestone,grainScale};
   mat.onBeforeCompile=shader=>{
     shader.uniforms.grainScale={value:grainScale};
     shader.vertexShader='varying vec3 stonePoint;\n'+shader.vertexShader.replace(

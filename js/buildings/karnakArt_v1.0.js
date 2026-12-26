@@ -282,7 +282,7 @@ function templePainting(theme,luxor) {
   }
   g.globalAlpha=1;
   const map=new THREE.CanvasTexture(canvas);
-  map.encoding=THREE.sRGBEncoding;
+  useSRGB(map);
   map.anisotropy=4;
   return new THREE.MeshPhongMaterial({map,bumpMap:map,bumpScale:.075,shininess:3,
     specular:0x181009,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});

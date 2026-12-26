@@ -53,29 +53,34 @@ function guideCamera({site,name,tag}){
 function createGuideArt(renderer,world,details,trees,hidden,models){
   const cache=new Map(),pending=new Map(),w=240,h=144;
   let observer,frame,target,pixels;
-  function capture(scene,camera,ctx){
+  async function capture(scene,camera,ctx){
     if(!target){
       target=new THREE.WebGLRenderTarget(w,h);
-      target.texture.encoding=THREE.sRGBEncoding;
+      useSRGB(target.texture);
       pixels=new Uint8Array(w*h*4);
     }
     const previous=renderer.getRenderTarget(),shadows=renderer.shadowMap.enabled;
-    const sky=new THREE.HemisphereLight(0xfffaff,0xdbe0d6,1.08);
-    const sun=new THREE.DirectionalLight(0xfff1d6,.96);
+    const scale=renderer.isWebGPURenderer?Math.PI:1;
+    const sky=new THREE.HemisphereLight(0xfffaff,0xdbe0d6,1.08*scale);
+    const sun=new THREE.DirectionalLight(0xfff1d6,.96*scale);
     sun.position.set(-.6,1,.7).applyAxisAngle(new THREE.Vector3(0,1,0),camera.rotation.y);
     scene.add(sky,sun);
+    let readback;
     try {
       renderer.shadowMap.enabled=false;
       renderer.setRenderTarget(target);
       renderer.render(scene,camera);
-      renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
+      if(renderer.isWebGPURenderer) readback=renderer.readRenderTargetPixelsAsync(target,0,0,w,h);
+      else renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
     } finally {
       scene.remove(sky,sun);
       renderer.shadowMap.enabled=shadows;
       renderer.setRenderTarget(previous);
     }
-    const image=ctx.createImageData(w,h);
-    for(let y=0;y<h;y++) image.data.set(pixels.subarray(y*w*4,(y+1)*w*4),(h-1-y)*w*4);
+    // 先还原主场景，再等待拷贝。WebGPU 行首按 256 字节对齐，原点位于左上。
+    const image=ctx.createImageData(w,h),data=readback?await readback:pixels;
+    const stride=readback?Math.ceil(w*4/256)*256:w*4;
+    for(let y=0;y<h;y++) image.data.set(data.subarray(y*stride,y*stride+w*4),(readback?y:h-1-y)*w*4);
     ctx.putImageData(image,0,0);
   }
 
@@ -92,7 +97,7 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
       }
       world.background=new THREE.Color(0xbadcf0);
       world.fog=new THREE.Fog(0xbadcf0,distance*1.12,distance*2.8+90);
-      capture(world,camera,ctx);
+      return capture(world,camera,ctx);
     } finally {
       restoreTrees();
       for(const [obj,state] of visible) obj.visible=state;
@@ -123,7 +128,7 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
     const camera=new THREE.OrthographicCamera(-span*w/h/2,span*w/h/2,span/2,-span/2,.01,span*10);
     camera.position.setFromSphericalCoords(span*4,Math.PI/2-tilt,category==='动物'?-1.4:1.06).add(center);
     camera.lookAt(center);
-    capture(scene,camera,ctx);
+    return capture(scene,camera,ctx);
   }
 
   function draw({entry,category},canvas){
@@ -131,15 +136,14 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
     if(entry.kind){
       if(sakuraKinds.has(entry.kind)){
         const tree=sakuraSpecimen(entry.kind);
-        try {studio(tree,category,ctx);}
+        try {return studio(tree,category,ctx);}
         finally {for(const part of tree.children) part.material.dispose();}
-        return;
       }
       const geo=trees.geos[entry.kind];
       if(!geo) return guideIllustration(ctx,entry);
-      studio(new THREE.Mesh(geo,MAT),category,ctx);
-    } else if(entry.site) landscape(entry,ctx);
-    else if(entry.model||entry.id) studio(models[entry.model||entry.id],category,ctx);
+      return studio(new THREE.Mesh(geo,MAT),category,ctx);
+    } else if(entry.site) return landscape(entry,ctx);
+    else if(entry.model||entry.id) return studio(models[entry.model||entry.id],category,ctx);
     else guideIllustration(ctx,entry);
   }
 
@@ -147,7 +151,7 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
     node.getContext('2d').drawImage(image,0,0);
     node.previousElementSibling.hidden=true;
   }
-  function next(){
+  async function next(){
     frame=0;
     if(!pending.size) return;
     const [node,item]=pending.entries().next().value;
@@ -155,11 +159,11 @@ function createGuideArt(renderer,world,details,trees,hidden,models){
     try {
       const image=document.createElement('canvas');
       image.width=w; image.height=h;
-      draw(item,image);
+      await draw(item,image);
       cache.set(item.key,image);
       paint(node,image);
     } catch(error){console.warn('图鉴缩略图生成失败',item.key,error);}
-    if(pending.size) frame=requestAnimationFrame(next);
+    if(pending.size && !frame) frame=requestAnimationFrame(next);
   }
   function stop(){
     observer?.disconnect();
@@ -260,5 +264,5 @@ function guideIllustration(c,{name,kind,icon}){
   if(/雷暴|大风暴/.test(name)) shape('#fff188',130,30,94,82,119,78,103,122,151,64,127,67,152,30);
   if(name==='海上龙卷风') for(let i=0;i<20;i++) oval(120+14*Math.sin(i*.29),40+i*4,52-i*2.25,6,i%2?'#98acbc':'#718ea1');
   if(name==='风与气流') for(let i=0;i<7;i++) oval(32+i*27,52+19*Math.cos(i),22,4,'#effffa',-.35);
-  if(name==='足球'||name==='射击'){c.font='72px sans-serif';c.textAlign='center';c.fillText(icon,120,98);}
+  if(name==='足球'||name==='射击'){c.font=gameFont(72,400);c.textAlign='center';c.fillText(icon,120,98);}
 }

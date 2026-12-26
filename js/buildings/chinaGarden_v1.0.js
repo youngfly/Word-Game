@@ -363,8 +363,8 @@ function gardenHall(b,s,scene) {
   canvas.width=768;canvas.height=192;
   const ctx=canvas.getContext('2d');
   if(!ctx?.fillText) return;
-  ctx.fillStyle='#ffe2a1';ctx.font='bold 151px KaiTi, STKaiti, serif';
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('堂 荷 聽',384,102);
+  ctx.fillStyle='#ffe2a1';
+  gameLettering(ctx,'堂 荷 聽',384,96,694,128);
   const texture=new THREE.CanvasTexture(canvas);
   const plaque=new THREE.Mesh(new THREE.PlaneGeometry(4.6,1.17),new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}));
   plaque.position.set(s.x,s.h-.3+hallElevation(9.1),s.z-34+11.422);
@@ -571,8 +571,8 @@ function buildChinaCourt(b,scene) {
     canvas.width=768; canvas.height=192;
     const ctx=canvas.getContext('2d');
     if(ctx?.fillText) {
-      ctx.fillStyle='#ffe7a7';ctx.font='bold 139px KaiTi, STKaiti, serif';
-      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('群築建式中',384,102);
+      ctx.fillStyle='#ffe7a7';
+      gameLettering(ctx,'群築建式中',384,96,690,118);
       plaque=new THREE.Mesh(new THREE.PlaneGeometry(6.6,1.68),new THREE.MeshBasicMaterial({
         map:new THREE.CanvasTexture(canvas),transparent:true,depthWrite:false
       }));

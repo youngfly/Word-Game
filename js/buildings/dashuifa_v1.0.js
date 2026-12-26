@@ -184,6 +184,7 @@ function buildDashuifa(b,s,scene) {
   }
   // 所有水柱、水帘合批，流动高光按世界高度下落，水滴沿各自抛物线运动。
   const mat=new THREE.MeshLambertMaterial({vertexColors:true,transparent:true,opacity:.81,side:THREE.DoubleSide});
+  if(THREE.TSL) mat.userData.waterJets=true;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.clock=WIND.time;
     shader.uniforms.ripples=SAND.noise;
@@ -201,7 +202,7 @@ function buildDashuifa(b,s,scene) {
   mesh.name='大水法 · 石龛跌水与双塔';scene.add(mesh);
   const drops=new THREE.BufferGeometry(),xyz=new THREE.BufferAttribute(new Float32Array(paths.length*6*3),3);
   drops.setAttribute('position',xyz);
-  const beads=new THREE.Points(drops,new THREE.PointsMaterial({size:.152,color:0xffffff,transparent:true,opacity:.87}));
+  const beads=new IslandPoints(drops,new THREE.PointsMaterial({size:.152,color:0xffffff,transparent:true,opacity:.87}));
   beads.frustumCulled=false;beads.position.set(s.x,s.h,s.z);scene.add(beads);
   const point=new THREE.Vector3();
   return {paths,update(t,focus) {

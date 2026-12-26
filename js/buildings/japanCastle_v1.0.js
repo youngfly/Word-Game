@@ -221,6 +221,7 @@ function teaGardenDoors(scene,b,frame){
 function gardenGlassMaterial(lampGain){
   const mat=new THREE.MeshPhongMaterial({vertexColors:true,shininess:64,side:THREE.DoubleSide});
   mat.customProgramCacheKey=()=>'tea-garden-glass';
+  if(THREE.TSL) mat.userData.gardenLamp=lampGain;
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{gardenNoise:SAND.noise,gardenSky:waterSky,gardenNight:metroNight,gardenLamp:{value:lampGain}});
     shader.fragmentShader='uniform sampler2D gardenNoise;uniform vec3 gardenSky;uniform float gardenNight,gardenLamp;\n'+
@@ -259,6 +260,7 @@ function buildJapan(b, s, scene) {
   // 与护城河共用波光与雨滴，石岸沿三段相交的池缘铺设。
   const pond=new GeoBuilder();
   const pondMat=new THREE.MeshLambertMaterial({color:0x247e79,side:THREE.DoubleSide});
+  if(THREE.TSL) pondMat.gardenPond=true;
   pondMat.onBeforeCompile=shader=>{
     shader.uniforms.uTime=WIND.time;
     shader.fragmentShader='uniform float uTime;\n'+shader.fragmentShader;

@@ -5,6 +5,7 @@
 function relicMesh(scene,g,name,masonry) {
   const material=new THREE.MeshStandardMaterial({roughness:.86,side:THREE.DoubleSide,vertexColors:true});
   material.customProgramCacheKey=()=>'relic-'+masonry;
+  if(THREE.TSL) material.userData.relic=masonry||0;
   material.onBeforeCompile=shader=>{
     shader.uniforms.rockMap=SAND.noise;
     shader.vertexShader='varying vec3 vStone;\n'+shader.vertexShader.replace('#include <begin_vertex>',
@@ -41,7 +42,7 @@ function relicMesh(scene,g,name,masonry) {
 }
 
 function buildRapaNui(b,scene,s) {
-  const rng=mulberry32(7219), group=new GeoBuilder();
+  const rng=mulberry32(7219), group=new GeoBuilder(),outline=new GeoBuilder();
   const basalt=col(0x514a41);
   b.at(s.x,s.h,s.z);
   b.add(frustumGeo(145,15,140,10,2.25),basalt);
@@ -81,12 +82,13 @@ function buildRapaNui(b,scene,s) {
     const yaw=0.09*(rng()-0.5), width=0.9+0.21*rng(),hat=i===11;
     const stone=col([0x756044,0x88765d,0x635447,0x81705a,0x685746][i%5]);
     group.at(s.x+x,y,z,yaw);
+    outline.at(s.x+x,y,z,yaw,k);
     const sculpt=new GeoBuilder(), N=72;
     const jaw=.91+.16*weather(), noseLength=.86+.27*weather();
     const eyeLevel=8.33+.16*weather(), lipLevel=6.26+.2*weather();
     const browDepth=.33+.16*weather(), wear=.016+.035*weather();
     const handSurface=(u,v)=>.07+1.13*Math.sqrt(Math.max(0,1-(u/1.69)**2))-.12*(1.4-v);
-    let previous;
+    let previous,coarse;
     for(let j=0;j<sections.length-1;j++) {
       const a=sections[j],p=sections[j+1],steps=Math.ceil((p[0]-a[0])/(a[0]>5 ? .058 : .18));
       for(let step=0;step<=steps;step++) {
@@ -120,6 +122,14 @@ function buildRapaNui(b,scene,s) {
           const grain=vnoise(3*u+i,3*v)-.5;
           ring.push([u*width,v,depth+wear*grain,shade*(1+.14*grain)]);
         }
+        // 远景仍沿同一组头颈截面取样，不提交眼窝、指节等细密雕刻。
+        if(!step || step===steps){
+          if(coarse) for(let m=0;m<N;m+=6){
+            const next=(m+6)%N;
+            panel(outline,coarse[m],coarse[next],ring[next],ring[m],stone);
+          }
+          coarse=ring;
+        }
         if(previous) for(let m=0;m<N;m++) {
           const next=(m+1)%N, q=ring[m],tint=stone.clone().multiplyScalar((q[3]+previous[m][3])*0.5);
           panel(sculpt,previous[m],previous[next],ring[next],q,tint);
@@ -144,6 +154,8 @@ function buildRapaNui(b,scene,s) {
     }
     if(hat) {
       const red=col(0x873f2b);
+      outline.cyl(1.44,1.5,1.95,0,9.68,0,red,12);
+      outline.cyl(.8,1.02,.45,0,11.62,0,red,10);
       // 红色火山渣石冠，磨圆下缘，顶部收成偏心的发髻。
       let last;
       for(const [h,r] of [[9.68,1.31],[9.8,1.48],[11.42,1.56],[11.61,1.46],[11.68,1.02],[11.98,.91],[12.07,.79],[12.07,0]]) {
@@ -168,7 +180,8 @@ function buildRapaNui(b,scene,s) {
     for(let l=0;l<color.length;l++) group.c[from+l]=color[l];
     b.collision.at(s.x+x,y,z,yaw).cyl(k*1.08,k*1.52,(hat?12.1:9.85)*k,0,0,0,basalt,10);
   }
-  relicMesh(scene,group,'汤加里基 · 十五尊摩艾',0);
+  const statues=relicMesh(scene,group,'汤加里基 · 十五尊摩艾',0);
+  addIslandLevels(scene,statues,statues.geometry.boundingSphere,[[760,outline.geometry()]]);
   // 风化浮石与旱草成簇，石台正前方保留一条平坦通路。
   const tufts=[],grass=new GeoBuilder();
   for(let j=0;j<12;j++) {

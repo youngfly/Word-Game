@@ -110,6 +110,7 @@ function buildVolcano(b, scene) {
   }
   // 熔岩湖（自发光，喷发时会变大变亮）
   const poolMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
+  if(THREE.TSL) poolMat.userData.lavaPool=true;
   // 湖面伸入内壁，由真实地形裁出湖岸。两层漂移动噪声分开表现暗色岩壳和高温裂纹。
   poolMat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{magmaTime,magmaHeat,crustMap:SAND.noise});

@@ -281,6 +281,7 @@ function buildZodiacCourt(b,s,scene,stone,ivory,water) {
   scene.add(group);
   const phase={value:0};
   const spray=new THREE.MeshBasicMaterial({color:0x95e2fa,transparent:true,opacity:0.83,depthWrite:false});
+  if(THREE.TSL) spray.sprayTime=phase;
   spray.onBeforeCompile=shader=>{
     shader.uniforms.flowTime=phase;
     shader.vertexShader='varying float along;\n'+shader.vertexShader.replace('#include <begin_vertex>',

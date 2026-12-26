@@ -81,7 +81,7 @@ function createFreeLook(canvas, camera, enabled) {
 async function boot() {
   const $ = (id) => document.getElementById(id);
   const loading = $('loading');
-  // 生成阶段使用原有节点编号，给首次材质上传和五个预绘视角留出进度。
+  // 生成阶段使用原有节点编号，给首次材质上传和预绘留出进度。
   function progress(step,stage) {
     const percent=Math.round((step<=92 ? step*70/92 : 70+(step-92)*30/8)*10)/10;
     $('loadingBar').value=percent;
@@ -112,23 +112,37 @@ async function boot() {
       });
     });
   }
-  if (!window.THREE) { loading.textContent = '未找到 js/lib/three.min.js，请检查游戏目录是否完整'; return; }
+  if (!window.THREE) { loading.textContent = '未找到 Three.js 运行库，请检查 js/lib 目录是否完整'; return; }
   await progress(1,'初始化图形环境');
   let renderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+  // 抗锯齿在各自的后期处理管线中完成。
+  const gpu=window.islandGPU;
+  if(gpu) {
+    try { renderer=await gpu.createRenderer(); }
+    catch(error) { gpu.fallback(error);return; }
+  } else try { renderer = new THREE.WebGLRenderer({ antialias: false }); }
   catch (e) { loading.textContent = '当前浏览器无法启用 WebGL，无法运行本游戏'; return; }
-  if(renderer.capabilities && !renderer.capabilities.isWebGL2 && !renderer.extensions.has('WEBGL_depth_texture')){
+  if(!gpu && renderer.capabilities && !renderer.capabilities.isWebGL2 && !renderer.extensions.has('WEBGL_depth_texture')){
     renderer.dispose();
     loading.textContent='增强光影需要深度纹理支持，请启用浏览器硬件加速或使用支持 WebGL 2 的设备';
     return;
   }
 
-  THREE.ColorManagement.legacyMode = false;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputEncoding = THREE.sRGBEncoding;
+  if(gpu) THREE.ColorManagement.enabled=true;
+  else THREE.ColorManagement.legacyMode=false;
+  function fitDisplay(){
+    const w=window.innerWidth,h=window.innerHeight;
+    // 仅限制高分屏的额外超采样，不降低 CSS 分辨率或界面清晰度。
+    const scale=Math.max(1,Math.sqrt(2560*1440/Math.max(1,w*h)));
+    const ratio=Math.min(window.devicePixelRatio || 1,2,scale);
+    if(renderer.getPixelRatio?.()!==ratio) renderer.setPixelRatio(ratio);
+    renderer.setSize(w,h);
+  }
+  fitDisplay();
+  if(!gpu) renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if(renderer.domElement.dataset) renderer.domElement.dataset.renderer=gpu?'webgpu':'webgl';
   document.body.appendChild(renderer.domElement);
 
   // ---------- 搭建世界 ----------
@@ -169,6 +183,7 @@ async function boot() {
   await progress(55,'铺开云层');
   const clouds = buildClouds(scene);
   await progress(56,'搭建城镇与地标');
+  await gameFontReady;
   const firstBuilding=scene.children.length;
   const { places, launch, volcano, mills, buildingDetails, waterClock, waterworks, fountain, qiniandian } = await runStages(buildLandmarkStages(scene));
   await progress(78,'生成全岛建筑光影');
@@ -734,7 +749,7 @@ async function boot() {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    fitDisplay();
   });
 
   // ---------- 飞行 ----------
@@ -1112,7 +1127,9 @@ async function boot() {
     if (moto.rider) moto.rider.visible = vehicle === 'moto';   // 骑手只在玩家骑车时出现
     if (horse.rider) horse.rider.visible = vehicle === 'horse';
     if (!vehicle && !racketGame.active) walker.sync(dt,state);
-    SAND.tracks.update(dt,walker,state==='walk' && !vehicle && !racketGame.active && walker.group.visible);
+    const walkingOnGround=state==='walk' && !vehicle && !racketGame.active && walker.group.visible;
+    SAND.tracks.update(dt,walker,walkingOnGround);
+    snowTracks.update(dt,walker,walkingOnGround,wardrobe.current);
     prop.rotation.z += dt * (vehicle === 'plane' ? 38 : 6);
     airflow.update(dt, time, vehicle === 'plane' ? plane.speed : 0);
     for (const m of mills) m.rotation.z -= dt * 1.1;
@@ -1170,9 +1187,35 @@ async function boot() {
   follow.quaternion.copy(camera.quaternion);
   // 在加载页预绘主街和园林，避免进入新区时集中上传细部网格。
   await progress(92,'准备环境反射与后期光影');
-  const islandFilm=createIslandFilm(renderer,camera);
-  // 小裁剪区保留正常的视锥和着色器，原相机、位置、时间与天气保持不变。
-  if(renderer.setScissorTest) {
+  let islandFilm;
+  if(!gpu) islandFilm=createIslandFilm(renderer,camera);
+  if(gpu){
+    await progress(93,'编译 WebGPU 管线与光照');
+    update(0);
+    const saved=camera.clone(),lit=glow.visible;
+    try{
+      islandFilm=gpu.createFilm(renderer,camera,scene,terrain,boostView);
+      glow.visible=true;
+      for(const [step,site,dx,dz,label] of [[94,SITE.metro,-144,210,'镜湖新城'],[96,SITE.japan,82,180,'日式园林'],
+          [98,null,0,0,'住宅街']]){
+        await progress(step,'预绘 WebGPU '+label);
+        if(site){
+          camera.position.set(site.x+dx,site.h+56,site.z+dz);
+          camera.lookAt(site.x,site.h+25,site.z);
+        }else camera.copy(saved);
+        await islandFilm.compile();
+        renderWorld();
+        await renderer.backend.device.queue.onSubmittedWorkDone();
+      }
+    }catch(error){
+      gpu.fallback(error);
+      return;
+    }finally{
+      camera.copy(saved);
+      glow.visible=lit;
+    }
+  } else if(renderer.setScissorTest) {
+    // WebGL 预绘使用小裁剪区，保留正常的视锥和着色器。
     const probe=camera.clone(),city=SITE.metro;
     const rect=renderer.getScissor(new THREE.Vector4());
     const scissor=renderer.getScissorTest();
@@ -1254,6 +1297,7 @@ async function boot() {
     }
     trees.update(camera.position,grid);
     qiniandian.update(camera.position);
+    if(gpu){islandFilm.render();return;}
     islandFilm.begin();
     renderer.render(scene, camera);
     islandFilm.finish();

@@ -65,7 +65,6 @@ function createWorldMap(grid, host, miniHost, travel) {
     {name:CANYON.name,x:-812*WORLD_SCALE,z:431*WORLD_SCALE}
   ];
   const toBase = (w) => (w / MAP_SPAN + 0.5) * BASE_PX;
-  const FONT = '"PingFang SC","Microsoft YaHei",sans-serif';
 
   function drawBase() {
     const img = bg.createImageData(BASE_PX, BASE_PX), d = img.data;
@@ -229,7 +228,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     const {x,y,label}=pin;
     const size=small?14:22, height=size+14, gap=small?10:15;
     ctx.save();
-    ctx.font='bold '+size+'px '+FONT;
+    ctx.font=gameFont(size,680);
     ctx.textBaseline='middle'; ctx.textAlign='center';
     const w=Math.min(ctx.measureText(label).width+20,small?MINI_PX*.72:MAP_PX-10);
     const r=MINI_PX/2;
@@ -270,7 +269,7 @@ function createWorldMap(grid, host, miniHost, travel) {
     // 以画布像素预留圆点、白边和文字描边。仅移动地名，点击位置始终与圆点一致。
     const occupied=pins.map(({x,y})=>({x,y,w:11,h:11}));
     occupied.push({x:px(pos.x),y:py(pos.z),w:17,h:17});
-    g.font='bold 18px '+FONT;
+    g.font=gameFont(18);
     function textLabel(label,u,v) {
       const w=g.measureText(label).width/2+4,h=13;
       let x=u,y=v;
@@ -295,11 +294,11 @@ function createWorldMap(grid, host, miniHost, travel) {
     }
     g.fillStyle='#fff9ed'; g.beginPath(); g.arc(MAP_PX-54,54,33,0,Math.PI*2); g.fill();
     g.fillStyle='#c44b31'; g.beginPath(); g.moveTo(MAP_PX-54,26); g.lineTo(MAP_PX-44,55); g.lineTo(MAP_PX-64,55); g.fill();
-    g.fillStyle='#344451'; g.font='bold 17px '+FONT; g.fillText('北',MAP_PX-54,69);
+    g.fillStyle='#344451'; g.font=gameFont(17,700); g.fillText('北',MAP_PX-54,69);
     g.strokeStyle=g.fillStyle='#fff9ed'; g.lineWidth=4; g.beginPath();
     const end=32+1000*WORLD_SCALE*ATLAS_SCALE;
     g.moveTo(32,MAP_HEIGHT-41);g.lineTo(32,MAP_HEIGHT-30);g.lineTo(end,MAP_HEIGHT-30);g.lineTo(end,MAP_HEIGHT-41);g.stroke();
-    g.font='bold 18px '+FONT; g.fillText(WORLD_SCALE+' 公里',(end+32)/2,MAP_HEIGHT-55);
+    g.font=gameFont(18); g.fillText(WORLD_SCALE+' 公里',(end+32)/2,MAP_HEIGHT-55);
   }
 
   // ang：画布上的朝向角（0 = 朝右，-π/2 = 朝上）
@@ -357,7 +356,7 @@ function createWorldMap(grid, host, miniHost, travel) {
       mg.beginPath(); mg.moveTo(Math.cos(a) * inner, Math.sin(a) * inner); mg.lineTo(Math.cos(a) * (R - 7), Math.sin(a) * (R - 7)); mg.stroke();
     }
     mg.restore();
-    mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.font = '700 14px ' + FONT;
+    mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.font = gameFont(14,700);
     for (const [name, a] of [['北', -Math.PI / 2], ['东', 0], ['南', Math.PI / 2], ['西', Math.PI]]) {
       const ang = a + rot, px = R + Math.cos(ang) * (R - 46), py = R + Math.sin(ang) * (R - 46);
       mg.lineWidth = 3; mg.strokeStyle = 'rgba(255,252,245,0.9)'; mg.strokeText(name, px, py);

@@ -241,7 +241,7 @@ function launchExhaust(scene,origin,bells) {
   fog.renderOrder=1;
   scene.add(fog);
   // 从下方仰视也能看到发动机发光，远处只保留一个随距离衰减的亮点。
-  const glow=new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]),
+  const glow=new IslandPoints(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]),
     new THREE.ShaderMaterial({
       transparent:true,depthWrite:false,uniforms:{power:{value:0}},
       vertexShader:`

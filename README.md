@@ -14,7 +14,9 @@
 | 近看建筑和地貌 | [architecture.html](architecture.html) | 选择视角，拖动旋转，滚轮缩放 |
 | 查看自己的模型 | [Preview.html](Preview.html) | 拖入本地 `.glb` 或点击「打开 GLB」。页面不会自动加载示例 |
 
-本地游玩时，下载并解压项目，保留 `index.html` 旁的完整 `js/` 目录，用支持 WebGL 的现代浏览器打开 `index.html`。等进度到达 100% 后点击开始。加载期间可以切换标签页，浏览器冻结或休眠页面时仍可能暂停。游戏以 **60 FPS** 为渲染目标，实际帧率取决于设备性能和场景复杂度。
+本地游玩时，下载并解压项目，保留 `index.html` 旁的完整 `js/` 和 `fonts/` 目录，用现代浏览器打开 `index.html`。等进度到达 100% 后点击开始。加载期间可以切换标签页，浏览器冻结或休眠页面时仍可能暂停。游戏以 **60 FPS** 为渲染目标，实际帧率取决于设备性能和场景复杂度。
+
+主游戏默认优先使用 **Three.js r182 + WebGPU**。推荐从 HTTPS 或本机回环地址打开。若页面没有 WebGPU 权限或设备初始化失败，会自动使用 WebGL 兼容版。设备运行中丢失时，会重新加载页面并切换到兼容版，当前局内状态会重置。可用 `index.html?renderer=webgl` 强制使用旧版。进入游戏后在控制台查看 `window.__dbg.renderer.domElement.dataset.renderer`，结果为 `webgpu` 或 `webgl`。独立建筑巡览页沿用 WebGL。
 
 **第一次游玩可以先去镜湖。** 按 `B` 搜索「镜湖」，选中地貌条目后点击「前往」。沿岸可以看到游船和湖心漩涡。按 `H` 切换到火箭发射镜头，按 `Esc` 返回。
 
@@ -255,6 +257,20 @@ WASD 和方向键可以混用。靠近载具按 `F`。小飞机在西南机场�
 
 吉萨的狮身人面像由代码生成，不依赖外部模型。
 
+### 更新 WebGPU 运行库
+
+正常游玩和部署使用仓库里的本地运行库。仅重新打包时，在根目录执行以下命令。依赖放在忽略的 `tests/` 下，打包脚本会校验版本，并同步 Three.js 许可证。
+
+```sh
+npm install --prefix tests/webgpu-build --no-audit --no-fund --ignore-scripts --save-exact three@0.182.0 esbuild@0.27.2 web-naga@1.0.1
+node tools/build-webgpu.cjs
+node tools/build-shaders.cjs
+```
+
+### 画面对照
+
+运行 `node tools/check-rendering.cjs` 可在本机 Chrome 中依次启动 WebGL 与原生 WebGPU。Chrome 位于其他路径时可设置环境变量 `CHROME_PATH`。脚本用固定机位和模拟时间渲染 48 个视图，将 1280×720 的画面缩放至 480×270 后逐通道计算 RGB 平均绝对差。结果见 `tests/render-report.json` 和 `tests/render-sheet-0.png` 至 `tests/render-sheet-7.png`，每行左侧为 WebGL，右侧为 WebGPU。该检查用于定位画面差异，不能衡量运动中的闪烁。
+
 ### 离线模型工具
 
 当前游戏入口未加载 GLB 管理器。以下步骤仅供需要接入外部模型时使用。
@@ -351,7 +367,10 @@ node js/models/pack-hall.cjs myModel
 | [js/core/scene_v1.0.js](js/core/scene_v1.0.js) | 场景几何、道路、地形、水面、天空、灯光和植被 |
 | [js/core/time_v1.0.js](js/core/time_v1.0.js) | 调时表盘、加速播放与镜头过渡 |
 | [js/core/world_v1.0.js](js/core/world_v1.0.js) | 地形高度、雪线、水系、道路和站点布局 |
-| [js/lib/three.min.js](js/lib/three.min.js) | three.js 运行库 |
+| [js/core/webgpu.js](js/core/webgpu.js) | 原生 WebGPU 设备、TSL 材质、环境反射与后期合成 |
+| [js/lib/three.webgpu.min.js](js/lib/three.webgpu.min.js) | Three.js r182 本地运行库 |
+| [js/core/islandShaders.js](js/core/islandShaders.js) | WebGPU 着色器。修改共用的 GLSL 后运行 `node tools/build-shaders.cjs` 重新生成，游戏运行时无需编译工具 |
+| [js/lib/three.min.js](js/lib/three.min.js) | WebGL 兼容版和建筑巡览使用的 Three.js r149 |
 | [js/models/GLTFLoader.js](js/models/GLTFLoader.js) | 解析无贴图 GLB、骨骼动画及形变动画 |
 | [js/models/models_v1.0.js](js/models/models_v1.0.js) | 模型登记、按需加载与缓存 |
 | [js/models/pack-hall.cjs](js/models/pack-hall.cjs) | 把指定的 GLB 打包为游戏运行资源 |

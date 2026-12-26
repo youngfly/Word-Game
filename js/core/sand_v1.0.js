@@ -274,7 +274,7 @@ function buildSandstorm(scene) {
           #include <encodings_fragment>
         }`
     });
-    const obj=clouds ? new THREE.Mesh(geom,material) : new THREE.Points(geom,material);
+    const obj=clouds ? new THREE.Mesh(geom,material) : new IslandPoints(geom,material);
     obj.frustumCulled=false;
     obj.renderOrder=clouds?2:3;
     group.add(obj);
